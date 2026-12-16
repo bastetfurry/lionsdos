@@ -1,0 +1,80 @@
+# LionsDOS plan
+
+A DOS written from scratch that runs on an XT, plays the classics, and lets
+anyone put their own DOS game on a web page.
+
+## Decisions
+
+- **From scratch**, in 8086 assembly (NASM, `cpu 8086`). The MIT-licensed
+  MS-DOS 4.0 source may be used as a reference. No DR-DOS/OpenDOS source.
+- **License:** GPLv3.
+- **Compatibility target:** MS-DOS 5. DR-DOS private APIs are out of scope;
+  nice DR-DOS features are welcome.
+- **Minimal system:** `LIONSDOS.SYS` and `COMMAND.COM`, nothing else needed.
+- **Memory target:** at least 580 KB free on a 640 KB XT.
+
+## Must run
+
+| Software | What it is expected to exercise |
+|---|---|
+| Monkey Island 1, Loom | file I/O, memory, mouse, AdLib, disk prompts |
+| Catacomb Abyss, Catacomb 3-D | EXE loading, EGA, optional XMS/EMS |
+| Commander Keen | same, plus timing |
+| Norton Commander 4 and its terminal | running child programs, internals, serial port |
+| QBasic | large EXE, file I/O; the user supplies it, we never ship it |
+
+The second column is an assumption until each program has been traced.
+
+## Design rules
+
+1. **Compare, don't guess.** Behaviour is checked by running the same test
+   program on LionsDOS and on MS-DOS 5. A test must be seen to fail once.
+2. **ROM-able later.** Kernel code never writes to its own segment, data is
+   separate, and start-up code does not assume it was loaded from a disk.
+3. **MS-DOS 5 layouts** for the structures programs peek at: PSP, MCB, List of
+   Lists, SFT, CDS, SDA.
+4. **Low loading is a trap.** A small DOS loads programs below 64 KB, which
+   breaks some EXEPACKed files when A20 is on. Needs a `LOADFIX` answer.
+5. **No third-party disks or games in the repository.** Tests that need them
+   take a local path and are skipped without it.
+
+## Boot contract
+
+The boot sector finds `LIONSDOS.SYS` by name in the root directory, anywhere on
+disk and fragmented or not. One sector serves FAT12 and FAT16. The kernel is
+entered at `0800:0000` with the BIOS drive in DL and the boot sector, including
+its BPB, still at `0000:7C00`. `SYS` and `FORMAT` must set the type field at 36h.
+
+Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
+
+## COMMAND.COM
+
+Small: what a batch file or a bare prompt needs.
+
+- Files: `DIR COPY DEL/ERASE REN TYPE MD RD CD`, drive change
+- Batch: `IF [NOT] EXIST / DIREXIST / ERRORLEVEL / a==b`, `GOTO CALL FOR
+  SHIFT ECHO PAUSE REM`, `%0`-`%9`, `%VAR%`
+- System: `CLS SET PATH PROMPT VER VOL DATE TIME BREAK VERIFY CTTY EXIT`
+- Redirection and pipes
+
+`DIREXIST` is the keyword DR-DOS 7.03 uses.
+
+## Steps
+
+1. **Foundation.** Boot sector, MBR, images, automated tests. *Boot part done.*
+   Open: an 8088 test machine (MartyPC headless, or 86Box).
+2. **First program.** Console, FAT reading, memory, COM/EXE loading.
+   *Done when* a test EXE gives the same output as on MS-DOS 5.
+3. **First web game.** Compare v86, js-dos and PCjs for speed, AdLib and
+   license, then build the packer: folder in, web page out.
+   *Done when* a homebrew game plays in a browser from static files.
+4. **Usable DOS.** File writing, FCBs, `COMMAND.COM`, `CONFIG.SYS`, drivers.
+   *Done when* batch files behave as on MS-DOS 5 and Keen plays.
+5. **Classics.** TSRs, undocumented calls, XMS, mouse.
+   *Done when* everything under "Must run" runs.
+6. **Tools.** `FORMAT SYS FDISK CHKDSK MEM ATTRIB XCOPY MODE LOADFIX` and friends.
+7. **Bonus.** ROM version, EMS.
+
+GPLv3 and games: shipping a separate game next to LionsDOS on one image should
+be plain aggregation, but the packer must include the license and a link to the
+LionsDOS source.
