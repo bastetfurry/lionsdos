@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #14110f; color: #c9bfb0;
+         font: 15px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+         display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
+  /* 704x224 of the CGA's picture; its 640x200 pixels fill a 4:3 screen */
+  #screen { position: relative; width: min(100%, calc((100vh - 110px) * 1.3095)); aspect-ratio: 1.3095;
+            background: #000; border-radius: 10px; overflow: hidden; outline: none; }
+  #screen:focus-visible { box-shadow: 0 0 0 2px #e0a030; }
+  :fullscreen#screen { border-radius: 0; width: 100%; height: 100%; }
+  canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
+  #power { position: absolute; inset: 0; width: 100%; border: 0; background: #000; color: #ffb000;
+           font: inherit; cursor: pointer; display: grid; place-content: center; gap: 8px; text-align: center; padding: 16px; }
+  #power b { font-size: clamp(22px, 5vw, 44px); font-weight: 600; }
+  #power:hover b { text-decoration: underline; }
+  #bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; }
+  #bar button, #pad button { font: inherit; color: inherit; background: #26211d; border: 1px solid #4a4038;
+           border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  #bar button:hover { background: #342d27; }
+  button:focus-visible { outline: 2px solid #e0a030; outline-offset: 2px; }
+  details { max-width: 72ch; font-size: 13px; }
+  summary { cursor: pointer; text-align: center; }
+  pre { white-space: pre-wrap; }
+  a { color: #e0a030; }
+  #pad { display: none; width: 100%; max-width: 480px; justify-content: space-between; align-items: center;
+         user-select: none; -webkit-user-select: none; touch-action: none; }
+  #pad div { display: grid; gap: 6px; }
+  #pad .dirs { grid-template-columns: repeat(3, 56px); grid-auto-rows: 56px; }
+  #pad button { min-height: 48px; touch-action: none; }
+  @media (pointer: coarse) { #pad { display: flex; } }
+</style>
+</head>
+<body>
+<div id="screen" tabindex="0" role="application" aria-label="{{TITLE}}">
+  <canvas></canvas>
+  <button id="power"><b>{{TITLE}}</b><span>Click to switch the PC on</span></button>
+</div>
+<div id="pad" aria-label="Keys">
+  <div class="dirs">
+    <button data-key="ArrowUp" style="grid-area:1/2" aria-label="Up">▲</button>
+    <button data-key="ArrowLeft" style="grid-area:2/1" aria-label="Left">◀</button>
+    <button data-key="ArrowRight" style="grid-area:2/3" aria-label="Right">▶</button>
+    <button data-key="ArrowDown" style="grid-area:3/2" aria-label="Down">▼</button>
+  </div>
+  <div>
+    <button data-key="Enter">Enter</button>
+    <button data-key="Space">Space</button>
+    <button data-key="Escape">Esc</button>
+  </div>
+</div>
+<div id="bar">
+  <span>{{CREDIT}}</span>
+  <button id="sound" aria-pressed="true">Sound: on</button>
+  <button id="full">Full screen</button>
+  <button id="reset">Restart</button>
+</div>
+<details>
+  <summary>Runs on LionsDOS, on an emulated 4.77 MHz XT</summary>
+  <p>LionsDOS and this page: GNU General Public License, version 3.
+  <a href="https://github.com/640-KB/GLaBIOS">GLaBIOS</a> by 640KB: GNU General Public License, version 3.
+  The emulator's core is <a href="https://github.com/dbalsom/martypc">MartyPC</a> by Daniel Balsom:</p>
+  <pre>{{MIT}}</pre>
+  <p>The game belongs to its author and is not covered by these licences.</p>
+</details>
+{{PLAYER}}
+</body>
+</html>

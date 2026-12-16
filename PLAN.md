@@ -48,6 +48,25 @@ The second column is an assumption until each program has been traced.
    flag for `CMP BYTE [flag],0 / JNE / INT 28h` to find the critical error flag.
    Our idle routine is exactly that and lives in the data segment.
 
+## Web games
+
+`make web GAME=folder TITLE="My Game"` (or `tools/mkweb.py`) writes one HTML file
+with LionsDOS, the game and the PC; it works without a server and loads nothing.
+`BARE=1` makes a
+page with only the screen; `web/bare.html` is also the pattern for own designs
+(`TEMPLATE=my.html`). First game: Paku Paku 1.6, whose 160x100 CGA mode needs accurate hardware.
+
+- **Emulator: MartyPC's core** as WebAssembly (`web/`), MIT licence. It is the
+  cycle-accurate XT of our test suite, so a page runs the PC that we test on.
+  About 7x real time in Chromium on the development PC. v86 emulates a much
+  later PC; PCjs was not tried.
+- The page contains GPLv3 programs (LionsDOS, GLaBIOS). Whoever publishes one
+  has to offer their source code as well.
+- Limits: 1.44 MB in total, speaker but no AdLib, CGA only, no mouse or joystick;
+  saved games and high scores are gone when the page is closed. Monkey Island
+  and Loom are too big until the page has a hard disk.
+- `make test-web` needs Node and Chromium. Firefox, Safari and phones: not tested.
+
 References (local copies, not in the repository): *MS-DOS Programmer's
 Reference* (Microsoft, 1991) and *Undocumented DOS*.
 
@@ -77,6 +96,9 @@ title, menu or game; Norton Commander 4 and QBasic work in short sessions; NC's
 `TERM90` opens. Catacomb 3-D plays its first level, Turbo Pascal 5.5 compiles a
 program that writes a file, Norton Utilities 4.5 starts, WordStar 3.30 and
 dBASE II 2.4 run from their original 160 KB disks (FCBs) and save files.
+The original installers of Loom (batch files) and Monkey Island (a program) ask
+for their three disks in turn; the installed files are byte-identical to the
+disks' and to an installation by MS-DOS 5, respectively.
 SideKick 1.56 pops up and calculates on the emulated XT; under QEMU it does not
 pop up, on MS-DOS 5 neither. Not checked: sound, the serial line, games on an XT, longer play.
 
@@ -129,8 +151,8 @@ Later:
 1. **Foundation.** Boot sector, MBR, images, automated tests. *Done.*
 2. **First program.** Console, FAT reading, memory, COM/EXE loading. *Done:*
    `tests/progs/core.asm` logs the same results as on MS-DOS 5.
-3. **First web game.** Compare v86, js-dos and PCjs for speed, AdLib and
-   license, then build the packer: folder in, web page out.
+3. **First web game** (*done*, see "Web games"). The packer: folder in, web
+   page out.
    *Done when* a homebrew game plays in a browser from static files.
 4. **Usable DOS.** File writing and `COMMAND.COM` and FCBs
    (*done*), `CONFIG.SYS`, drivers.

@@ -70,10 +70,13 @@ mainloop:
         jmp     leave
 .keyboard:
         mov     byte [es:r_pipe], 0
+        cmp     byte [es:r_echo], 0
         push    cs
         pop     es
+        je      .read                   ; ECHO OFF hides the prompt, too
         call    crlf
         call    prompt
+.read:
         mov     byte [inbuf], 128
         mov     dx, inbuf
         mov     ah, 0x0A

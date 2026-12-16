@@ -39,7 +39,12 @@ def build(out, fmt, boot, mbr, files, fragment=False):
                 mt("mcopy", vol, tmp.name, f"::FILL{i}")
             for i in range(0, 50, 2):
                 mt("mdel", vol, f"::FILL{i}")
+        made = set()
         for src, name in files:
+            for d in reversed(pathlib.PurePosixPath(name).parents[:-1]):
+                if d not in made:
+                    mt("mmd", vol, f"::{d}")
+                    made.add(d)
             mt("mcopy", vol, src, f"::{name}")
     return vol
 

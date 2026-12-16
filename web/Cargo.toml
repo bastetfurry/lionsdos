@@ -1,0 +1,22 @@
+[package]
+name = "xtweb"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "The tests' 4.77 MHz XT as WebAssembly, for playing games in a web page"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+marty_core = { path = "../.emu/martypc/crates/marty_core", default-features = false, features = ["sound"] }
+marty_common = { path = "../.emu/martypc/crates/marty_common" }
+wasm-bindgen = "=0.2.100"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]

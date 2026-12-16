@@ -18,7 +18,8 @@ C_POS   equ     4                       ; dword: where to read on
 C_PATH  equ     8                       ; file
 C_ARGS  equ     88                      ; %0-%9..., each ending in 0, then 0
 C_TEXT  equ     8                       ; memory: lines, then 0
-C_SIZE  equ     304
+C_ECHO  equ     304                     ; file: ECHO state to go back to
+C_SIZE  equ     320
 
 F_PERM  equ     1                       ; started with /P: cannot EXIT
 F_ONCE  equ     2                       ; started with /C: one command

@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Runs the PC in a page. The page needs
+//   <div id="screen" tabindex="0"><canvas></canvas><button id="power">...</button></div>
+// and may have buttons with the ids sound, full and reset, and any number of
+// buttons with data-key="ArrowLeft" and so on (KeyboardEvent.code).
+"use strict";
+const $ = id => document.getElementById(id);
+const screen_ = $("screen"), canvas = document.querySelector("canvas"), power = $("power");
+const small = document.createElement("canvas");
+let xt, audio, gain, last = 0, owed = 0, playAt = 0, muted = false, rate = 0;
+let held = new Set();
+
+async function unpack(text) {
+  const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function start() {
+  if (xt || power.disabled) return;
+  power.disabled = true;
+  // must be created by the click, or the browser keeps it silent
+  audio = new AudioContext();
+  gain = audio.createGain();
+  gain.gain.value = 0.12;
+  const highpass = audio.createBiquadFilter();    // a speaker at rest is silent
+  highpass.type = "highpass";
+  highpass.frequency.value = 40;
+  highpass.connect(gain).connect(audio.destination);
+  audio.input = highpass;
+  try {
+    await wasm_bindgen({ module_or_path: await unpack(DATA.wasm) });
+    boot(await unpack(DATA.bios), await unpack(DATA.disk));
+  } catch (e) {
+    power.textContent = "The PC did not start: " + e.message;
+    throw e;
+  }
+}
+
+function boot(bios, disk) {
+  start.parts = [bios, disk];
+  held.clear();
+  const old = xt;
+  xt = new wasm_bindgen.Xt(bios, disk);
+  if (old) old.free(); else requestAnimationFrame(tick);
+  rate = xt.audio_rate();
+  small.width = xt.width();
+  small.height = xt.height();
+  // whole multiples, so that every pixel comes out the same size
+  canvas.width = small.width * 2;
+  canvas.height = small.height * 5;
+  power.hidden = true;
+  power.style.display = "none";
+  last = performance.now();
+  owed = 0;
+  screen_.focus();
+}
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  // after a pause (hidden tab, slow machine) time is lost, not caught up
+  owed = Math.min(owed + now - last, 100);
+  last = now;
+  const ms = Math.floor(owed);
+  if (ms < 1) return;
+  owed -= ms;
+  xt.run(ms);
+  const pixels = new Uint8ClampedArray(xt.frame());
+  small.getContext("2d").putImageData(new ImageData(pixels, small.width), 0, 0);
+  const g = canvas.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  g.drawImage(small, 0, 0, canvas.width, canvas.height);
+  play(xt.audio());
+}
+
+function play(samples) {
+  if (!samples.length || muted || audio.state !== "running") { playAt = 0; return; }
+  const buffer = audio.createBuffer(1, samples.length, rate);
+  buffer.copyToChannel(samples, 0);
+  const node = audio.createBufferSource();
+  node.buffer = buffer;
+  node.connect(audio.input);
+  const t = audio.currentTime;
+  if (playAt < t || playAt > t + 0.25) playAt = t + 0.05;
+  node.start(playAt);
+  playAt += buffer.duration;
+}
+
+function key(code, down) {
+  if (!xt || !xt.key(code, down)) return false;
+  if (down) held.add(code); else held.delete(code);
+  return true;
+}
+function releaseAll() {
+  for (const code of [...held]) key(code, false);
+}
+
+power.onclick = start;
+screen_.addEventListener("keydown", e => {
+  if (e.target === power || e.metaKey) return;
+  // the PC's keyboard repeats by itself
+  if (e.repeat ? held.has(e.code) : key(e.code, true)) e.preventDefault();
+});
+screen_.addEventListener("keyup", e => { if (held.has(e.code)) { key(e.code, false); e.preventDefault(); } });
+screen_.addEventListener("blur", releaseAll);
+canvas.addEventListener("pointerdown", () => screen_.focus());
+document.addEventListener("visibilitychange", () => {
+  releaseAll();
+  if (audio) document.hidden ? audio.suspend() : audio.resume();
+});
+if ($("sound")) $("sound").onclick = e => {
+  muted = !muted;
+  e.target.textContent = "Sound: " + (muted ? "off" : "on");
+  e.target.setAttribute("aria-pressed", !muted);
+  screen_.focus();
+};
+if ($("full")) $("full").onclick = () => { screen_.requestFullscreen(); screen_.focus(); };
+if ($("reset")) $("reset").onclick = () => { if (xt) boot(...start.parts); };
+for (const b of document.querySelectorAll("button[data-key]")) {
+  b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); key(b.dataset.key, true); });
+  for (const end of ["pointerup", "pointercancel"]) b.addEventListener(end, () => key(b.dataset.key, false));
+}

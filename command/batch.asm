@@ -4,6 +4,7 @@
 ; Remove the topmost context
 popctx: push    es
         push    bx
+        push    cx
         mov     es, [rseg]
         mov     bx, [es:r_ctx]
         or      bx, bx
@@ -11,14 +12,17 @@ popctx: push    es
         push    es
         mov     es, bx
         mov     bx, [es:C_PREV]
+        mov     cx, [es:C_TYPE]
+        mov     ch, [es:C_ECHO]
         mov     ah, 0x49
         int     0x21
         pop     es
         mov     [es:r_ctx], bx
-        or      bx, bx
+        or      cl, cl
         jnz     .none
-        mov     byte [es:r_echo], 1
-.none:  pop     bx
+        mov     [es:r_echo], ch         ; as it was before the batch file
+.none:  pop     cx
+        pop     bx
         pop     es
         ret
 popall: push    es
@@ -52,6 +56,11 @@ popfile:
 
 ; Run batch file fname, called pname by the user, arguments at SI
 startbatch:
+        mov     es, [rseg]
+        mov     al, [es:r_echo]
+        push    ax
+        push    cs
+        pop     es
         cmp     byte [callflag], 0
         jne     .call
         push    si
@@ -62,12 +71,14 @@ startbatch:
         mov     bx, C_SIZE / 16
         mov     ah, 0x48
         int     0x21
+        pop     cx
         jc      .nomem
-        mov     bx, [rseg]
-        mov     es, bx
+        mov     es, [rseg]
         mov     bx, ax
         xchg    bx, [es:r_ctx]
+        xchg    cl, [es:r_echo]         ; the new one goes on with it
         mov     es, ax
+        mov     [es:C_ECHO], cl
         mov     [es:C_PREV], bx
         mov     word [es:C_TYPE], 0
         mov     word [es:C_POS], 0
@@ -89,12 +100,12 @@ startbatch:
         je      .argend
         stosb
         inc     si
-        cmp     di, C_SIZE - 2
+        cmp     di, C_ECHO - 2
         jb      .char
 .argend:
         xor     al, al
         stosb
-        cmp     di, C_SIZE - 2
+        cmp     di, C_ECHO - 2
         jb      .arg
 .end:   xor     al, al
         stosb
@@ -333,7 +344,7 @@ cmd_shift:
 .skip:  lodsb
         or      al, al
         jnz     .skip
-        mov     cx, C_SIZE
+        mov     cx, C_ECHO
         sub     cx, si
         rep     movsb
 .done:  pop     ds

@@ -42,7 +42,22 @@ $(MARTYPC):
 emu: $(MARTYPC)
 	cd tests/xt && cargo build --release --locked --target-dir $(CURDIR)/.emu/target
 
+# The same XT as WebAssembly. Needs Rust's wasm32-unknown-unknown target and
+# wasm-bindgen 0.2.100; both may be in .emu/rust.
+WASMENV := PATH="$(CURDIR)/.emu/rust/bin:$$PATH"
+$(B)/web/xtweb.js: web/src/lib.rs web/Cargo.toml web/Cargo.lock tests/xt/src/pc.rs | $(B) $(MARTYPC)
+	cd web && $(WASMENV) cargo build --release --locked --target wasm32-unknown-unknown --target-dir $(CURDIR)/.emu/target
+	$(WASMENV) wasm-bindgen --target no-modules --no-typescript --out-dir $(B)/web .emu/target/wasm32-unknown-unknown/release/xtweb.wasm
+
+# make web GAME=folder [RUN="GAME.EXE /x"] [TITLE="My Game"] [CREDIT="by me"]
+#          [BARE=1 | TEMPLATE=my.html]
+web: all $(B)/web/xtweb.js
+	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
+
+test-web: all $(B)/t.com $(B)/web/xtweb.js
+	python3 tests/test_web.py -v
+
 clean:
 	rm -rf $(B)
 
-.PHONY: all test run emu clean
+.PHONY: all test run emu web test-web clean

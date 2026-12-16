@@ -8,46 +8,15 @@
 //!     run MS          run for MS milliseconds of emulated time -> "ok"
 //!     key CODE...     press and release keys together          -> "ok"
 //!     peek ADDR LEN   read memory, hexadecimal arguments       -> hex bytes
+mod pc;
+
 use std::{
     env, fs,
     io::{self, BufRead, Write},
-    path::PathBuf,
 };
 
-use marty_common::types::joystick::ControllerLayout;
-use marty_core::{
-    coreconfig::CoreConfig, cpu_common::TraceMode, cpu_validator::ValidatorType,
-    device_traits::videocard::VideoType, devices::keyboard::{KeyboardModifiers, KeyboardType},
-    keys::MartyKey,
-    machine::{ExecutionControl, ExecutionState, Machine, MachineBuilder, MachineRomEntry, MachineRomManifest, MachineState},
-    machine_config::*, machine_types::*,
-};
-
-const CYCLES_PER_MS: u32 = 4773;
-
-struct Config;
-#[rustfmt::skip]
-impl CoreConfig for Config {
-    fn get_base_dir(&self) -> PathBuf { PathBuf::from(".") }
-    fn get_machine_type(&self) -> MachineType { MachineType::Ibm5160 }
-    fn get_audio_enabled(&self) -> bool { false }
-    fn get_machine_noroms(&self) -> bool { false }
-    fn get_machine_turbo(&self) -> bool { false }
-    fn get_keyboard_layout(&self) -> Option<String> { None }
-    fn get_keyboard_debug(&self) -> bool { false }
-    fn get_validator_type(&self) -> Option<ValidatorType> { None }
-    fn get_validator_trace_file(&self) -> Option<PathBuf> { None }
-    fn get_validator_baud(&self) -> Option<u32> { None }
-    fn get_cpu_trace_mode(&self) -> Option<TraceMode> { None }
-    fn get_cpu_dram_refresh_simulation(&self) -> bool { true }
-    fn get_cpu_trace_on(&self) -> bool { false }
-    fn get_cpu_trace_file(&self) -> Option<PathBuf> { None }
-    fn get_title_hacks(&self) -> bool { false }
-    fn get_patch_enabled(&self) -> bool { false }
-    fn get_halt_behavior(&self) -> OnHaltBehavior { OnHaltBehavior::Continue }
-    fn get_terminal_port(&self) -> Option<u16> { None }
-    fn get_controller_layout(&self) -> Option<ControllerLayout> { None }
-}
+use marty_core::{devices::keyboard::KeyboardModifiers, keys::MartyKey};
+use pc::run;
 
 fn key(name: &str) -> Option<MartyKey> {
     use MartyKey::*;
@@ -84,72 +53,18 @@ fn key(name: &str) -> Option<MartyKey> {
     })
 }
 
-fn run(machine: &mut Machine, exec: &mut ExecutionControl, ms: u32) {
-    for _ in 0..ms {
-        machine.run(CYCLES_PER_MS, exec);
-        machine.frame_update();
-    }
-}
-
 fn main() {
     let args: Vec<String> = env::args().collect();
     let [_, bios, image, drive] = &args[..] else {
         eprintln!("usage: xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m");
         std::process::exit(2);
     };
-    let fd_type = match drive.as_str() {
-        "360k" => FloppyDriveType::Floppy360K,
-        "720k" => FloppyDriveType::Floppy720K,
-        "1.2m" => FloppyDriveType::Floppy12M,
-        "1.44m" => FloppyDriveType::Floppy144M,
-        _ => panic!("unknown drive type {drive}"),
-    };
-    let bios = fs::read(bios).expect("BIOS image");
-    let roms = MachineRomManifest {
-        roms: vec![MachineRomEntry {
-            name: "bios".into(),
-            addr: 0x10_0000 - bios.len() as u32,
-            repeat: 1,
-            data: bios,
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let config = MachineConfiguration {
-        speaker: true,
-        machine_type: MachineType::Ibm5160,
-        keyboard: Some(KeyboardConfig {
-            kb_type: KeyboardType::ModelF,
-            layout: "US".into(),
-            typematic: false,
-            typematic_delay: None,
-            typematic_rate: None,
-        }),
-        video: vec![VideoCardConfig { video_type: VideoType::CGA, video_subtype: None, dip_switch: None }],
-        fdc: Some(FloppyControllerConfig {
-            fdc_type: FdcType::IbmNec,
-            drive: vec![FloppyDriveConfig { fd_type, image: None }],
-        }),
-        ..Default::default()
-    };
-    let mut machine = MachineBuilder::new()
-        .with_core_config(Box::new(&Config))
-        .with_machine_config(&config)
-        .with_roms(roms)
-        .build()
-        .expect("machine");
-    machine.change_state(MachineState::On);
     // the image is copied into memory, the file is never written
-    let disk = fs::read(image).expect("disk image");
-    machine
-        .fdc()
-        .as_mut()
-        .expect("floppy controller")
-        .load_image_from(0, disk, None, false)
-        .expect("usable disk image");
-
-    let mut exec = ExecutionControl::new();
-    exec.set_state(ExecutionState::Running);
+    let (mut machine, mut exec) = pc::power_on(
+        fs::read(bios).expect("BIOS image"),
+        fs::read(image).expect("disk image"),
+        drive,
+    );
     for line in io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let words: Vec<&str> = line.split_whitespace().collect();
