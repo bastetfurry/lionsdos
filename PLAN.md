@@ -60,12 +60,19 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
   cycle-accurate XT of our test suite, so a page runs the PC that we test on.
   About 7x real time in Chromium on the development PC. v86 emulates a much
   later PC; PCjs was not tried.
-- The page contains GPLv3 programs (LionsDOS, GLaBIOS). Whoever publishes one
+- The page contains GPLv3 programs (LionsDOS, GLaBIOS; XTIDE: GPLv2). Whoever publishes one
   has to offer their source code as well.
-- Limits: 1.44 MB in total, speaker but no AdLib, CGA only, no mouse or joystick;
-  saved games and high scores are gone when the page is closed. Monkey Island
-  and Loom are too big until the page has a hard disk.
-- `make test-web` needs Node and Chromium. Firefox, Safari and phones: not tested.
+- **Hard disk:** XT-IDE with the XTIDE Universal BIOS; 20, 68 or 136 MB,
+  whichever the game needs. The BIOS takes 23 s on an XT, most of it looking for a
+  second disk, so the page runs at full speed until DOS starts (about 4 s).
+- **Saving:** the sectors that the game writes go to IndexedDB once the disk has
+  been quiet for 0.4 s, all in one transaction. They belong to exactly this disk
+  image: packing the same files again gives the same image, but with another
+  game file *or another LionsDOS version* players start anew. If the game is open
+  in two tabs, the second to write stops saving and says so.
+- Limits: speaker but no AdLib, CGA only (Loom runs, Monkey Island wants EGA),
+  no mouse or joystick.
+- `make test-web` needs Node, Chromium and Firefox. Safari and phones: not tested.
 
 References (local copies, not in the repository): *MS-DOS Programmer's
 Reference* (Microsoft, 1991) and *Undocumented DOS*.

@@ -2,7 +2,7 @@
 //! Headless XT for the test suite: an IBM 5160 with a cycle-accurate 4.77 MHz
 //! 8088, 640 KB, CGA and one floppy drive, running MartyPC's core.
 //!
-//!     xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m
+//!     xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM
 //!
 //! Commands on stdin, one per line; each is answered on stdout:
 //!     run MS          run for MS milliseconds of emulated time -> "ok"
@@ -11,12 +11,14 @@
 mod pc;
 
 use std::{
+    cell::RefCell,
     env, fs,
     io::{self, BufRead, Write},
+    rc::Rc,
 };
 
 use marty_core::{devices::keyboard::KeyboardModifiers, keys::MartyKey};
-use pc::run;
+use pc::{run, Boot, HardDisk};
 
 fn key(name: &str) -> Option<MartyKey> {
     use MartyKey::*;
@@ -56,15 +58,19 @@ fn key(name: &str) -> Option<MartyKey> {
 fn main() {
     let args: Vec<String> = env::args().collect();
     let [_, bios, image, drive] = &args[..] else {
-        eprintln!("usage: xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m");
+        eprintln!("usage: xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM");
         std::process::exit(2);
     };
     // the image is copied into memory, the file is never written
-    let (mut machine, mut exec) = pc::power_on(
-        fs::read(bios).expect("BIOS image"),
-        fs::read(image).expect("disk image"),
-        drive,
-    );
+    let disk = fs::read(image).expect("disk image");
+    let boot = match fs::read(drive) {
+        Ok(xub) => {
+            let disk = HardDisk { data: disk, written: Default::default() };
+            Boot::Hard(Rc::new(RefCell::new(disk)), xub)
+        }
+        Err(_) => Boot::Floppy(disk, drive.clone()),
+    };
+    let (mut machine, mut exec) = pc::power_on(fs::read(bios).expect("BIOS image"), boot);
     for line in io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let words: Vec<&str> = line.split_whitespace().collect();

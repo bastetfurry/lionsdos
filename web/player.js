@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Runs the PC in a page. The page needs
 //   <div id="screen" tabindex="0"><canvas></canvas><button id="power">...</button></div>
-// and may have buttons with the ids sound, full and reset, and any number of
-// buttons with data-key="ArrowLeft" and so on (KeyboardEvent.code).
+// and may have buttons with the ids sound, full, reset and forget (deletes what
+// was saved), an element with the id saved for messages about saving, and any
+// number of buttons with data-key="ArrowLeft" and so on (KeyboardEvent.code).
 "use strict";
 const $ = id => document.getElementById(id);
 const screen_ = $("screen"), canvas = document.querySelector("canvas"), power = $("power");
 const small = document.createElement("canvas");
 let xt, audio, gain, last = 0, owed = 0, playAt = 0, muted = false, rate = 0;
 let held = new Set();
+let bios, xub, disk;                    // disk: as it was packed, plus what is saved
 
 async function unpack(text) {
   const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
@@ -30,18 +32,21 @@ async function start() {
   audio.input = highpass;
   try {
     await wasm_bindgen({ module_or_path: await unpack(DATA.wasm) });
-    boot(await unpack(DATA.bios), await unpack(DATA.disk));
+    bios = await unpack(DATA.bios);
+    xub = await unpack(DATA.xub);
+    disk = await unpack(DATA.disk);
+    await openStore();
+    boot();
   } catch (e) {
     power.textContent = "The PC did not start: " + e.message;
     throw e;
   }
 }
 
-function boot(bios, disk) {
-  start.parts = [bios, disk];
+function boot() {
   held.clear();
   const old = xt;
-  xt = new wasm_bindgen.Xt(bios, disk);
+  xt = new wasm_bindgen.Xt(bios, xub, disk);
   if (old) old.free(); else requestAnimationFrame(tick);
   rate = xt.audio_rate();
   small.width = xt.width();
@@ -64,7 +69,12 @@ function tick(now) {
   const ms = Math.floor(owed);
   if (ms < 1) return;
   owed -= ms;
-  xt.run(ms);
+  if (xt.booting()) {
+    // nobody wants to watch the BIOS for 20 seconds
+    for (const end = performance.now() + 30; xt.booting() && performance.now() < end;) xt.run(20);
+    xt.audio();
+  } else xt.run(ms);
+  collect(now);
   const pixels = new Uint8ClampedArray(xt.frame());
   small.getContext("2d").putImageData(new ImageData(pixels, small.width), 0, 0);
   const g = canvas.getContext("2d");
@@ -84,6 +94,71 @@ function play(samples) {
   if (playAt < t || playAt > t + 0.25) playAt = t + 0.05;
   node.start(playAt);
   playAt += buffer.duration;
+}
+
+// ---- saving: the sectors that the game has written, in IndexedDB ----
+// One record for each changed sector, [game, number], and one with the number
+// of the last change, [game, "turn"]. If somebody else (another tab) has moved
+// that on, our disk is out of date and must not be mixed with theirs.
+let store, turn = 0, quiet = 0, saving = false;
+const unsaved = new Set();
+
+function say(text) { if ($("saved")) $("saved").textContent = text; }
+const done = request => new Promise((ok, bad) => {
+  request.onsuccess = () => ok(request.result);
+  request.onerror = () => bad(request.error);
+});
+const mine = () => IDBKeyRange.bound([DATA.id], [DATA.id, []]);
+
+async function openStore() {
+  try {
+    const request = indexedDB.open("lionsdos", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("sectors");
+    store = await done(request);
+    const sectors = store.transaction("sectors").objectStore("sectors");
+    const [keys, values] = await Promise.all([done(sectors.getAllKeys(mine())), done(sectors.getAll(mine()))]);
+    keys.forEach(([, n], i) => {
+      if (n === "turn") turn = values[i]; else disk.set(values[i], n * 512);
+    });
+  } catch (e) {
+    store = null;
+    console.warn("No saving:", e);
+    say("This browser keeps no saved games");
+  }
+}
+
+function collect(now) {
+  const written = xt.written();
+  for (const n of written) {
+    disk.set(xt.sector(n), n * 512);
+    unsaved.add(n);
+  }
+  if (written.length) quiet = now;
+  // DOS writes a file in several steps; wait until it has finished
+  else if (unsaved.size && now - quiet > 400) save();
+}
+
+function save() {
+  if (!store || saving || !unsaved.size) return;
+  saving = true;
+  const list = [...unsaved];
+  unsaved.clear();
+  const work = store.transaction("sectors", "readwrite");
+  const sectors = work.objectStore("sectors");
+  let theirs = false;
+  sectors.get([DATA.id, "turn"]).onsuccess = e => {
+    theirs = (e.target.result ?? 0) !== turn;
+    if (theirs) return work.abort();
+    for (const n of list) sectors.put(disk.slice(n * 512, n * 512 + 512), [DATA.id, n]);
+    sectors.put(turn + 1, [DATA.id, "turn"]);
+  };
+  work.oncomplete = () => { turn++; saving = false; say("Saved in this browser"); };
+  work.onabort = () => {
+    saving = false;
+    for (const n of list) unsaved.add(n);
+    store = null;                       // the game goes on, but unsaved
+    say(theirs ? "Not saved: the game is also open in another tab" : "Not saved: " + work.error?.message);
+  };
 }
 
 function key(code, down) {
@@ -107,6 +182,7 @@ canvas.addEventListener("pointerdown", () => screen_.focus());
 document.addEventListener("visibilitychange", () => {
   releaseAll();
   if (audio) document.hidden ? audio.suspend() : audio.resume();
+  if (document.hidden && xt) save();
 });
 if ($("sound")) $("sound").onclick = e => {
   muted = !muted;
@@ -115,7 +191,14 @@ if ($("sound")) $("sound").onclick = e => {
   screen_.focus();
 };
 if ($("full")) $("full").onclick = () => { screen_.requestFullscreen(); screen_.focus(); };
-if ($("reset")) $("reset").onclick = () => { if (xt) boot(...start.parts); };
+if ($("reset")) $("reset").onclick = () => { if (xt) { collect(0); boot(); } };
+if ($("forget")) $("forget").onclick = async () => {
+  if (!confirm("Delete the saved games of this page and start anew?")) return;
+  const db = store ?? await done(indexedDB.open("lionsdos", 1));
+  store = null;                         // nothing more from the running PC
+  await done(db.transaction("sectors", "readwrite").objectStore("sectors").delete(mine()));
+  location.reload();
+};
 for (const b of document.querySelectorAll("button[data-key]")) {
   b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); key(b.dataset.key, true); });
   for (const end of ["pointerup", "pointercancel"]) b.addEventListener(end, () => key(b.dataset.key, false));

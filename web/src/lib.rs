@@ -4,6 +4,8 @@
 #[path = "../../tests/xt/src/pc.rs"]
 mod pc;
 
+use std::{cell::RefCell, rc::Rc};
+
 use marty_core::{
     devices::keyboard::KeyboardModifiers,
     keys::MartyKey,
@@ -25,14 +27,32 @@ const PALETTE: [[u8; 3]; 16] = [
 pub struct Xt {
     machine: Machine,
     exec: ExecutionControl,
+    disk: Rc<RefCell<pc::HardDisk>>,
 }
 
 #[wasm_bindgen]
 impl Xt {
     #[wasm_bindgen(constructor)]
-    pub fn new(bios: Vec<u8>, disk: Vec<u8>) -> Xt {
-        let (machine, exec) = pc::power_on(bios, disk, "1.44m");
-        Xt { machine, exec }
+    pub fn new(bios: Vec<u8>, xub: Vec<u8>, disk: Vec<u8>) -> Xt {
+        let disk = Rc::new(RefCell::new(pc::HardDisk { data: disk, written: Default::default() }));
+        let (machine, exec) = pc::power_on(bios, pc::Boot::Hard(disk.clone(), xub));
+        Xt { machine, exec, disk }
+    }
+
+    /// Is the BIOS still at work? DOS has begun when INT 21h points into RAM.
+    /// INT 10h points to a ROM then; in the BIOS's memory test it does not.
+    pub fn booting(&self) -> bool {
+        let segment = |int: usize| self.peek(int * 4 + 2) as u16 | (self.peek(int * 4 + 3) as u16) << 8;
+        segment(0x10) < 0xC000 || segment(0x21) == 0 || segment(0x21) >= 0xA000
+    }
+
+    /// Numbers of the sectors written since the last call
+    pub fn written(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.disk.borrow_mut().written).into_iter().collect()
+    }
+
+    pub fn sector(&self, number: usize) -> Vec<u8> {
+        self.disk.borrow().data[number * 512..][..512].to_vec()
     }
 
     pub fn run(&mut self, ms: u32) {

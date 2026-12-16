@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Turn a folder with a DOS game into one web page that boots LionsDOS on an
-emulated 4.77 MHz XT (8088, 640 KB, CGA, speaker) and starts the game.
+emulated 4.77 MHz XT (8088, 640 KB, CGA, speaker, hard disk) and starts the game.
 
     tools/mkweb.py GAMEFOLDER -o game.html --title "My Game"
 
 The page needs no server and loads nothing from elsewhere. Only pack games that
 you are allowed to pass on: the page contains all files of the folder.
+What the game writes to its disk is kept in the player's browser.
 """
-import argparse, base64, gzip, html, json, pathlib, re, sys, tempfile
+import argparse, base64, gzip, hashlib, html, json, os, pathlib, re, sys, tempfile
 from mkimage import build
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BIOS = ROOT / ".emu/martypc/install/media/roms/GLaBIOS/GLABIOS_0.2.6_8X.ROM"
+ROMS = ROOT / ".emu/martypc/install/media/roms"
+BIOS = ROMS / "GLaBIOS/GLABIOS_0.2.6_8X.ROM"
+XUB = ROMS / "XUB/ide_xtl.bin"
+# cylinders, heads, sectors: 20, 68 and 136 MB; types that the emulator knows
+DISKS = (615, 4, 17), (1024, 8, 17), (1024, 16, 17)
 NAME = re.compile(r"[A-Z0-9!#$%&'()@^_`{}~-]{1,8}(\.[A-Z0-9!#$%&'()@^_`{}~-]{1,3})?")
 RUNNABLE = (".EXE", ".COM", ".BAT")
 
@@ -64,16 +69,27 @@ def page(folder, title, run=None, credit="", template=ROOT / "web/player.html"):
             files["AUTOEXEC.BAT"].write_bytes(("\r\n".join(lines) + "\r\n").encode("cp437"))
         system = [(ROOT / "build/lionsdos.sys", "LIONSDOS.SYS"),
                   (ROOT / "build/command.com", "COMMAND.COM")]
-        size = sum(-(-p.stat().st_size // 512) * 512 for p in [*files.values(), *(s[0] for s in system)])
-        if size > 1_400_000:
-            sys.exit(f"{size // 1024} KB do not fit on the 1.44 MB disk, the only drive so far")
-        build(tmp / "disk.img", "1440", ROOT / "build/boot.bin", None,
-              system + [(p, n) for n, p in files.items()])
+        content = system + [(p, n) for n, p in files.items()]
+        size = sum(-(-p.stat().st_size // 4096) * 4096 for p, _ in content)
+        for chs in DISKS:                       # leave 4 MB for saved games
+            if size + (4 << 20) < chs[0] * chs[1] * chs[2] * 512:
+                break
+        else:
+            sys.exit(f"{size >> 20} MB do not fit on the biggest disk, 136 MB")
+        # Saved games belong to exactly this disk, so packing the same files
+        # again must give the same image: no clock, no random serial number.
+        digest = hashlib.sha256()
+        for p, n in content:
+            digest.update(n.encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest())
+        os.environ["SOURCE_DATE_EPOCH"] = "662688000"       # 1991-01-01
+        build(tmp / "disk.img", "hd", ROOT / "build/boot.bin", ROOT / "build/mbr.bin", content,
+              chs=chs, serial=int.from_bytes(digest.digest()[:4]))
         disk = (tmp / "disk.img").read_bytes()
 
     def pack(data):
         return base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()
-    data = {"wasm": pack((ROOT / "build/web/xtweb_bg.wasm").read_bytes()),
+    data = {"id": hashlib.sha256(disk).hexdigest()[:16], "xub": pack(XUB.read_bytes()),
+            "wasm": pack((ROOT / "build/web/xtweb_bg.wasm").read_bytes()),
             "bios": pack(BIOS.read_bytes()), "disk": pack(disk)}
     scripts = [(ROOT / "build/web/xtweb.js").read_text(), f"const DATA = {json.dumps(data)};",
                (ROOT / "web/player.js").read_text()]

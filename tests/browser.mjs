@@ -1,82 +1,157 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Plays a page made by tools/mkweb.py in headless Chromium:
+// Plays a page made by tools/mkweb.py in headless Chromium or Firefox:
 //   node tests/browser.mjs PAGE.html OUTDIR STEP...
-// Steps: 3000 waits (ms), ArrowLeft presses a key, +ArrowLeft / -ArrowLeft hold
-// and release it, @name takes a picture, "=expression" prints a value.
+// Steps: click starts the PC, 3000 waits (ms), ArrowLeft presses a key,
+// +ArrowLeft / -ArrowLeft hold and release it, @name takes a picture,
+// "=expression" prints a value, "?expression" waits until it is true, quit
+// ends the browser and starts it again with what it has stored.
+// BROWSER=firefox selects Firefox; CHROMIUM and FIREFOX may name the programs.
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const [page, out, ...steps] = process.argv.slice(2);
+const address = page.startsWith("http") ? page : "file://" + resolve(page);
+const firefox = process.env.BROWSER === "firefox";
 const profile = mkdtempSync(join(tmpdir(), "browser-"));
-const browser = spawn(process.env.CHROMIUM ?? "chromium",
-  ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1100,950",
-   "--no-first-run", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let failed = false;
-try {
+let failed = false, browser;
+function fail(...text) { failed = true; console.log("ERROR", ...text); }
+// things the browsers ask for by themselves are not requests of the page
+function loaded(url) { if (!/^(file|data|blob|about):/.test(url) && !url.startsWith(address)) fail("page loads", url); }
+
+async function launch(program, args, pattern) {
+  browser = spawn(program, args, { stdio: ["ignore", "ignore", "pipe"] });
   const url = await new Promise((ok, bad) => {
     let text = "";
-    browser.stderr.on("data", d => { text += d; const m = text.match(/ws:\/\/\S+/); if (m) ok(m[0]); });
-    browser.on("exit", () => bad(new Error("Chromium ended: " + text)));
+    browser.stderr.on("data", d => { text += d; const m = text.match(pattern); if (m) ok(m[0]); });
+    browser.on("exit", () => bad(new Error(program + " ended: " + text)));
     browser.on("error", bad);
   });
+  return url;
+}
+
+async function connect(url, event) {
   const ws = new WebSocket(url);
-  await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; });
-  let id = 0, session;
+  await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = () => bad(new Error("no connection to " + url)); });
   const waiting = new Map();
+  let id = 0;
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.id) { waiting.get(m.id)(m); waiting.delete(m.id); }
-    if (m.method === "Runtime.exceptionThrown") {
-      failed = true;
-      console.log("ERROR", m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
-    }
-    if (m.method === "Network.requestWillBeSent" && !/^(file|data|blob):/.test(m.params.request.url)) {
-      failed = true;
-      console.log("ERROR page loads", m.params.request.url);
-    }
+    if (m.id) { waiting.get(m.id)(m); waiting.delete(m.id); } else if (m.method) event(m);
   };
-  const send = async (method, params = {}) => {
+  return async (method, params = {}, more = {}) => {
     const reply = await new Promise(ok => {
       waiting.set(++id, ok);
-      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+      ws.send(JSON.stringify({ id, method, params, ...more }));
     });
-    if (reply.error) throw new Error(method + ": " + reply.error.message);
+    if (reply.error) throw new Error(method + ": " + (reply.message ?? reply.error.message));
     return reply.result;
   };
-  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-  session = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
-  const evaluate = async expression => {
-    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
-    return r.result.value;
-  };
-  const key = (code, type) => send("Input.dispatchKeyEvent", { type, code, key: code });
-  const picture = async name => writeFileSync(join(out, name + ".png"),
-    Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
+}
+
+async function chromium() {
+  const url = await launch(process.env.CHROMIUM ?? "chromium",
+    ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1100,950",
+     "--no-first-run", "about:blank"], /ws:\/\/\S+/);
+  const raw = await connect(url, m => {
+    if (m.method === "Runtime.exceptionThrown")
+      fail(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    if (m.method === "Network.requestWillBeSent") loaded(m.params.request.url);
+  });
+  const { targetId } = await raw("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await raw("Target.attachToTarget", { targetId, flatten: true });
+  const send = (method, params) => raw(method, params, { sessionId });
   for (const domain of ["Page", "Runtime", "Network"]) await send(domain + ".enable");
-  await send("Page.navigate", { url: "file://" + resolve(page) });
-  await sleep(700);
-  for (const step of steps) {
-    if (step === "click") {
-      const [x, y] = await evaluate("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('screen').getBoundingClientRect())");
+  return {
+    open: () => send("Page.navigate", { url: address }),
+    async evaluate(expression) {
+      const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+      return r.result.value;
+    },
+    key: (code, down) => send("Input.dispatchKeyEvent", { type: down ? "rawKeyDown" : "keyUp", code, key: code }),
+    async click(x, y) {
       for (const type of ["mousePressed", "mouseReleased"])
         await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-    } else if (/^\d+$/.test(step)) await sleep(+step);
-    else if (step[0] === "@") await picture(step.slice(1));
-    else if (step[0] === "=") console.log(JSON.stringify(await evaluate(step.slice(1))));
-    else if (step[0] === "+") await key(step.slice(1), "rawKeyDown");
-    else if (step[0] === "-") await key(step.slice(1), "keyUp");
-    else { await key(step, "rawKeyDown"); await sleep(60); await key(step, "keyUp"); await sleep(60); }
-  }
-  ws.close();
-} finally {
+    },
+    picture: async () => (await send("Page.captureScreenshot")).data,
+    quit: () => raw("Browser.close"),
+  };
+}
+
+async function fox() {
+  const url = await launch(process.env.FIREFOX ?? "firefox",
+    ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0", "--width=1100", "--height=950"],
+    /ws:\/\/\S+/);
+  const send = await connect(url + "/session", m => {
+    if (m.method === "log.entryAdded" && m.params.type === "javascript" && m.params.level === "error") fail(m.params.text);
+    if (m.method === "network.beforeRequestSent") loaded(m.params.request.url);
+  });
+  await send("session.new", { capabilities: {} });
+  // a tab of our own: the first one shows a privileged page of Firefox
+  const { context } = await send("browsingContext.create", { type: "tab" });
+  await send("session.subscribe", { events: ["log.entryAdded", "network.beforeRequestSent"], contexts: [context] });
+  // WebDriver names the special keys by private characters
+  const special = { Enter: "\uE007", ShiftLeft: "\uE008", Escape: "\uE00C", Space: " ", ArrowLeft: "\uE012",
+                    ArrowUp: "\uE013", ArrowRight: "\uE014", ArrowDown: "\uE015" };
+  const act = (type, id, actions, more) => send("input.performActions", { context, actions: [{ type, id, actions, ...more }] });
+  return {
+    open: () => send("browsingContext.navigate", { context, url: address, wait: "complete" }),
+    async evaluate(expression) {
+      const r = await send("script.evaluate",
+        { expression: `Promise.resolve(${expression}).then(v => JSON.stringify(v))`, target: { context }, awaitPromise: true });
+      if (r.type === "exception") throw new Error(r.exceptionDetails.text);
+      return r.result.value === undefined ? undefined : JSON.parse(r.result.value);
+    },
+    key: (code, down) => act("key", "k", [{ type: down ? "keyDown" : "keyUp",
+      value: special[code] ?? code.replace(/^(Key|Digit)/, "").toLowerCase() }]),
+    click: (x, y) => act("pointer", "m", [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) },
+      { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]),
+    picture: async () => (await send("browsingContext.captureScreenshot", { context })).data,
+    quit: () => send("browser.close"),
+  };
+}
+
+async function start() {
+  const b = await (firefox ? fox() : chromium());
+  await b.open();
+  await sleep(700);
+  return b;
+}
+async function end(b) {
   browser.removeAllListeners("exit");
-  const gone = new Promise(ok => browser.on("exit", ok));
-  browser.kill();
+  const gone = browser.exitCode !== null ? null : new Promise(ok => browser.on("exit", ok));
+  if (b) b.quit().catch(() => {}); else browser.kill();
+  const timer = setTimeout(() => browser.kill("SIGKILL"), 10000);
   await gone;
+  clearTimeout(timer);
+}
+
+let b;
+try {
+  b = await start();
+  for (const step of steps) {
+    const rest = step.slice(1);
+    if (step === "click") {
+      await b.click(...await b.evaluate("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('screen').getBoundingClientRect())"));
+    } else if (step === "quit") { await end(b); b = null; b = await start(); }
+    else if (/^\d+$/.test(step)) await sleep(+step);
+    else if (step[0] === "@") writeFileSync(join(out, rest + ".png"), Buffer.from(await b.picture(), "base64"));
+    else if (step[0] === "=") console.log(JSON.stringify(await b.evaluate(rest)));
+    else if (step[0] === "?") {
+      const limit = Date.now() + 60000;
+      while (!await b.evaluate(rest)) {
+        if (Date.now() > limit) throw new Error("waited in vain for " + rest);
+        await sleep(100);
+      }
+    } else if (step[0] === "+") await b.key(rest, true);
+    else if (step[0] === "-") await b.key(rest, false);
+    else { await b.key(step, true); await sleep(60); await b.key(step, false); await sleep(60); }
+  }
+} finally {
+  if (browser) await end(b);
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 }
 process.exit(failed ? 1 : 0);

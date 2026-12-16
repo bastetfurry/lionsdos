@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""tools/mkweb.py and the page it makes, in headless Chromium."""
-import pathlib, shutil, subprocess, sys, tempfile, unittest
+"""tools/mkweb.py and the pages it makes, in headless Chromium and Firefox."""
+import os, pathlib, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCREEN = ("=Array.from({length:2000},(_,i)=>String.fromCharCode("
+SCREEN = ("Array.from({length:2000},(_,i)=>String.fromCharCode("
           "xt.peek(0xB8000+2*i)||32)).join('')")
 
-class Web(unittest.TestCase):
+def shows(text):
+    """Step that waits for a text on the PC's screen"""
+    return f"?typeof xt==='object'&&{SCREEN}.includes({text!r})"
+
+class Game(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
@@ -19,40 +23,65 @@ class Web(unittest.TestCase):
         return subprocess.run([sys.executable, ROOT / "tools/mkweb.py", self.game, "-o",
                                self.tmp / "game.html", *args], capture_output=True, text=True)
 
-    def test_bare(self):
-        self.assertEqual(self.pack("--run", "bin/t /C", "--bare").returncode, 0)
-        out = subprocess.run(["node", ROOT / "tests/browser.mjs", self.tmp / "game.html", self.tmp,
-                              "click", "1500", "=xt.run(15000)", SCREEN],
-                             capture_output=True, text=True, timeout=120)
-        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn("Hello from CP/M", out.stdout)
-
-    def test_page(self):
-        """Starts the program, takes keys, restarts; loads nothing from the net."""
-        done = self.pack("--run", "bin/t.com /C", "--title", "<b>T & </script>")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        fast = "=xt.run(15000)"
-        out = subprocess.run(["node", ROOT / "tests/browser.mjs", self.tmp / "game.html", self.tmp,
-                              "=document.title", "click", "1500", fast, SCREEN,
-                              "KeyV", "KeyE", "KeyR", "Enter", "=xt.run(2000)", SCREEN,
-                              "=document.getElementById('reset').click()", fast, SCREEN],
-                             capture_output=True, text=True, timeout=120)
-        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        title, _, first, _, typed, *_, again = out.stdout.splitlines()
-        self.assertEqual(title, '"<b>T & </script>"')
-        self.assertIn("Hello from CP/M", first)
-        self.assertIn("A:\\\\BIN>ver", typed)
-        self.assertIn("Hello from CP/M", again)
-        self.assertNotIn(">ver", again)
-
+class Pack(Game):
     def test_refused(self):
         self.assertIn("Use --run", self.pack().stderr)
         self.assertIn("there is no NO.EXE", self.pack("--run", "no.exe").stderr)
         (self.game / "long name.txt").touch()
         self.assertIn("no DOS name", self.pack("--run", "bin/t").stderr)
         (self.game / "long name.txt").unlink()
-        (self.game / "big.dat").write_bytes(bytes(1_500_000))
+        with (self.game / "big.dat").open("wb") as f:
+            f.truncate(140 << 20)
         self.assertIn("do not fit", self.pack("--run", "bin/t").stderr)
+
+    def test_same_disk(self):
+        """Packed again, the page must still find what players have saved."""
+        pages = []
+        for _ in range(2):
+            self.assertEqual(self.pack("--run", "bin/t /C").returncode, 0)
+            pages.append((self.tmp / "game.html").read_bytes())
+            for path in self.game.rglob("*"):
+                os.utime(path, (1_000_000_000, 1_000_000_000))
+        self.assertEqual(*pages)
+
+class Browser:
+    def play(self, *steps):
+        out = subprocess.run(["node", ROOT / "tests/browser.mjs", self.tmp / "game.html", self.tmp, *steps],
+                             env={**os.environ, "BROWSER": self.browser},
+                             capture_output=True, text=True, timeout=180)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        return out.stdout.splitlines()
+
+    def test_page(self):
+        """Starts the program, takes keys, restarts; loads nothing from the net."""
+        done = self.pack("--run", "bin/t.com /C", "--title", "<b>T & </script>")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        title, again = self.play("=document.title", "click", shows("Hello from CP/M"),
+                                 "KeyV", "KeyE", "KeyR", "Enter", shows("C:\\BIN>ver"),
+                                 "=document.getElementById('reset').click()", "500",
+                                 shows("Hello from CP/M"), "=" + SCREEN)[::2]
+        self.assertEqual(title, '"<b>T & </script>"')
+        self.assertNotIn(">ver", again)
+
+    def test_saving(self):
+        """Files survive a restart of the PC and of the browser."""
+        (self.game / "autoexec.bat").write_bytes(
+            b"@echo off\r\nif exist two echo third start\r\nif exist one copy one two>nul\r\n"
+            b"echo x>one\r\nif not exist two echo first start\r\necho ready\r\n")
+        self.assertEqual(self.pack("--bare").returncode, 0)
+        saved = "?turn>0&&!unsaved.size&&!saving"
+        self.play("click", shows("ready"), shows("first start"), saved, "quit",
+                  "click", shows("ready"), saved, "=boot()", shows("third start"), "quit",
+                  "click", shows("third start"),
+                  # as if another tab had saved in the meantime
+                  "=void(turn+=5)", "KeyM", "KeyD", "Space", "KeyZ", "Enter", "?store===null&&unsaved.size>0", "quit",
+                  "click", shows("third start"), "KeyC", "KeyD", "Space", "KeyZ", "Enter", shows("nvalid directory"))
+
+class Chromium(Browser, Game):
+    browser = "chromium"
+
+class Firefox(Browser, Game):
+    browser = "firefox"
 
 if __name__ == "__main__":
     unittest.main()
