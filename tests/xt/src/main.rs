@@ -73,6 +73,8 @@ fn key(name: &str) -> Option<MartyKey> {
         "equal" => Equal,
         "slash" => Slash,
         "backslash" => Backslash,
+        "f1" => F1,
+        "f3" => F3,
         "semicolon" => Semicolon,
         _ => match name.as_bytes() {
             [c @ b'a'..=b'z'] => LETTERS[(c - b'a') as usize],

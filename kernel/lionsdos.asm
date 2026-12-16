@@ -1,56 +1,48 @@
 ; SPDX-License-Identifier: GPL-3.0-only
-; LIONSDOS.SYS: placeholder kernel. It only proves the boot handover.
-; Entry: CS:IP = 0800:0000, DL = boot drive, boot sector at 0000:7C00.
+; LIONSDOS.SYS, the LionsDOS kernel.
+;
+; The boot sector loads this file to 0800:0000. Start-up code (init.asm) then
+; lays memory out like this and is discarded:
+;
+;   0060:0000   DATA + BSS      DOS data segment
+;   after it    CODE            never written to once set up
+;   after it    sector buffers
+;   after it    first memory control block
+;
+; Conventions inside INT 21h handlers:
+;   on entry  AX BX CX DX SI DI as passed by the caller, ES = caller's DS,
+;             DS = SS = DOS data, BP = the caller's registers (struc R)
+;   on exit   "ret" leaves the caller's flags alone, "jmp ok" clears carry,
+;             "jmp ok_ax" also returns AX, "jmp fail" returns error AX
+; Handlers may destroy every register but BP, DS and SS.
+
         cpu     8086
-        org     0
-start:
-        cli
+        %include "defs.inc"
+
+        section HEAD start=0 vstart=0 align=16
+image_begin:
         mov     ax, cs
-        mov     ds, ax
-        mov     ss, ax
-        mov     sp, stack_top
-        sti
-        cld
-        mov     si, msg_hello
-        call    print
-        int     0x12                    ; conventional memory in KB
-        call    print_dec
-        mov     si, msg_kb
-        call    print
-.idle:  hlt
-        jmp     .idle
+        mov     bx, section.INIT.start
+        mov     cl, 4
+        shr     bx, cl
+        add     bx, ax
+        push    bx
+        mov     bx, init
+        push    bx
+        retf                            ; AX = segment of this image
 
-print:  lodsb
-        or      al, al
-        jz      .done
-        call    putc
-        jmp     print
-.done:  ret
-
-print_dec:                              ; AX as unsigned decimal
-        xor     cx, cx
-        mov     bx, 10
-.split: xor     dx, dx
-        div     bx
-        push    dx
-        inc     cx
-        or      ax, ax
-        jnz     .split
-.out:   pop     ax
-        add     al, '0'
-        call    putc
-        loop    .out
-        ret
-
-putc:   push    bx
-        mov     ah, 0x0E
-        mov     bx, 7
-        int     0x10
-        pop     bx
-        ret
-
-msg_hello:      db 13, 10, 'LionsDOS 0.0', 13, 10, 0
-msg_kb:         db ' KB conventional memory', 13, 10, 0
-        align   2
-        times   256 db 0
-stack_top:
+        section CODE vstart=0 align=16 follows=HEAD
+code_begin:
+dosds:  dw      DOSSEG                  ; the only way to find our data
+        %include "int21.asm"
+        %include "char.asm"
+        %include "driver.asm"
+        %include "disk.asm"
+        %include "fat.asm"
+        %include "file.asm"
+        %include "mem.asm"
+        %include "exec.asm"
+        %include "misc.asm"
+code_end:
+        %include "data.asm"
+        %include "init.asm"

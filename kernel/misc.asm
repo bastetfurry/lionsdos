@@ -1,0 +1,453 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Small system calls: version, vectors, date and time, settings.
+
+fn_version:                             ; 30
+        mov     word [bp + R.ax], 0x0005
+        mov     word [bp + R.bx], 0     ; OEM number, like MS-DOS
+        mov     word [bp + R.cx], 0
+        ret
+
+fn_break:                               ; 33, also runs on the caller's stack
+        cmp     al, 1
+        jb      .get
+        je      .set
+        cmp     al, 5
+        je      .drive
+        cmp     al, 6
+        je      .version
+        mov     al, 0xFF
+        ret
+.get:   mov     dl, [breakflag]
+        ret
+.set:   and     dl, 1
+        mov     [breakflag], dl
+        ret
+.drive: mov     dl, [bootdrive]
+        ret
+.version:
+        mov     bx, 0x0005
+        mov     dx, 0
+        ret
+
+fn_setvec:                              ; 25: DS:DX
+        xor     ah, ah
+        shl     ax, 1
+        shl     ax, 1
+        mov     di, ax
+        mov     bx, es
+        xor     ax, ax
+        mov     es, ax
+        cli
+        mov     [es:di], dx
+        mov     [es:di + 2], bx
+        sti
+        ret
+fn_getvec:                              ; 35
+        xor     ah, ah
+        shl     ax, 1
+        shl     ax, 1
+        mov     di, ax
+        xor     ax, ax
+        mov     es, ax
+        les     ax, [es:di]
+        mov     [bp + R.bx], ax
+        mov     [bp + R.es], es
+        ret
+
+fn_setdta:                              ; 1A
+        mov     [dta], dx
+        mov     [dta + 2], es
+        ret
+fn_getdta:                              ; 2F
+        les     ax, [dta]
+        mov     [bp + R.bx], ax
+        mov     [bp + R.es], es
+        ret
+fn_indos:                               ; 34
+        mov     word [bp + R.bx], indos
+        mov     [bp + R.es], ds
+        ret
+fn_lol:                                 ; 52
+        mov     word [bp + R.bx], lol
+        mov     [bp + R.es], ds
+        ret
+
+fn_sda: cmp     al, 6                   ; 5D06
+        jne     fn_invalid
+        mov     [bp + R.ds], ds
+        mov     word [bp + R.si], sda
+        mov     word [bp + R.cx], (sda_end - bss_begin) + (data_end - sda)
+        mov     word [bp + R.dx], SDA_ALWAYS
+        jmp     ok
+
+fn_verify:                              ; 2E
+        and     al, 1
+        mov     [verify], al
+        ret
+fn_getver:                              ; 54
+        mov     al, [verify]
+        mov     [bp + R.ax], al
+        ret
+
+fn_switchar:                            ; 37
+        cmp     al, 1
+        jb      .get
+        je      .set
+        mov     byte [bp + R.ax], 0xFF
+        ret
+.get:   mov     al, [switchar]
+        mov     [bp + R.dx], al
+        mov     byte [bp + R.ax], 0
+        ret
+.set:   mov     [switchar], dl
+        mov     byte [bp + R.ax], 0
+        ret
+
+fn_country:                             ; 38
+        cmp     dx, 0xFFFF
+        je      .set
+        cmp     al, 1
+        ja      .bad
+        mov     si, curinfo
+        mov     di, dx
+        mov     cx, 17
+        rep     movsw
+        mov     ax, 1
+        mov     [bp + R.bx], ax
+        jmp     ok_ax
+.set:   cmp     al, 1
+        ja      .bad
+        jmp     ok
+.bad:   mov     ax, E_NOFILE
+        jmp     fail
+
+fn_exterr:                              ; 59
+        mov     ax, [errcode]
+        mov     [bp + R.ax], ax
+        mov     al, [erraction]
+        mov     ah, [errclass]
+        mov     [bp + R.bx], ax
+        mov     al, [errlocus]
+        mov     [bp + R.cx + 1], al
+        ret
+
+; ---- date and time -----------------------------------------------------
+
+readclock:
+        mov     al, 4
+        jmp     short clock
+writeclock:
+        mov     al, 8
+clock:  push    ds
+        pop     es
+        mov     di, clkbuf
+        mov     cx, 6
+        mov     dx, ds
+        mov     si, dev_clock
+        jmp     chardev
+
+monthdays:
+        db      31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+
+fn_getdate:                             ; 2A
+        call    readclock
+        mov     ax, [clkbuf]
+        push    ax
+        xor     dx, dx
+        mov     bx, 1461                ; four years
+        div     bx
+        shl     ax, 1
+        shl     ax, 1
+        add     ax, 1980
+        mov     cx, ax                  ; CX = year, DX = day within four
+        mov     bl, 1                   ; leap year?
+        cmp     dx, 366
+        jb      .year
+        dec     bl
+        sub     dx, 366
+        inc     cx
+.more:  cmp     dx, 365
+        jb      .year
+        sub     dx, 365
+        inc     cx
+        jmp     .more
+.year:  mov     si, monthdays
+        mov     bh, 1                   ; BH = month
+.month: mov     al, [cs:si]
+        xor     ah, ah
+        cmp     bh, 2
+        jne     .days
+        add     al, bl
+.days:  cmp     dx, ax
+        jb      .found
+        sub     dx, ax
+        inc     bh
+        inc     si
+        jmp     .month
+.found: inc     dx
+        mov     dh, bh
+        mov     [bp + R.cx], cx
+        mov     [bp + R.dx], dx
+        pop     ax
+        add     ax, 2                   ; 1980 began on a Tuesday
+        xor     dx, dx
+        mov     bx, 7
+        div     bx
+        mov     [bp + R.ax], dl
+        ret
+
+fn_setdate:                             ; 2B: CX = year, DH = month, DL = day
+        call    date2days
+        jc      .bad
+        push    ax
+        call    readclock
+        pop     word [clkbuf]
+        call    writeclock
+        mov     byte [bp + R.ax], 0
+        ret
+.bad:   mov     byte [bp + R.ax], 0xFF
+        ret
+
+; CX = year, DH = month, DL = day to AX = days since 1980; carry if invalid
+date2days:
+        sub     cx, 1980
+        jb      .bad
+        cmp     cx, 119
+        ja      .bad
+        cmp     dh, 12
+        ja      .bad
+        or      dh, dh
+        jz      .bad
+        or      dl, dl
+        jz      .bad
+        mov     ax, 365
+        push    dx
+        mul     cx
+        pop     dx
+        mov     bx, cx
+        add     bx, 3
+        shr     bx, 1
+        shr     bx, 1
+        add     ax, bx                  ; leap days of the years before
+        mov     si, monthdays
+        mov     bh, 0
+.month: mov     bl, [cs:si]
+        cmp     si, monthdays + 1
+        jne     .days
+        test    cl, 3
+        jnz     .days
+        inc     bx
+.days:  dec     dh
+        jz      .last
+        add     ax, bx
+        inc     si
+        jmp     .month
+.last:  cmp     dl, bl
+        ja      .bad
+        add     ax, dx
+        dec     ax
+        clc
+        ret
+.bad:   stc
+        ret
+
+fn_gettime:                             ; 2C
+        call    readclock
+        mov     ax, [clkbuf + 2]
+        mov     [bp + R.cx], ax         ; CH = hour, CL = minute
+        mov     ax, [clkbuf + 4]
+        mov     [bp + R.dx], ax         ; DH = second, DL = hundredths
+        mov     byte [bp + R.ax], 0
+        ret
+fn_settime:                             ; 2D
+        cmp     ch, 24
+        jae     .bad
+        cmp     cl, 60
+        jae     .bad
+        cmp     dh, 60
+        jae     .bad
+        cmp     dl, 100
+        jae     .bad
+        push    cx
+        push    dx
+        call    readclock
+        pop     word [clkbuf + 4]
+        pop     word [clkbuf + 2]
+        call    writeclock
+        mov     byte [bp + R.ax], 0
+        ret
+.bad:   mov     byte [bp + R.ax], 0xFF
+        ret
+
+; ---- parse a file name into an FCB, AH=29h -----------------------------
+; ES:SI = text, caller's ES:DI = FCB, AL = flags: 1 skip leading separators,
+; 2, 4, 8 = leave drive, name, extension alone if not given
+fn_parse:
+        mov     bl, al
+        mov     bh, 0                   ; result
+        test    bl, 1
+        jz      .blank
+        call    .skipblank
+        mov     al, [es:si]
+        call    .separator
+        jne     .blank
+        inc     si
+.blank: call    .skipblank
+        mov     cl, 0
+        mov     al, [es:si]
+        call    .isterm
+        je      .nodrive
+        cmp     byte [es:si + 1], ':'
+        jne     .nodrive
+        call    toupper
+        sub     al, '@'
+        add     si, 2
+        mov     cl, al
+        call    ex_start.drive
+        mov     bh, al
+        mov     al, cl
+        jmp     short .setdrive
+.nodrive:
+        test    bl, 2
+        jnz     .name
+        mov     al, 0
+.setdrive:
+        call    .store1
+.name:  inc     di
+        mov     cx, 8
+        mov     dl, 4
+        call    .part
+        mov     al, [es:si]
+        cmp     al, '.'
+        jne     .noext
+        inc     si
+        mov     dl, 0                   ; a dot always sets the extension
+        jmp     short .ext
+.noext: mov     dl, 8
+        mov     cx, 3
+        test    bl, dl
+        jnz     .done
+        jmp     short .fill
+.ext:   mov     cx, 3
+        call    .part
+        jmp     short .done
+.fill:  mov     al, ' '
+        call    .store1
+        inc     di
+        loop    .fill
+.done:  mov     [bp + R.si], si
+        mov     [bp + R.ax], bh
+        ret
+
+.part:  mov     al, [es:si]             ; CX characters, DL = keep flag
+        call    .isterm
+        je      .empty
+        cmp     al, '.'
+        je      .empty
+.char:  mov     al, [es:si]
+        call    .isterm
+        je      .pad
+        cmp     al, '.'
+        je      .pad
+        inc     si
+        jcxz    .char
+        cmp     al, '*'
+        je      .star
+        cmp     al, '?'
+        jne     .plain
+        call    .wild
+.plain: call    toupper
+        call    .store1
+        inc     di
+        dec     cx
+        jmp     .char
+.star:  call    .wild
+        mov     al, '?'
+.stars: call    .store1
+        inc     di
+        loop    .stars
+        jmp     .char
+.wild:  cmp     bh, 0xFF
+        je      .ret
+        mov     bh, 1
+.ret:   ret
+.empty: test    bl, dl
+        jz      .pad
+        add     di, cx
+        ret
+.pad:   jcxz    .ret
+        mov     al, ' '
+        call    .store1
+        inc     di
+        loop    .pad
+        ret
+.store1:                                ; AL to the caller's ES:DI
+        push    es
+        mov     es, [bp + R.es]
+        mov     [es:di], al
+        pop     es
+        ret
+.skipblank:
+        mov     al, [es:si]
+        cmp     al, ' '
+        je      .sk
+        cmp     al, 9
+        jne     .ret
+.sk:    inc     si
+        jmp     .skipblank
+.separator:                             ; ZF set for : ; , = +
+        cmp     al, ':'
+        je      .ret
+        cmp     al, ';'
+        je      .ret
+        cmp     al, ','
+        je      .ret
+        cmp     al, '='
+        je      .ret
+        cmp     al, '+'
+        ret
+.isterm:                                ; ZF set if AL cannot be in a name
+        cmp     al, ' '
+        jbe     .yes
+        call    .separator
+        je      .ret
+        push    di
+        push    cx
+        push    es
+        push    cs
+        pop     es
+        mov     di, .terms
+        mov     cx, .terms_end - .terms
+        repne   scasb
+        pop     es
+        pop     cx
+        pop     di
+        ret
+.yes:   cmp     al, al
+        ret
+.terms: db      '/\<>|"[]'
+.terms_end:
+
+; ---- other interrupts --------------------------------------------------
+
+int2f_entry:                            ; nothing installed
+iret_entry:
+        iret
+
+near_to_far:                            ; lets init.asm call near routines
+        retf
+
+int0_entry:                             ; division by zero ends the program
+        mov     ds, [cs:dosds]
+        push    cs
+        pop     es
+        mov     si, .msg
+.char:  mov     al, [cs:si]
+        inc     si
+        or      al, al
+        jz      .end
+        int     0x29
+        jmp     .char
+.end:   mov     word [retcode], 0x0200
+        jmp     terminate
+.msg:   db      13, 10, 'Divide overflow', 13, 10, 0

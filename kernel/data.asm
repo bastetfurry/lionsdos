@@ -1,0 +1,189 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; DOS data segment. Everything the kernel writes to lives here.
+
+        section DATA vstart=0 align=16 follows=CODE
+data_begin:
+%macro pad_to 1
+        times (%1) - ($ - data_begin) db 0
+%endmacro
+
+; Device drivers: the header must share a segment with its entry points, so
+; these small thunks live in RAM and jump to the real code.
+%macro driver 5         ; label, next, attributes, 8-byte name or units, number
+%1:     dw      %2, DOSSEG
+        dw      %3, drv_strategy, %%int
+        db      %4
+%%int:  push    ax
+        mov     al, %5
+        jmp     drv_common
+%endmacro
+
+        pad_to 0x24
+first_mcb:      dw 0
+lol:                                    ; List of Lists, INT 21h AH=52h
+lol_dpb:        dw dpbs, DOSSEG
+lol_sft:        dw sft_table, DOSSEG
+lol_clock:      dw dev_clock, DOSSEG
+lol_con:        dw dev_con, DOSSEG
+                dw 512                  ; largest sector
+                dw bufinfo, DOSSEG
+                dw cds, DOSSEG
+                dw fcb_table, DOSSEG
+                dw 0
+nblock:         db 0                    ; block devices
+                db NDRIVES              ; LASTDRIVE
+dev_nul:        dw dev_con, DOSSEG
+                dw 0x8004, drv_strategy, nul_int
+                db 'NUL     '
+                db 0                    ; joined drives
+                dw 0
+                dd 0                    ; SETVER list
+                dw 0, 0
+                dw NBUFS, 1
+bootdrive:      db 0                    ; 1 = A:
+                db 0                    ; no 386 moves
+                dw 0                    ; extended memory, KB
+
+nul_int:        push ax
+                mov al, 0
+                jmp short drv_common
+drv_strategy:   mov [cs:reqptr], bx
+                mov [cs:reqptr + 2], es
+                retf
+drv_common:     db 0xEA                 ; jmp CODE:driver_entry
+                dw driver_entry
+drv_codeseg:    dw 0
+reqptr:         dd 0
+
+        driver dev_con,   dev_aux,   0x8013, 'CON     ', 1
+        driver dev_aux,   dev_prn,   0x8000, 'AUX     ', 2
+        driver dev_prn,   dev_clock, 0xA000, 'PRN     ', 3
+        driver dev_clock, dev_block, 0x8008, 'CLOCK$  ', 4
+        driver dev_block, dev_com1,  0x0002, {0,0,0,0,0,0,0,0}, 5
+        driver dev_com1,  dev_lpt1,  0x8000, 'COM1    ', 2
+        driver dev_lpt1,  0xFFFF,    0xA000, 'LPT1    ', 3
+
+bufinfo:        dw 0, 0, 0, 0, 0, 0
+fcb_table:      dw 0xFFFF, 0xFFFF, 0
+curinfo:        ; AH=38h, United States
+                dw 0
+                db '$', 0, 0, 0, 0
+                db ',', 0, '.', 0, '-', 0, ':', 0
+                db 0, 2, 0
+                dw upcase
+upcase_seg:     dw 0
+                db ',', 0
+                times 10 db 0
+
+        align   16, db 0
+comspec:        db 'COMSPEC=A:\COMMAND.COM', 0, 0, 0, 0
+shellpath:      db 'A:\COMMAND.COM', 0
+shelltail:      db 0, 13
+shellfcb:       times 16 db 0
+shellparm:      dw 0, shelltail, 0, shellfcb, 0, shellfcb, 0
+msg_noshell:    db 'Bad or missing COMMAND.COM', 13, 10, '$'
+msg_ended:      db 'COMMAND.COM has ended, press a key to restart it', 13, 10, '$'
+
+; ------------------------------------------------------------------------
+; Swappable data area, INT 21h AX=5D06h. All state of a running call must be
+; inside, so that a resident program can save it and call DOS again.
+        pad_to 0x320
+sda:
+criterr:        db 0
+indos:          db 0
+errdrive:       db 0xFF
+errlocus:       db 0
+errcode:        dw 0
+erraction:      db 0
+errclass:       db 0
+errptr:         dd 0
+dta:            dw 0x80, 0
+cur_psp:        dw 0
+sp23:           dw 0
+retcode:        dw 0
+curdrive:       db 0
+breakflag:      db 0
+SDA_ALWAYS      equ $ - sda
+data_end:
+
+        absolute data_end - data_begin
+bss_begin:
+user_sp:        resw 1                  ; caller's stack, keep in this order
+user_ss:        resw 1
+dpb:            resw 1                  ; drive being worked on
+pathbuf:        resb 80                 ; canonical path, "C:\DIR\FILE"
+name11:         resb 12                 ; "FILE    EXT" being looked for
+isroot:         resb 1                  ; the path names a root directory
+dirclus:        resw 1                  ; directory holding name11
+srchattr:       resb 1
+dircount:       resw 1                  ; index of the next directory entry
+da_start:       resw 1                  ; directory position cache
+da_rel:         resw 1
+da_clus:        resw 1
+dentry:         resb 32                 ; directory entry found
+dentsec:        resw 2
+dentidx:        resb 1
+found_dev:      resw 1                  ; device header, if path names one
+sp24:           resw 1                  ; DOS stack during INT 24h
+io_left:        resw 1
+io_done:        resw 1
+io_run:         resw 1
+io_tries:       resb 1
+ioreq:          resb REQ_size           ; disk requests
+conreq:         resb REQ_size           ; character requests
+conchar:        resb 1
+best:           resw 1
+largest:        resw 1
+ex_mode:        resb 1                  ; EXEC
+ex_sft:         resw 1
+ex_parm:        resw 2
+ex_env:         resw 1
+ex_psp:         resw 1
+ex_size:        resw 1
+ex_load:        resw 1
+ex_image:       resw 1
+ex_reloc:       resw 1
+ex_fill:        resw 1
+ex_fcbax:       resw 1
+ex_isexe:       resb 1
+ex_parms:       resb 14
+exehdr:         resb 32
+ex_entry:       resw 4                  ; SP, SS, IP, CS
+EXBUF           equ 128
+exbuf:          resb EXBUF
+clkbuf:         resw 3                  ; CLOCK$ record
+linebuf_max:    resb 1                  ; cooked reads of CON
+linebuf_len:    resb 1
+linebuf:        resb 129
+                alignb 2
+                resb 384
+err_stack:
+                resb 512
+disk_stack:
+                resb 384
+char_stack:
+sda_end:
+; ------------------------------------------------------------------------
+
+con_column:     resb 1
+con_pending:    resb 1                  ; scan code after a 0 byte
+con_havepend:   resb 1
+break_hit:      resb 1
+line_pos:       resw 1                  ; unread part of linebuf
+line_left:      resw 1
+days:           resw 1                  ; since 1980-01-01
+memstrat:       resw 1
+verify:         resb 1
+switchar:       resb 1
+buf_seg:        resw 1                  ; buffers: 32 paragraphs each
+buf_clock:      resw 1
+bufs:           resb NBUFS * 8          ; drive, -, sector (4), last use (2)
+                alignb 2
+dpbs:           resb DPB_size * NDRIVES
+units:          resb UNIT_size * NDRIVES
+cds:            resb CDS_size * NDRIVES
+sft_table:      resb 6
+sfts:           resb SFT_size * NFILES
+dpt:            resb 12                 ; diskette parameters, INT 1Eh
+bounce:         resb 512                ; below 64 KB, so always good for DMA
+bss_end:

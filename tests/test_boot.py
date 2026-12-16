@@ -36,7 +36,7 @@ class Boot(unittest.TestCase):
                 self.boot(fmt, [], "No LIONSDOSSYS")
 
     def test_kernel(self):
-        self.boot("1440", [(B / "lionsdos.sys", "LIONSDOS.SYS")], "KB conventional memory")
+        self.boot("1440", [(B / "lionsdos.sys", "LIONSDOS.SYS")], "missing COMMAND.COM")
 
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
     def test_xt(self):
@@ -46,7 +46,7 @@ class Boot(unittest.TestCase):
                     self.boot(fmt, [(B / "bootpay.bin", "LIONSDOS.SYS")],
                               "PAYLOAD OK FD", fragment, xt=True)
         self.boot("360", [(B / "lionsdos.sys", "LIONSDOS.SYS")],
-                  "640 KB conventional memory", xt=True)
+                  "missing COMMAND.COM", xt=True)
 
 if __name__ == "__main__":
     unittest.main()

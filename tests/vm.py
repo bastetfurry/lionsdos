@@ -48,6 +48,11 @@ class XT:
     def key(self, *names):
         self.cmd("key " + " ".join(names))
 
+    def type(self, names):
+        for name in names.split():
+            self.key(*name.split("+"))
+            self.run(100)
+
     def close(self):
         self.proc.kill()
         self.proc.communicate()
@@ -64,6 +69,7 @@ class VM:
             ["qemu-system-i386", "-display", "none", "-m", "4", "-net", "none",
              "-boot", "c" if hd else "a",
              "-drive", f"file={name},format=raw,snapshot=on,if={'ide' if hd else 'floppy'}",
+             "-debugcon", f"file:{self.dir}/log",
              "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
         try:
             self.sock = socket.socket(socket.AF_UNIX)
@@ -105,6 +111,24 @@ class VM:
                 raise AssertionError(f"no {text!r} on screen:\n{screen}")
             time.sleep(0.1)
         return screen
+
+    def log(self):
+        """What the guest has written to the debug port, E9h."""
+        path = self.dir / "log"
+        return path.read_bytes().decode("cp437") if path.exists() else ""
+
+    def wait_log(self, text, timeout=30):
+        end = time.monotonic() + timeout
+        while text not in (log := self.log()):
+            if time.monotonic() > end:
+                raise AssertionError(f"no {text!r} in log:\n{log}\nscreen:\n{self.screen()}")
+            time.sleep(0.05)
+        return log
+
+    def type(self, names):
+        for name in names.split():
+            self.key(*name.split("+"))
+            time.sleep(0.15)
 
     def key(self, *names):
         self.cmd("send-key", keys=[{"type": "qcode", "data": n} for n in names])

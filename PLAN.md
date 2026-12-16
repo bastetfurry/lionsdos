@@ -35,7 +35,8 @@ The second column is an assumption until each program has been traced.
    Lists, SFT, CDS, SDA.
 4. **Low loading is a trap.** A small DOS loads programs below 64 KB, which
    breaks some EXEPACKed files when A20 is on. Loom, Maniac Mansion and
-   Civilization are EXEPACKed, so the kernel must handle this by itself.
+   Civilization are EXEPACKed, so the kernel loads such files higher up when
+   A20 is on (`ex_avoidlow`). Loom fails without that.
 5. **No third-party disks or games in the repository.** Tests that need them
    take a local path and are skipped without it.
 6. **EXE or COM is decided by the file's `MZ` header**, never by its name:
@@ -59,6 +60,25 @@ Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
 | 86Box | games with EGA and AdLib | driven by hand |
 | MS-DOS 5.00 | reference, boots on QEMU and MartyPC | local copy |
 
+## Kernel status
+
+Reading works, writing does not yet: calls that change a disk return "access
+denied". 616 KB are free on a 640 KB PC, before `COMMAND.COM` gets its share.
+Keen 1 and Loom start from hard disk in QEMU when put in place of `COMMAND.COM`.
+
+Known gaps, besides writing:
+
+- `CONFIG.SYS` is not read; FILES is fixed at 20, BUFFERS at 10
+- FCB file calls; `B:` as a second name for a single floppy drive
+- disks without a BPB (DOS 1.x)
+- our sector buffers are not visible through the List of Lists
+
+Deliberate differences: the time of day is not rounded down when set, and the
+first program gets an environment with `COMSPEC`.
+
+From FatFs (as ideas, no code): sector window, remembered cluster per file, one
+place that decodes FAT entries.
+
 ## COMMAND.COM
 
 Small: what a batch file or a bare prompt needs.
@@ -74,8 +94,8 @@ Small: what a batch file or a bare prompt needs.
 ## Steps
 
 1. **Foundation.** Boot sector, MBR, images, automated tests. *Done.*
-2. **First program.** Console, FAT reading, memory, COM/EXE loading.
-   *Done when* a test EXE gives the same output as on MS-DOS 5.
+2. **First program.** Console, FAT reading, memory, COM/EXE loading. *Done:*
+   `tests/progs/core.asm` logs the same results as on MS-DOS 5.
 3. **First web game.** Compare v86, js-dos and PCjs for speed, AdLib and
    license, then build the packer: folder in, web page out.
    *Done when* a homebrew game plays in a browser from static files.

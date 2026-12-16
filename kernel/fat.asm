@@ -1,0 +1,533 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; FAT chains, directories and path names.
+
+; AX = cluster. Returns AX = its FAT entry, FFF8 or above at the end of the
+; chain. Carry and AX on failure. Keeps all other registers.
+getfat: push    bx
+        push    cx
+        push    dx
+        push    di
+        push    es
+        mov     di, [dpb]
+        cmp     ax, 2
+        jb      .end
+        cmp     ax, [di + DPB.maxclus]
+        ja      .end
+        xor     dx, dx
+        mov     bx, ax
+        cmp     word [di + DPB.maxclus], 4086
+        jae     .fat16
+        mov     cx, ax
+        shr     ax, 1
+        add     bx, ax                  ; byte offset = cluster * 1.5
+        mov     al, bh
+        xor     ah, ah
+        shr     al, 1
+        add     ax, [di + DPB.reserved]
+        and     bx, 511
+        push    ax
+        call    getbuf
+        pop     di
+        jc      .out
+        mov     dl, [es:bx]
+        inc     bx
+        cmp     bx, 512
+        jb      .same
+        lea     ax, [di + 1]            ; the entry straddles two sectors
+        push    dx
+        xor     dx, dx
+        call    getbuf
+        pop     dx
+        jc      .out
+        xor     bx, bx
+.same:  mov     dh, [es:bx]
+        mov     ax, dx
+        shr     cx, 1
+        jnc     .even
+        mov     cl, 4
+        shr     ax, cl
+.even:  and     ah, 0x0F
+        cmp     ax, 0x0FF7
+        jb      .ok
+        or      ah, 0xF0
+        jmp     short .ok
+.fat16: mov     al, ah
+        xor     ah, ah
+        add     ax, [di + DPB.reserved]
+        call    getbuf
+        jc      .out
+        xor     bh, bh
+        shl     bx, 1
+        mov     ax, [es:bx]
+.ok:    clc
+        jmp     short .out
+.end:   mov     ax, 0xFFFF              ; a broken chain ends here
+        clc
+.out:   pop     es
+        pop     di
+        pop     dx
+        pop     cx
+        pop     bx
+        ret
+
+; AX = cluster. Returns DX:AX = its first sector. Keeps BX, SI, DI.
+clus2sec:
+        push    bx
+        push    cx
+        mov     bx, [dpb]
+        sub     ax, 2
+        xor     dx, dx
+        mov     cl, [bx + DPB.shift]
+        xor     ch, ch
+        jcxz    .add
+.shift: shl     ax, 1
+        rcl     dx, 1
+        loop    .shift
+.add:   add     ax, [bx + DPB.data]
+        adc     dx, 0
+        pop     cx
+        pop     bx
+        ret
+
+; ---- directories -------------------------------------------------------
+
+; Start looking into the directory at cluster AX, 0 = root
+dir_open:
+        mov     [dirclus], ax
+        mov     word [dircount], 0
+        mov     word [da_rel], 0xFFFF
+        ret
+
+; Fetch entry [dircount] and step to the next one. Returns ES:DI = entry.
+; Carry at the end (AX = E_NOMORE) or on failure. Keeps BX, CX, SI.
+dir_next:
+        push    bx
+        push    cx
+        mov     bx, [dpb]
+        mov     ax, [dircount]
+        mov     cl, 4
+        cmp     word [dirclus], 0
+        jne     .sub
+        cmp     ax, [bx + DPB.rootents]
+        jae     .end
+        shr     ax, cl
+        xor     dx, dx
+        add     ax, [bx + DPB.root]
+        jmp     short .fetch
+.sub:   shr     ax, cl                  ; sector within the directory
+        mov     dx, ax
+        and     dl, [bx + DPB.spcmask]
+        xor     dh, dh
+        push    dx
+        mov     cl, [bx + DPB.shift]
+        shr     ax, cl                  ; cluster within the directory
+        mov     cx, ax
+        mov     ax, [da_clus]
+        cmp     cx, [da_rel]
+        je      .there
+        sub     cx, [da_rel]
+        jnc     .walk                   ; continue from the last position
+        mov     ax, [dirclus]
+        add     cx, [da_rel]
+        jcxz    .set
+.walk:  call    getfat
+        jc      .popfail
+        cmp     ax, 0xFFF8
+        jae     .popend
+        loop    .walk
+.set:   mov     [da_clus], ax
+.there: pop     cx
+        push    cx
+        mov     cx, [dircount]          ; remember where this cluster is
+        push    ax
+        mov     ax, cx
+        mov     cl, 4
+        add     cl, [bx + DPB.shift]
+        shr     ax, cl
+        mov     [da_rel], ax
+        pop     ax
+        call    clus2sec
+        pop     cx
+        add     ax, cx
+        adc     dx, 0
+.fetch: mov     [dentsec], ax
+        mov     [dentsec + 2], dx
+        call    getbuf
+        jc      .out
+        mov     di, [dircount]
+        and     di, 15
+        mov     ax, di
+        mov     [dentidx], al
+        mov     cl, 5
+        shl     di, cl
+        inc     word [dircount]
+        clc
+        jmp     short .out
+.popfail:
+        pop     cx
+        stc
+        jmp     short .out
+.popend:
+        pop     cx
+.end:   mov     ax, E_NOMORE
+        stc
+.out:   pop     cx
+        pop     bx
+        ret
+
+; Find name11 (may hold ?) in the open directory, obeying the attributes in
+; [srchattr]. Copies the entry to dentry. Carry and AX if there is none.
+dir_find:
+.next:  call    dir_next
+        jc      .ret
+        mov     al, [es:di]
+        or      al, al                  ; never used: the directory ends
+        jz      .end
+        cmp     al, 0xE5
+        je      .next
+        mov     al, [es:di + 11]
+        mov     ah, [srchattr]
+        cmp     ah, 8                   ; volume label only
+        jne     .normal
+        test    al, 8
+        jz      .next
+        jmp     short .attr_ok
+.normal:
+        not     ah
+        and     ah, 0x1E                ; hidden, system, volume, directory
+        test    al, ah
+        jnz     .next
+.attr_ok:
+        mov     si, name11
+        push    di
+        mov     cx, 11
+.cmp:   lodsb
+        cmp     al, '?'
+        je      .same
+        cmp     al, [es:di]
+        jne     .differ
+.same:  inc     di
+        loop    .cmp
+        cmp     al, al                  ; INC changed ZF
+.differ:
+        pop     di
+        jne     .next
+        push    ds
+        push    es
+        pop     ds
+        pop     es
+        mov     si, di
+        mov     di, dentry
+        mov     cx, 16
+        rep     movsw
+        push    es
+        pop     ds
+        clc
+.ret:   ret
+.end:   mov     ax, E_NOMORE
+        stc
+        ret
+
+; ---- names -------------------------------------------------------------
+
+; AL to upper case. Characters above 127 follow code page 437.
+toupper:
+        cmp     al, 'a'
+        jb      .ret
+        cmp     al, 'z'
+        ja      .high
+        sub     al, 0x20
+.ret:   ret
+.high:  cmp     al, 0x80
+        jb      .ret
+        cmp     al, 0xA5
+        jae     .ret
+        push    bx
+        mov     bx, upper437 - 0x80
+        cs xlatb
+        pop     bx
+        ret
+upcase: call    toupper                 ; far version for AH=38h
+        retf
+upper437:
+        db 0x80,0x9A,0x45,0x41,0x8E,0x41,0x8F,0x80,0x45,0x45,0x45,0x49,0x49,0x49,0x8E,0x8F
+        db 0x90,0x92,0x92,0x4F,0x99,0x4F,0x55,0x55,0x59,0x99,0x9A,0x9B,0x9C,0x9D,0x9E,0x9F
+        db 0x41,0x49,0x4F,0x55,0xA5
+
+isslash:
+        cmp     al, '\'
+        je      .ret
+        cmp     al, '/'
+.ret:   ret
+
+; Turn the path at ES:SI into "X:\DIR\NAME" in pathbuf and select the drive.
+; Carry and AX on failure.
+canon:  mov     al, [curdrive]
+        cmp     byte [es:si], 0
+        je      .nofile
+        cmp     byte [es:si + 1], ':'
+        jne     .drive
+        mov     al, [es:si]
+        call    toupper
+        sub     al, 'A'
+        add     si, 2
+.drive: mov     ah, al
+        push    ax
+        call    select
+        pop     bx
+        jnc     .selected
+        cmp     ax, E_DRIVE
+        jne     .fail
+.nopath:
+        mov     ax, E_NOPATH
+.fail:  stc
+        ret
+.nofile:
+        mov     ax, E_NOFILE
+        jmp     .fail
+.selected:
+        mov     al, bh
+        mov     di, pathbuf
+        add     al, 'A'
+        mov     [di], al
+        mov     word [di + 1], ':\'
+        mov     al, [es:si]
+        call    isslash
+        je      .root
+        mov     al, bh                  ; relative: start at the current
+        call    cdsptr                  ; directory
+        add     bx, 3
+        add     di, 3
+.copy:  mov     al, [bx]
+        mov     [di], al
+        or      al, al
+        jz      .component
+        inc     bx
+        inc     di
+        jmp     .copy
+.root:  add     di, 3
+
+        ; DI = end of the path so far, without a trailing backslash unless
+        ; it is the root
+.component:
+        mov     al, [es:si]
+        call    isslash
+        jne     .start
+        inc     si
+        jmp     .component
+.start: or      al, al
+        jz      .finish
+        cmp     al, '.'
+        jne     .name
+        mov     al, [es:si + 1]
+        call    .isend
+        je      .dot
+        cmp     al, '.'
+        jne     .name
+        mov     al, [es:si + 2]
+        call    .isend
+        jne     .name
+        add     si, 2                   ; "..": drop the last part
+        cmp     di, pathbuf + 3
+        jbe     .nopath
+.up:    dec     di
+        cmp     byte [di], '\'
+        jne     .up
+        cmp     di, pathbuf + 2
+        ja      .component
+        inc     di
+        jmp     .component
+.dot:   inc     si
+        jmp     .component
+.name:  cmp     di, pathbuf + 3
+        je      .first
+        mov     byte [di], '\'
+        inc     di
+.first: cmp     di, pathbuf + 66        ; 64 characters plus drive
+        ja      .nopath
+        mov     cx, 8
+        call    .part
+        cmp     al, '.'
+        jne     .next
+        mov     byte [di], '.'
+        inc     di
+        mov     cx, 3
+        inc     si
+        call    .part
+        cmp     byte [di - 1], '.'      ; "NAME." is "NAME"
+        jne     .ext
+        dec     di
+.ext:   mov     al, [es:si]
+        cmp     al, '.'
+        je      .nopath
+.next:  call    .isend
+        jne     .nopath
+        or      al, al
+        jz      .finish
+        inc     si
+        mov     al, [es:si]             ; a trailing backslash is an error
+        or      al, al
+        jz      .nopath
+        jmp     .component
+.finish:
+        mov     byte [di], 0
+        clc
+        ret
+
+.isend: or      al, al
+        jz      .yes
+        jmp     isslash
+.yes:   ret
+
+; Copy up to CX characters of a name part, skip the rest. AL = stopper.
+.part:  mov     al, [es:si]
+        call    .isend
+        je      .stop
+        cmp     al, '.'
+        je      .stop
+        cmp     al, ' '
+        jbe     .stopbad
+        cmp     al, '*'
+        je      .star
+        inc     si
+        jcxz    .part
+        dec     cx
+        call    toupper
+        mov     [di], al
+        inc     di
+        jmp     .part
+.star:  mov     al, '?'
+        jcxz    .skip
+.fill:  mov     [di], al
+        inc     di
+        loop    .fill
+.skip:  inc     si
+        mov     al, [es:si]
+        call    .isend
+        je      .stop
+        cmp     al, '.'
+        jne     .skip
+.stop:  ret
+.stopbad:
+        mov     al, 1                   ; neither end nor dot
+        ret
+
+cdsptr: push    ax                      ; AL = drive, returns BX = its CDS
+        mov     ah, CDS_size
+        mul     ah
+        add     ax, cds
+        mov     bx, ax
+        pop     ax
+        ret
+
+; Next part of the path at SI to name11, padded. SI moves on to the
+; terminator. Destroys AX, CX, DI, sets ES.
+part11: push    ds
+        pop     es
+        mov     di, name11
+        mov     al, ' '
+        mov     cx, 11
+        rep     stosb
+        mov     di, name11
+.next:  mov     al, [si]
+        cmp     al, '\'
+        je      .ret
+        or      al, al
+        jz      .ret
+        inc     si
+        cmp     al, '.'
+        je      .dot
+        stosb
+        jmp     .next
+.dot:   mov     di, name11 + 8
+        jmp     .next
+.ret:   ret
+
+; Walk pathbuf to the directory that holds its last part: opens that and
+; leaves the last part in name11, or sets [isroot]. Carry and AX on failure.
+walk:   mov     byte [isroot], 0
+        xor     ax, ax
+        call    dir_open
+        mov     si, pathbuf + 3
+        cmp     byte [si], 0
+        jne     .next
+        mov     byte [isroot], 1
+        ret
+.next:  call    part11
+        cmp     byte [si], 0
+        je      .last
+        push    si
+        mov     byte [srchattr], 0x16
+        call    dir_find
+        pop     si
+        jc      .fail
+        test    byte [dentry + 11], 0x10
+        jz      .nopath
+        mov     ax, [dentry + 26]
+        call    dir_open
+        inc     si
+        jmp     .next
+.fail:  cmp     ax, E_NOMORE
+        stc
+        jne     .ret
+.nopath:
+        mov     ax, E_NOPATH
+        stc
+.ret:   ret
+.last:  clc
+        ret
+
+; Full lookup of the path at ES:SI. On success either [found_dev] is the
+; offset of a device header and DX its segment, or [isroot] is set, or dentry
+; holds the entry. Carry and AX on failure.
+lookup: mov     word [found_dev], 0
+        call    canon
+        jc      .ret
+        call    walk
+        jc      .ret
+        cmp     byte [isroot], 0
+        jne     .ok
+        call    finddev
+        jnc     .ret
+        mov     si, name11              ; a wildcard names no single file
+        mov     cx, 11
+.wild:  cmp     byte [si], '?'
+        je      .nofile
+        inc     si
+        loop    .wild
+        mov     byte [srchattr], 0x16
+        call    dir_find
+        jnc     .ret
+        cmp     ax, E_NOMORE
+        jne     .fail
+.nofile:
+        mov     ax, E_NOFILE
+.fail:  stc
+        ret
+.ok:    clc
+.ret:   ret
+
+; Is name11 a character device? Sets [found_dev], DX; carry if not.
+finddev:
+        push    es
+        mov     dx, ds
+        mov     bx, dev_nul
+.next:  mov     es, dx
+        test    byte [es:bx + 5], 0x80
+        jz      .skip
+        lea     di, [bx + 10]
+        mov     si, name11
+        mov     cx, 4
+        repe    cmpsw
+        je      .found
+.skip:  mov     dx, [es:bx + 2]
+        mov     bx, [es:bx]
+        cmp     bx, 0xFFFF
+        jne     .next
+        pop     es
+        stc
+        ret
+.found: mov     [found_dev], bx
+        pop     es
+        clc
+        ret

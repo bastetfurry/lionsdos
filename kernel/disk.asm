@@ -1,0 +1,352 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Drives, sector buffers and critical errors.
+
+; Make drive AL (0 = A:) current in [dpb], noticing disk changes.
+; Carry and AX = E_DRIVE if there is no such drive, or the INT 24h failure.
+select: push    bx
+        push    cx
+        push    dx
+        push    di
+        push    es
+        mov     ah, 0
+        cmp     al, NDRIVES
+        jae     .none
+        mov     bl, DPB_size
+        mov     bh, al
+        mul     bl
+        add     ax, dpbs
+        mov     di, ax
+        mov     al, UNIT_size
+        mul     bh
+        mov     bx, ax
+        cmp     byte [units + bx + UNIT.bios], 0xFF
+        je      .none
+        mov     [dpb], di
+        cmp     byte [di + DPB.stale], 0
+        jne     .mount
+        mov     byte [ioreq + REQ.cmd], 1
+        call    diskreq
+        cmp     byte [ioreq + REQ.media + 1], 1
+        je      .good
+.mount: call    mount
+        jc      .out
+.good:  clc
+        jmp     short .out
+.none:  mov     ax, E_DRIVE
+        stc
+.out:   pop     es
+        pop     di
+        pop     dx
+        pop     cx
+        pop     bx
+        ret
+
+; Send ioreq to the driver of [dpb]. AX = status, carry on error.
+diskreq:
+        push    bx
+        push    dx
+        push    si
+        mov     si, [dpb]
+        mov     al, [si + DPB.unit]
+        mov     [ioreq + REQ.unit], al
+        mov     byte [ioreq + REQ.len], REQ_size
+        mov     word [ioreq + REQ.status], 0
+        mov     dx, [si + DPB.dev + 2]
+        mov     si, [si + DPB.dev]
+        mov     bx, ioreq
+        call    calldev
+        pop     si
+        pop     dx
+        pop     bx
+        mov     ax, [ioreq + REQ.status]
+        test    ah, 0x80
+        jz      .ok
+        stc
+.ok:    ret
+
+; Read the boot sector of [dpb]. If it is another disk than before, forget
+; the buffers and fill in the DPB.
+mount:
+.again: mov     bx, 0xFFFF              ; a free buffer to read into
+        mov     cx, bx
+        call    newbuf                  ; ES = data, BX = entry
+        mov     di, [dpb]
+        mov     byte [ioreq + REQ.cmd], 2
+        mov     word [ioreq + REQ.buf], 0
+        mov     [ioreq + REQ.buf + 2], es
+        mov     word [ioreq + REQ.count], 1
+        call    diskreq
+        jnc     .read
+        xor     cx, cx                  ; report sector 0
+        xor     dx, dx
+        call    critical                ; AL = error
+        jnc     .again
+        mov     byte [di + DPB.stale], 0xFF
+        ret
+.read:  mov     al, UNIT_size           ; same serial, same disk
+        mul     byte [di + DPB.unit]
+        xchg    ax, bx
+        add     bx, units
+        mov     ax, [es:0x27]
+        mov     dx, [es:0x29]
+        cmp     byte [di + DPB.stale], 0
+        jne     .new
+        cmp     ax, [bx + UNIT.serial]
+        jne     .new
+        cmp     dx, [bx + UNIT.serial + 2]
+        jne     .new
+        cmp     byte [es:0x26], 0x29    ; no serial number, no trust
+        je      .ok
+.new:   mov     [bx + UNIT.serial], ax
+        mov     [bx + UNIT.serial + 2], dx
+        call    dropbufs
+        mov     word [di + DPB.bps], 512
+        mov     cl, [es:13]
+        mov     al, cl
+        dec     al
+        mov     [di + DPB.spcmask], al
+        mov     al, -1
+.log:   inc     al
+        shr     cl, 1
+        jnc     .log
+        mov     [di + DPB.shift], al
+        mov     ax, [es:14]
+        mov     [di + DPB.reserved], ax
+        mov     cx, ax
+        mov     al, [es:16]
+        mov     [di + DPB.fats], al
+        xor     ah, ah
+        mov     dx, [es:22]
+        mov     [di + DPB.spf], dx
+        mul     dx
+        add     ax, cx
+        mov     [di + DPB.root], ax
+        mov     dx, [es:17]
+        mov     [di + DPB.rootents], dx
+        mov     cl, 4
+        shr     dx, cl
+        add     ax, dx
+        mov     [di + DPB.data], ax
+        mov     bx, ax
+        mov     al, [es:21]
+        mov     [di + DPB.media], al
+        mov     ax, [es:19]             ; clusters = (total - data) / size
+        xor     dx, dx
+        or      ax, ax
+        jnz     .total
+        mov     ax, [es:32]
+        mov     dx, [es:34]
+.total: sub     ax, bx
+        sbb     dx, 0
+        mov     cl, [di + DPB.shift]
+        xor     ch, ch
+        jcxz    .noshift
+.shift: shr     dx, 1
+        rcr     ax, 1
+        loop    .shift
+.noshift:
+        inc     ax
+        mov     [di + DPB.maxclus], ax
+        mov     word [di + DPB.hint], 2
+        mov     word [di + DPB.free], 0xFFFF
+        mov     byte [di + DPB.stale], 0
+.ok:    clc
+        ret
+
+; ---- buffers -----------------------------------------------------------
+; The table "bufs" holds drive (FF = free), sector and time of last use; data
+; of entry n is at segment [buf_seg] + n * 32.
+
+; Get sector DX:AX of [dpb]. Returns ES:0 = data; carry and AX on failure.
+; Keeps all other registers.
+getbuf: push    bx
+        push    cx
+        push    si
+        push    di
+        mov     di, [dpb]
+        mov     cl, [di + DPB.drive]
+        mov     bx, bufs
+.find:  cmp     cl, [bx]
+        jne     .next
+        cmp     ax, [bx + 2]
+        jne     .next
+        cmp     dx, [bx + 4]
+        je      .hit
+.next:  add     bx, 8
+        cmp     bx, bufs + NBUFS * 8
+        jb      .find
+        push    ax
+        call    newbuf
+        pop     ax
+        push    di
+        xor     di, di
+        mov     cx, 1
+        call    diskread
+        pop     di
+        jc      .out
+        mov     [bx + 2], ax
+        mov     [bx + 4], dx
+        mov     al, [di + DPB.drive]
+        mov     [bx], al
+        mov     ax, [bx + 2]
+        jmp     short .ok
+.hit:   push    ax
+        call    touch
+        pop     ax
+.ok:    clc
+.out:   pop     di
+        pop     si
+        pop     cx
+        pop     bx
+        ret
+
+; Take the least recently used buffer. Returns BX = entry, ES = data.
+newbuf: push    si
+        push    dx
+        mov     si, bufs
+        mov     bx, si
+        xor     dx, dx                  ; greatest age so far
+.next:  cmp     byte [si], 0xFF
+        je      .free
+        mov     ax, [buf_clock]
+        sub     ax, [si + 6]
+        cmp     ax, dx
+        jb      .young
+        mov     dx, ax
+        mov     bx, si
+.young: add     si, 8
+        cmp     si, bufs + NBUFS * 8
+        jb      .next
+        jmp     short .take
+.free:  mov     bx, si
+.take:  pop     dx
+        pop     si
+        mov     byte [bx], 0xFF
+touch:  inc     word [buf_clock]
+        mov     ax, [buf_clock]
+        mov     [bx + 6], ax
+        mov     ax, bx
+        sub     ax, bufs
+        shl     ax, 1                   ; entry * 8 * 4 = paragraphs
+        shl     ax, 1
+        add     ax, [buf_seg]
+        mov     es, ax
+        ret
+
+; Forget the buffers of drive DI = DPB
+dropbufs:
+        push    ax
+        push    bx
+        mov     al, [di + DPB.drive]
+        mov     bx, bufs
+.next:  cmp     [bx], al
+        jne     .keep
+        mov     byte [bx], 0xFF
+.keep:  add     bx, 8
+        cmp     bx, bufs + NBUFS * 8
+        jb      .next
+        pop     bx
+        pop     ax
+        ret
+
+; Read CX sectors from DX:AX of [dpb] to ES:DI. Carry and AX on failure.
+; Keeps all other registers.
+diskread:
+        mov     byte [ioreq + REQ.cmd], 4
+diskio: push    ax
+.again: mov     word [ioreq + REQ.sector], 0xFFFF
+        mov     [ioreq + REQ.bigsec], ax
+        mov     [ioreq + REQ.bigsec + 2], dx
+        mov     [ioreq + REQ.count], cx
+        mov     [ioreq + REQ.buf], di
+        mov     [ioreq + REQ.buf + 2], es
+        call    diskreq
+        jc      .err
+        pop     ax
+        ret
+.err:   push    cx
+        mov     cx, [ioreq + REQ.bigsec]
+        call    critical
+        pop     cx
+        jc      .fail
+        pop     ax                      ; try the same again
+        push    ax
+        jmp     .again
+.fail:  inc     sp
+        inc     sp
+        stc
+        ret
+
+; Disk error AL on [dpb]: ask INT 24h. Carry clear = retry; carry set and
+; AX = E_FAIL24 = fail. Does not return if the program is to be ended.
+critical:
+        cmp     byte [criterr], 0       ; already inside a handler
+        jne     .fail
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        push    bp
+        push    es
+        push    word [ioreq + REQ.cmd]
+        xor     ah, ah
+        mov     di, ax                  ; DI = error
+        add     ax, 19
+        mov     [errcode], ax
+        mov     si, [dpb]
+        mov     al, [si + DPB.drive]
+        mov     [errdrive], al
+        mov     ah, 0x38                ; may ignore, retry or fail
+        cmp     byte [ioreq + REQ.cmd], 8
+        jb      .reading
+        inc     ah
+.reading:
+        mov     bp, [si + DPB.dev + 2]
+        mov     si, [si + DPB.dev]
+        ; the handler runs on the caller's stack, below the saved registers
+        mov     byte [criterr], 1
+        dec     byte [indos]
+        push    word [user_sp]
+        push    word [user_ss]
+        mov     [sp24], sp
+        cli
+        mov     bx, [user_sp]
+        mov     ss, [user_ss]
+        mov     sp, bx
+        sti
+        int     0x24
+        cli
+        mov     ds, [cs:dosds]
+        mov     bx, ds
+        mov     ss, bx
+        mov     sp, [sp24]
+        sti
+        cld
+        pop     word [user_ss]
+        pop     word [user_sp]
+        mov     byte [criterr], 0
+        inc     byte [indos]
+        pop     word [ioreq + REQ.cmd]
+        pop     es
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        cmp     al, 1
+        je      .retry
+        cmp     al, 2
+        jne     .fail
+        mov     byte [retcode + 1], 2
+        jmp     terminate
+.retry: clc
+        ret
+.fail:  mov     ax, E_FAIL24
+        stc
+        ret
+
+int24_default:                          ; nobody to ask: fail the call
+        mov     al, 3
+        iret

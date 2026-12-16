@@ -1,0 +1,624 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Built-in device drivers: console, serial, printer, clock and BIOS disks.
+
+; The thunks in data.asm push AX and come here with the driver number in AL.
+driver_entry:
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        push    bp
+        push    ds
+        push    es
+        cld
+        mov     ds, [cs:dosds]
+        lds     bx, [reqptr]            ; DS:BX = request
+        mov     es, [cs:dosds]          ; ES = our data
+        mov     ah, [bx + REQ.cmd]
+        mov     cx, [bx + REQ.count]
+        mov     si, .done
+        push    si
+        mov     si, .drivers
+        xor     dx, dx
+        mov     dl, al
+        add     si, dx
+        add     si, dx
+        jmp     [cs:si]                 ; returns AX = status bits
+.done:  or      ax, 0x0100
+        mov     [bx + REQ.status], ax
+        pop     es
+        pop     ds
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        retf
+.drivers:
+        dw      drv_nul, drv_con, drv_com, drv_lpt, drv_clock, drv_block
+
+drv_nul:
+        cmp     ah, 4
+        jne     drv_ok
+        mov     word [bx + REQ.count], 0
+drv_ok: xor     ax, ax
+        ret
+drv_unknown:
+        mov     ax, 0x8003
+        ret
+drv_busy:
+        mov     ax, 0x0200
+        ret
+
+; ---- console -----------------------------------------------------------
+drv_con:
+        cmp     ah, 4
+        je      .read
+        cmp     ah, 5
+        je      .peek
+        cmp     ah, 7
+        je      .flush
+        cmp     ah, 8
+        je      .write
+        cmp     ah, 9
+        je      .write
+        jmp     drv_ok
+.write: or      cx, cx
+        jz      drv_ok
+        push    bx
+        lds     si, [bx + REQ.buf]
+.char:  lodsb
+        int     0x29
+        loop    .char
+        pop     bx
+        mov     ds, [cs:dosds]
+        lds     bx, [reqptr]
+        jmp     drv_ok
+.read:  or      cx, cx
+        jz      drv_ok
+        push    ds
+        push    bx
+        les     di, [bx + REQ.buf]
+        mov     ds, [cs:dosds]
+.get:   call    con_key
+        stosb
+        loop    .get
+        pop     bx
+        pop     ds
+        jmp     drv_ok
+.peek:  cmp     byte [es:break_hit], 0
+        mov     al, 3
+        jne     .have
+        mov     al, [es:con_pending]
+        cmp     byte [es:con_havepend], 0
+        jne     .have
+        mov     ah, 1
+        int     0x16
+        jz      drv_busy
+.have:  mov     [bx + REQ_CHAR], al
+        jmp     drv_ok
+.flush: mov     word [es:con_pending], 0        ; and con_havepend
+        mov     byte [es:break_hit], 0
+.more:  mov     ah, 1
+        int     0x16
+        jz      drv_ok
+        xor     ah, ah
+        int     0x16
+        jmp     .more
+
+; Wait for a key, return its byte in AL. DS = DOS data.
+con_key:
+        cmp     byte [break_hit], 0
+        je      .pend
+        mov     byte [break_hit], 0
+        mov     al, 3
+        ret
+.pend:  cmp     byte [con_havepend], 0
+        je      .bios
+        mov     byte [con_havepend], 0
+        mov     al, [con_pending]
+        ret
+.bios:  xor     ah, ah
+        int     0x16
+        or      al, al
+        jnz     .ret
+        mov     [con_pending], ah       ; extended key: 0, then scan code
+        mov     byte [con_havepend], 1
+.ret:   ret
+
+int29_entry:                            ; fast console output of AL
+        push    ax
+        push    bx
+        push    si                      ; some BIOSes lose these
+        push    di
+        push    bp
+        mov     ah, 0x0E
+        mov     bx, 7
+        int     0x10
+        pop     bp
+        pop     di
+        pop     si
+        pop     bx
+        pop     ax
+        iret
+
+int1b_entry:                            ; Ctrl-Break
+        push    ds
+        mov     ds, [cs:dosds]
+        mov     byte [break_hit], 1
+        pop     ds
+        iret
+
+; ---- serial and printer ------------------------------------------------
+drv_com:
+        xor     dx, dx                  ; COM1
+        cmp     ah, 4
+        je      .read
+        cmp     ah, 5
+        je      .peek
+        cmp     ah, 8
+        je      .write
+        cmp     ah, 9
+        je      .write
+        jmp     drv_ok
+.read:  or      cx, cx
+        jz      drv_ok
+        les     di, [bx + REQ.buf]
+.get:   mov     ah, 2
+        int     0x14
+        test    ah, 0x80
+        jnz     .get
+        stosb
+        loop    .get
+        jmp     drv_ok
+.peek:  mov     ah, 3
+        int     0x14
+        test    ah, 1
+        jz      drv_busy
+        mov     byte [bx + REQ_CHAR], 0 ; the BIOS cannot look ahead
+        jmp     drv_ok
+.write: or      cx, cx
+        jz      drv_ok
+        les     di, [bx + REQ.buf]
+.put:   mov     al, [es:di]
+        inc     di
+        mov     ah, 1
+        int     0x14
+        loop    .put
+        jmp     drv_ok
+
+drv_lpt:
+        xor     dx, dx                  ; LPT1
+        cmp     ah, 8
+        je      .write
+        cmp     ah, 9
+        je      .write
+        jmp     drv_ok
+.write: or      cx, cx
+        jz      drv_ok
+        les     di, [bx + REQ.buf]
+.put:   mov     al, [es:di]
+        inc     di
+        xor     ah, ah
+        int     0x17
+        test    ah, 0x29                ; timeout, I/O error, out of paper
+        jnz     .err
+        loop    .put
+        jmp     drv_ok
+.err:   mov     ax, 0x8009
+        ret
+
+; ---- clock -------------------------------------------------------------
+; The record is: days since 1980 (word), minutes, hours, hundredths, seconds
+drv_clock:
+        cmp     ah, 4
+        je      .read
+        cmp     ah, 8
+        je      .write
+        cmp     ah, 9
+        je      .write
+        jmp     drv_ok
+.read:  les     di, [bx + REQ.buf]
+        push    ds
+        push    bx
+        mov     ds, [cs:dosds]
+        xor     ah, ah
+        int     0x1A
+        xor     ah, ah
+        add     [days], ax              ; midnight passed
+        mov     ax, [days]
+        stosw
+        ; hundredths = ticks * 5 + ticks * 32279 / 65536
+        mov     si, cx                  ; SI:BX = ticks
+        mov     bx, dx
+        mov     ax, dx
+        mov     cx, 32279
+        mul     cx
+        mov     bp, dx
+        mov     ax, si
+        mul     cx
+        add     ax, bp
+        adc     dx, 0
+        mov     cx, 5
+.five:  add     ax, bx
+        adc     dx, si
+        loop    .five
+        mov     cx, 6000
+        div     cx                      ; AX = minutes, DX = hundredths left
+        mov     cl, 60
+        div     cl                      ; AL = hours, AH = minutes
+        xchg    al, ah
+        stosw
+        mov     ax, dx
+        mov     cl, 100
+        div     cl                      ; AL = seconds, AH = hundredths
+        xchg    al, ah
+        stosw
+        pop     bx
+        pop     ds
+        jmp     drv_ok
+.write: push    ds
+        push    bx
+        lds     si, [bx + REQ.buf]
+        lodsw
+        mov     es, [cs:dosds]
+        mov     [es:days], ax
+        lodsw                           ; AL = minutes, AH = hours
+        mov     cl, al
+        mov     al, 60
+        mul     ah
+        xor     ch, ch
+        add     ax, cx
+        mov     cx, 6000
+        mul     cx
+        mov     cx, ax
+        mov     bx, dx                  ; BX:CX = hundredths so far
+        lodsw                           ; AL = hundredths, AH = seconds
+        mov     dl, al
+        mov     al, 100
+        mul     ah
+        xor     dh, dh
+        add     ax, dx
+        add     cx, ax
+        adc     bx, 0
+        ; ticks = hundredths * 11932 / 65536, rounded up so that reading
+        ; the time back never gives an earlier one
+        mov     ax, cx
+        mov     cx, 11932
+        mul     cx
+        mov     bp, dx
+        mov     ax, bx
+        mul     cx
+        add     ax, bp
+        adc     dx, 0
+        add     ax, 1
+        adc     dx, 0
+        mov     cx, dx
+        mov     dx, ax
+        mov     ah, 1
+        int     0x1A
+        pop     bx
+        pop     ds
+        jmp     drv_ok
+
+; ---- disks -------------------------------------------------------------
+; Commands: 1 media check, 2 build BPB, 4 read, 8 and 9 write
+drv_block:
+        mov     al, UNIT_size
+        mul     byte [bx + REQ.unit]
+        add     ax, units
+        mov     si, ax                  ; ES:SI = unit
+        mov     ah, [bx + REQ.cmd]
+        cmp     ah, 1
+        je      .media
+        cmp     ah, 2
+        je      .bpb
+        cmp     ah, 4
+        je      .read
+        cmp     ah, 8
+        je      .write
+        cmp     ah, 9
+        je      .write
+        jmp     drv_ok
+
+.media: ; 1 = same disk, 0 = cannot tell
+        mov     byte [bx + REQ.media + 1], 1
+        cmp     byte [es:si + UNIT.bios], 0x80
+        jae     .ok
+        call    disk_clock              ; no disk is swapped within 2 seconds
+        sub     ax, [es:si + UNIT.ticks]
+        cmp     ax, 36
+        jb      .ok
+        mov     byte [bx + REQ.media + 1], 0
+.ok:    jmp     drv_ok
+
+.bpb:   ; read the boot sector to the caller's buffer, learn the geometry
+        push    ds
+        push    bx
+        les     di, [bx + REQ.buf]
+        mov     ds, [cs:dosds]
+        mov     word [si + UNIT.spt], 1 ; sector 1 is all we need
+        mov     word [si + UNIT.heads], 1
+        cmp     byte [si + UNIT.bios], 0x80
+        jb      .floppy
+        push    es
+        push    di
+        push    si
+        mov     dl, [si + UNIT.bios]    ; the disk's real geometry
+        mov     ah, 8
+        int     0x13
+        pop     si
+        pop     di
+        pop     es
+        mov     ds, [cs:dosds]
+        mov     al, 0x80
+        jc      .bpbfail
+        and     cx, 0x3F
+        mov     [si + UNIT.spt], cx
+        mov     dl, dh
+        xor     dh, dh
+        inc     dx
+        mov     [si + UNIT.heads], dx
+.floppy:
+        xor     ax, ax
+        xor     dx, dx
+        mov     cx, 1
+        mov     bp, 0x0201
+        call    disk_xfer
+        jc      .bpbfail
+        mov     al, 7                   ; unknown media
+        cmp     word [es:di + 11], 512
+        jne     .bpbfail
+        cmp     byte [es:di + 13], 0
+        je      .bpbfail
+        cmp     byte [es:di + 16], 0
+        je      .bpbfail
+        cmp     byte [si + UNIT.bios], 0x80
+        jae     .known
+        mov     ax, [es:di + 24]
+        mov     [si + UNIT.spt], ax
+        mov     ax, [es:di + 26]
+        mov     [si + UNIT.heads], ax
+.known: pop     bx
+        pop     ds
+        jmp     drv_ok
+.bpbfail:
+        pop     bx
+        pop     ds
+        jmp     short .error
+
+.read:  mov     bp, 0x0200
+        jmp     short .rw
+.write: mov     bp, 0x0300
+.rw:    push    ds
+        push    bx
+        mov     ax, [bx + REQ.sector]
+        xor     dx, dx
+        cmp     ax, 0xFFFF
+        jne     .small
+        mov     ax, [bx + REQ.bigsec]
+        mov     dx, [bx + REQ.bigsec + 2]
+.small: les     di, [bx + REQ.buf]
+        mov     ds, [cs:dosds]
+        jcxz    .rwok
+.part:  call    disk_part               ; as much as fits one BIOS call
+        jc      .rwfail
+        jnz     .part
+.rwok:  pop     bx
+        pop     ds
+        jmp     drv_ok
+.rwfail:
+        pop     bx
+        pop     ds
+.error: ; AL = DOS error code
+        mov     ah, 0x80
+        ret
+
+; Transfer part of CX sectors from DX:AX to ES:DI, BP = BIOS command. Returns
+; the rest in the same registers, ZF set when nothing is left.
+disk_part:
+        push    cx
+        ; sectors up to the end of the track
+        push    dx
+        push    ax
+        add     ax, [si + UNIT.hidden]
+        adc     dx, [si + UNIT.hidden + 2]
+        mov     bx, ax
+        mov     ax, dx
+        xor     dx, dx
+        div     word [si + UNIT.spt]
+        mov     ax, bx
+        div     word [si + UNIT.spt]
+        mov     bx, [si + UNIT.spt]
+        sub     bx, dx
+        pop     ax
+        pop     dx
+        cmp     cx, bx
+        jbe     .track
+        mov     cx, bx
+.track: ; sectors up to the next 64 KB boundary: DMA cannot cross it
+        push    ax
+        push    cx
+        mov     ax, es
+        mov     cl, 4
+        shl     ax, cl
+        add     ax, di
+        neg     ax                      ; bytes left, 0 = all 64 KB
+        pop     cx
+        jz      .dma
+        mov     bl, ah
+        shr     bl, 1
+        xor     bh, bh                  ; whole sectors left
+        or      bx, bx
+        jz      .bounce
+        cmp     cx, bx
+        jbe     .dma
+        mov     cx, bx
+.dma:   pop     ax
+        mov     bx, bp
+        mov     bl, cl
+        xchg    bx, bp
+        call    disk_xfer
+        mov     bp, bx
+        jc      .fail
+.moved: mov     bx, cx                  ; BX = sectors done
+        add     ax, bx
+        adc     dx, 0
+        push    ax
+        push    cx
+        mov     cl, 5
+        shl     bx, cl                  ; in paragraphs
+        mov     ax, es
+        add     ax, bx
+        mov     es, ax
+        pop     bx
+        pop     ax
+        pop     cx
+        sub     cx, bx                  ; ZF set at the end
+        clc                             ; keeps ZF
+        ret
+.fail:  pop     cx
+        stc
+        ret
+
+.bounce:
+        pop     ax
+        mov     cx, 1
+        push    es
+        push    di
+        test    bp, 0x0100
+        jz      .bread
+        call    .copy_out
+.bread: push    ds
+        pop     es
+        mov     di, bounce
+        mov     bx, bp
+        mov     bl, 1
+        xchg    bx, bp
+        call    disk_xfer
+        mov     bp, bx
+        pop     di
+        pop     es
+        jc      .fail
+        test    bp, 0x0100
+        jnz     .moved
+        push    si
+        push    di
+        push    cx
+        mov     si, bounce
+        mov     cx, 256
+        rep     movsw
+        pop     cx
+        pop     di
+        pop     si
+        jmp     .moved
+.copy_out:
+        push    si
+        push    di
+        push    cx
+        push    ds
+        push    es
+        push    ds
+        push    es
+        pop     ds
+        pop     es
+        mov     si, di
+        mov     di, bounce
+        mov     cx, 256
+        rep     movsw
+        pop     es
+        pop     ds
+        pop     cx
+        pop     di
+        pop     si
+        ret
+
+; One BIOS transfer within a track: BP = AX for INT 13h, sector DX:AX of unit
+; SI, buffer ES:DI. Retries. Carry and AL = DOS error on failure. Otherwise
+; keeps all registers.
+disk_xfer:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        add     ax, [si + UNIT.hidden]
+        adc     dx, [si + UNIT.hidden + 2]
+        mov     bx, ax
+        mov     ax, dx
+        xor     dx, dx
+        div     word [si + UNIT.spt]
+        mov     cx, ax
+        mov     ax, bx
+        div     word [si + UNIT.spt]    ; CX:AX = track, DX = sector - 1
+        mov     bx, dx
+        mov     dx, cx
+        div     word [si + UNIT.heads]  ; AX = cylinder, DX = head
+        mov     ch, al
+        mov     cl, ah
+        ror     cl, 1
+        ror     cl, 1
+        inc     bx
+        or      cl, bl
+        mov     dh, dl
+        mov     dl, [si + UNIT.bios]
+        mov     bx, di
+        mov     al, [si + UNIT.spt]     ; the controller must know how long
+        mov     [dpt + 4], al           ; a track is
+        mov     byte [io_tries], 5
+.try:   mov     ax, bp
+        push    si
+        push    di
+        push    bp
+        push    ds
+        stc
+        int     0x13
+        sti
+        pop     ds
+        pop     bp
+        pop     di
+        pop     si
+        jnc     .ok
+        push    ax
+        xor     ah, ah
+        int     0x13
+        pop     ax
+        dec     byte [io_tries]
+        jnz     .try
+        mov     al, 2                   ; not ready
+        cmp     ah, 0x80
+        je      .err
+        mov     al, 0                   ; write protected
+        cmp     ah, 3
+        je      .err
+        mov     al, 8                   ; sector not found
+        cmp     ah, 4
+        je      .err
+        mov     al, 4                   ; data error
+        cmp     ah, 0x10
+        je      .err
+        mov     al, 12                  ; general failure
+.err:   pop     dx
+        pop     cx
+        pop     bx
+        add     sp, 2                   ; AX carries the error
+        stc
+        ret
+.ok:    call    disk_clock
+        mov     [si + UNIT.ticks], ax
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        clc
+        ret
+
+disk_clock:                             ; AX = low word of the tick count
+        push    es
+        xor     ax, ax
+        mov     es, ax
+        mov     ax, [es:0x46C]
+        pop     es
+        ret
