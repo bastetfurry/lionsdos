@@ -77,7 +77,7 @@ class XT:
     def __exit__(self, *_): self.close()
 
 class VM:
-    def __init__(self, image, hd=False, keep=False):
+    def __init__(self, image, hd=False, keep=False, b=None):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         name = str(image).replace(",", ",,")
@@ -85,6 +85,8 @@ class VM:
             ["qemu-system-i386", "-display", "none", "-m", "4", "-net", "none",
              "-boot", "c" if hd else "a",
              "-drive", f"file={name},format=raw,snapshot={'off' if keep else 'on'},if={'ide' if hd else 'floppy'}",
+             *(["-drive", f"file={str(b).replace(',', ',,')},format=raw,if=floppy,index=1,"
+                f"snapshot={'off' if keep else 'on'}"] if b else []),
              "-debugcon", f"file:{self.dir}/log",
              "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
         try:

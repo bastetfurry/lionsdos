@@ -174,20 +174,20 @@ functions:
         dw fn_exit0,    fn_getche,  fn_putch,   fn_auxin        ; 00
         dw fn_auxout,   fn_prnout,  fn_dircon,  fn_rawin
         dw fn_getch,    fn_puts,    fn_gets,    fn_constat
-        dw fn_flushin,  fn_reset,   fn_setdrv,  fn_none
-        dw fn_none,     fn_none,    fn_none,    fn_none         ; 10
-        dw fn_none,     fn_none,    fn_none,    fn_none
+        dw fn_flushin,  fn_reset,   fn_setdrv,  fcb_open
+        dw fcb_close,   fcb_first,  fcb_next,   fcb_delete      ; 10
+        dw fcb_seqread, fcb_seqwrite, fcb_create, fcb_rename
         dw fn_none,     fn_getdrv,  fn_setdta,  fn_curalloc
         dw fn_alloc,    fn_none,    fn_none,    fn_curdpb
-        dw fn_none,     fn_none,    fn_none,    fn_none         ; 20
-        dw fn_none,     fn_setvec,  fn_newpsp,  fn_none
-        dw fn_none,     fn_parse,   fn_getdate, fn_setdate
+        dw fn_none,     fcb_ranread, fcb_ranwrite, fcb_filesize ; 20
+        dw fcb_setran,  fn_setvec,  fn_newpsp,  fcb_blkread
+        dw fcb_blkwrite, fn_parse,   fn_getdate, fn_setdate
         dw fn_gettime,  fn_settime, fn_verify,  fn_getdta
         dw fn_version,  fn_keep,    fn_getdpb,  fn_none         ; 30
         dw fn_indos,    fn_getvec,  fn_free,    fn_switchar
         dw fn_country,  fn_mkdir,   fn_rmdir,   fn_chdir
-        dw fn_create,     fn_open,    fn_close,   fn_read
-        dw fn_write,    fn_unlink,     fn_seek,    fn_attr         ; 40
+        dw fn_create,   fn_open,    fn_close,   fn_read
+        dw fn_write,    fn_unlink,  fn_seek,    fn_attr         ; 40
         dw fn_ioctl,    fn_dup,     fn_dup2,    fn_getcwd
         dw fn_malloc,   fn_mfree,   fn_mresize, fn_exec
         dw fn_exit,     fn_wait,    fn_first,   fn_next

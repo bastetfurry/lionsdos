@@ -28,6 +28,14 @@ select: push    bx
         call    diskreq
         cmp     byte [ioreq + REQ.media + 1], 1
         je      .good
+        mov     al, [di + DPB.drive]    ; perhaps: not while there is something
+        mov     ah, 1                   ; to write, that would be lost
+        mov     bx, bufs
+.dirty: cmp     [bx], ax
+        je      .good
+        add     bx, 8
+        cmp     bx, bufs + NBUFS * 8
+        jb      .dirty
 .mount: call    mount
         jc      .out
 .good:  clc

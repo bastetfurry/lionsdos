@@ -369,13 +369,13 @@ drv_block:
         mov     bp, 0x0201
         call    disk_xfer
         jc      .bpbfail
-        mov     al, 7                   ; unknown media
         cmp     word [es:di + 11], 512
-        jne     .bpbfail
+        jne     .nobpb
         cmp     byte [es:di + 13], 0
-        je      .bpbfail
+        je      .nobpb
         cmp     byte [es:di + 16], 0
-        je      .bpbfail
+        je      .nobpb
+.hasbpb:
         cmp     byte [si + UNIT.bios], 0x80
         jae     .known
         mov     ax, [es:di + 24]
@@ -385,6 +385,44 @@ drv_block:
 .known: pop     bx
         pop     ds
         jmp     drv_ok
+.nobpb: ; disks from DOS 1 say what they are in the first byte of the FAT
+        cmp     byte [si + UNIT.bios], 0x80
+        jae     .unknown
+        mov     word [si + UNIT.spt], 8
+        mov     ax, 1
+        xor     dx, dx
+        mov     cx, ax
+        mov     bp, 0x0201
+        call    disk_xfer
+        jc      .bpbfail
+        mov     al, [es:di]
+        cmp     word [es:di + 1], 0xFFFF
+        jne     .unknown
+        push    si
+        mov     si, oldbpbs - OLDBPB
+        mov     cx, 4
+.old:   add     si, OLDBPB
+        cmp     al, [cs:si + 10]
+        loopne  .old
+        jne     .notold
+        push    di                      ; as if it had been in the boot sector
+        mov     cx, 256
+        xor     ax, ax
+        rep     stosw
+        pop     di
+        push    di
+        add     di, 11
+        mov     cx, OLDBPB
+.put:   cs lodsb
+        stosb
+        loop    .put
+        pop     di
+        pop     si
+        jmp     .hasbpb
+.notold:
+        pop     si
+.unknown:
+        mov     al, 7                   ; unknown media
 .bpbfail:
         pop     bx
         pop     ds
@@ -416,6 +454,22 @@ drv_block:
 .error: ; AL = DOS error code
         mov     ah, 0x80
         ret
+
+%macro oldbpb 7 ; cluster size, root entries, sectors, media, FAT size, track, heads
+        dw      512
+        db      %1
+        dw      1
+        db      2
+        dw      %2, %3
+        db      %4
+        dw      %5, %6, %7
+%endmacro
+oldbpbs:
+        oldbpb  1, 64, 320, 0xFE, 1, 8, 1       ; 160 KB
+        oldbpb  2, 112, 640, 0xFF, 1, 8, 2      ; 320 KB
+        oldbpb  1, 64, 360, 0xFC, 2, 9, 1       ; 180 KB
+        oldbpb  2, 112, 720, 0xFD, 2, 9, 2      ; 360 KB
+OLDBPB  equ     ($ - oldbpbs) / 4
 
 ; Transfer part of CX sectors from DX:AX to ES:DI, BP = BIOS command. Returns
 ; the rest in the same registers, ZF set when nothing is left.

@@ -297,6 +297,7 @@ freechain:
         push    dx
         mov     bx, [dpb]
         xor     dx, dx
+        mov     [fcbsft + SFT.dev], dx  ; its remembered cluster may be freed
 .next:  cmp     ax, 2
         jb      .done
         cmp     ax, [bx + DPB.maxclus]
@@ -728,6 +729,7 @@ createfile:
         push    cx
         call    lookupnew
         pop     cx
+createat:                               ; with the result of looking for it
         jc      .new
         cmp     byte [newonly], 0
         mov     ax, E_EXISTS

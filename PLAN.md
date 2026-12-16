@@ -36,11 +36,20 @@ The second column is an assumption until each program has been traced.
 4. **Low loading is a trap.** A small DOS loads programs below 64 KB, which
    breaks some EXEPACKed files when A20 is on. Loom, Maniac Mansion and
    Civilization are EXEPACKed, so the kernel loads such files higher up when
-   A20 is on (`ex_avoidlow`). Loom fails without that.
+   A20 is on (`ex_avoidlow`). Loom fails without that. `CALL 5`, the CP/M way
+   to call DOS, needs the same wrap: dBASE II hangs on MS-DOS 5 in QEMU. We
+   put a jump above 1 MB, so it runs.
 5. **No third-party disks or games in the repository.** Tests that need them
    take a local path and are skipped without it.
 6. **EXE or COM is decided by the file's `MZ` header**, never by its name:
    Keen 1 ships a `DEALERS.EXE` that is a COM file.
+
+7. **Programs look for code, too.** SideKick searches the segment of the InDOS
+   flag for `CMP BYTE [flag],0 / JNE / INT 28h` to find the critical error flag.
+   Our idle routine is exactly that and lives in the data segment.
+
+References (local copies, not in the repository): *MS-DOS Programmer's
+Reference* (Microsoft, 1991) and *Undocumented DOS*.
 
 ## Boot contract
 
@@ -65,13 +74,18 @@ Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
 Files and directories can be read and changed. Started from the prompt, on a
 hard disk in QEMU: Keen 1, Loom, Monkey Island 1 and Catacomb Abyss reach their
 title, menu or game; Norton Commander 4 and QBasic work in short sessions; NC's
-`TERM90` opens. Not checked: sound, the serial line, games on an XT, longer play.
+`TERM90` opens. Catacomb 3-D plays its first level, Turbo Pascal 5.5 compiles a
+program that writes a file, Norton Utilities 4.5 starts, WordStar 3.30 and
+dBASE II 2.4 run from their original 160 KB disks (FCBs) and save files.
+SideKick 1.56 pops up and calculates on the emulated XT; under QEMU it does not
+pop up, on MS-DOS 5 neither. Not checked: sound, the serial line, games on an XT, longer play.
 
 Known gaps:
 
 - `CONFIG.SYS` is not read; FILES is fixed at 20, BUFFERS at 10
-- FCB file calls; `B:` as a second name for a single floppy drive
-- disks without a BPB (DOS 1.x)
+- `B:` as a second name for a single floppy drive
+- AH=6Ch ignores the flags "no critical error handler" and "commit after each
+  write"; AH=3Dh and 6Ch ignore "child programs do not inherit the handle"
 - our sector buffers are not visible through the List of Lists
 
 Deliberate differences: the time of day is not rounded down when set; the
@@ -118,8 +132,8 @@ Later:
 3. **First web game.** Compare v86, js-dos and PCjs for speed, AdLib and
    license, then build the packer: folder in, web page out.
    *Done when* a homebrew game plays in a browser from static files.
-4. **Usable DOS.** File writing and `COMMAND.COM` (*both done*), FCBs,
-   `CONFIG.SYS`, drivers.
+4. **Usable DOS.** File writing and `COMMAND.COM` and FCBs
+   (*done*), `CONFIG.SYS`, drivers.
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.

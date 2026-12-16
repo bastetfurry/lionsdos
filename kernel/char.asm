@@ -248,7 +248,7 @@ getc:   push    bx
         jc      .file
 .wait:  call    peekc
         jnz     .ready
-        int     0x28
+        call    far [idle_ptr]
         jmp     .wait
 .ready: push    ds
         pop     es

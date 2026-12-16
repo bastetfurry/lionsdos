@@ -306,7 +306,10 @@ canon:  mov     byte [pathbuf], 0
         inc     bx
         inc     di
         jmp     .copy
-.root:  add     di, 3
+.root:  mov     al, [es:si + 1]         ; two of them: a network path
+        call    isslash
+        je      .nopath
+        add     di, 3
 
         ; DI = end of the path so far, without a trailing backslash unless
         ; it is the root

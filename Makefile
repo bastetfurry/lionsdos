@@ -14,7 +14,7 @@ $(B)/bootpay.bin: tests/bootpay.asm
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -Wall -w-reloc-abs-word -o $@ $<
 
-PROGS := $(B)/core.bin $(B)/write.bin $(B)/child.bin
+PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 

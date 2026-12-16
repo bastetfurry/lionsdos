@@ -4,7 +4,7 @@
 The reference is a local copy of the first MS-DOS 5.00 setup disk (720 KB),
 testprograms/msdos5.img or $LIONSDOS_MSDOS5. It is never modified.
 """
-import difflib, os, pathlib, shutil, subprocess, sys, tempfile, time, unittest, zlib
+import difflib, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unittest, zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build, mt
@@ -168,6 +168,7 @@ class Dos(unittest.TestCase):
                 vm.type(keynames(text))
                 return vm.wait_for(want, 5)
             vm.wait_for("A:\\>")
+            run("t /C\n", "Hello from CP/M")
             run("pause\n", "any key")
             vm.type("spc")
             run("copy con p.bat\necho before\npause\necho after\n\x1a\n", "1 file(s)")
@@ -195,6 +196,44 @@ class Dos(unittest.TestCase):
             vm.type("f")
             vm.wait_for("Fail? F\n>")
 
+    def test_sidekick_signature(self):
+        """SideKick finds the critical error flag by this code, see PLAN.md."""
+        kernel = (B / "lionsdos.sys").read_bytes()
+        found = re.findall(rb"\x80\x3e(..)\x00\x75.\xcd\x28", kernel, re.S)
+        self.assertEqual(found, [b"\x20\x03"])          # offset of the SDA
+
+    def test_dos1_disks(self):
+        """Disks without a BPB: only the first byte of the FAT describes them."""
+        # media byte, cluster size, root entries, sectors, FAT size
+        for media, spc, root, total, spf in ((0xFE, 1, 64, 320, 1), (0xFF, 2, 112, 640, 1),
+                                             (0xFC, 1, 64, 360, 2), (0xFD, 2, 112, 720, 2)):
+            with self.subTest(media=hex(media)):
+                data = bytearray(total * 512)
+                data[0:3] = b"\xeb\x27\x90"
+                for fat in range(2):
+                    data[(1 + fat * spf) * 512:(1 + fat * spf) * 512 + 3] = bytes((media, 255, 255))
+                old = self.tmp / "old.img"
+                old.write_bytes(data)
+                img = self.lionsdos(prog="command.com")
+                mt("mdel", str(img), "::AUTOEXEC.BAT")
+                with VM(img, keep=True, b=old) as vm:
+                    vm.wait_for("A:\\>")
+                    vm.type(keynames("copy t.txt b:\ncopy flow.bat b:\ndel b:t.txt\ndir b:\n"))
+                    free = (total - 1 - 2 * spf - root // 16) // spc * spc * 512
+                    size = len((ROOT / "tests/batch/flow.bat").read_bytes().replace(b"\n", b"\r\n"))
+                    used = -(-size // (spc * 512)) * spc * 512
+                    vm.wait_for(f"{free - used} bytes free")
+                    vm.cmd("quit")
+                    vm.proc.wait()
+                data = old.read_bytes()
+                fat1, fat2 = (data[(1 + i * spf) * 512:(1 + (i + 1) * spf) * 512] for i in (0, 1))
+                self.assertEqual(fat1, fat2)
+                entry = data[(1 + 2 * spf) * 512 + 32:][:32]
+                self.assertEqual(entry[:11], b"FLOW    BAT")
+                first = (1 + 2 * spf + root // 16 + spc * (entry[26] - 2)) * 512
+                self.assertEqual(data[first:first + 400],
+                                 (ROOT / "tests/batch/flow.bat").read_bytes().replace(b"\n", b"\r\n")[:400])
+
     def run_write(self, img):
         with VM(img, keep=True) as vm:
             log = vm.wait_log("END\n", 60)
@@ -205,7 +244,14 @@ class Dos(unittest.TestCase):
 
     @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
     def test_write(self):
-        kw = dict(prog="write.bin", data=False)
+        self.write_test("write.bin")
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_fcb(self):
+        self.write_test("fcb.bin")
+
+    def write_test(self, prog):
+        kw = dict(prog=prog, data=False)
         want = self.run_write(self.msdos(**kw))
         got = self.run_write(self.lionsdos(**kw))
         self.same(("log", "disk"), want, got)

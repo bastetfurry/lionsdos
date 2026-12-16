@@ -115,6 +115,16 @@ init:
         mov     byte [es:0x30 * 4], 0xEA        ; CALL 5
         mov     word [es:0x30 * 4 + 1], cpm_entry
         mov     [es:0x30 * 4 + 3], dx
+        ; CALL 5 goes to an address that wraps around to INT 30h on an XT. With
+        ; A20 on it is just above 1 MB: put the same jump there. If memory
+        ; wraps, this writes the vector once more.
+        push    es
+        mov     ax, 0xFFFF
+        mov     es, ax
+        mov     byte [es:0x30 * 4 + 16], 0xEA
+        mov     word [es:0x30 * 4 + 17], cpm_entry
+        mov     [es:0x30 * 4 + 19], dx
+        pop     es
         ; diskette parameters must be writable: the track length varies
         push    ds
         push    es

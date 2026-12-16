@@ -55,6 +55,14 @@ drv_common:     db 0xEA                 ; jmp CODE:driver_entry
 drv_codeseg:    dw 0
 reqptr:         dd 0
 
+; Called while waiting for a key. Programs like SideKick search this segment
+; for exactly these instructions to learn where the critical error flag is.
+idle:           cmp     byte [criterr], 0
+                jne     .ret
+                int     0x28
+.ret:           retf
+idle_ptr:       dw idle, DOSSEG
+
         driver dev_con,   dev_aux,   0x8013, 'CON     ', 1
         driver dev_aux,   dev_prn,   0x8000, 'AUX     ', 2
         driver dev_prn,   dev_clock, 0xA000, 'PRN     ', 3
@@ -128,6 +136,14 @@ sp24:           resw 1                  ; DOS stack during INT 24h
 canbenew:       resb 1                  ; lookup: only the last part is missing
 newonly:        resb 1
 extend:         resb 1                  ; locate may add clusters
+fcbp:           resw 2                  ; FCB being worked on
+fcbattr:        resb 1                  ; keep these two together
+fcbext:         resb 1
+fcbsig:         resb 1
+fcbwrite:       resb 1
+fcbcount:       resw 1
+fcbrec:         resw 2
+fcbsft:         resb SFT_size
 rn_entry:       resb 32                 ; rename: the old entry
 rn_sec:         resw 2
 rn_dir:         resw 1

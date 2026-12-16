@@ -5,6 +5,7 @@
 ;   T /Ennn    exit code
 ;   T /M       overwrite all free memory, then end
 ;   T /U       copy standard input to output in upper case
+;   T /C       call DOS the CP/M way, through CALL 5
 ;   T /P       show the path this program was started with
         cpu     8086
         org     0x100
@@ -24,6 +25,8 @@
         je      hog
         cmp     al, 'U'
         je      up
+        cmp     al, 'C'
+        je      cpm
         cmp     al, 'P'
         je      path
 args:   mov     al, '['
@@ -63,6 +66,13 @@ nl:     mov     al, 13
         call    putc
         mov     ax, 0x4C00
         int     0x21
+cpm:    mov     dx, cpmtext
+        mov     cl, 9
+        mov     bx, 5
+        call    bx
+        mov     ax, 0x4C00
+        int     0x21
+cpmtext: db     'Hello ', 'from CP/M', 13, 10, '$'
 log:    lodsb
         cmp     al, 13
         je      .end
