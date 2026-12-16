@@ -1,0 +1,4 @@
+Line one of a Text file
+second LINE, with 12345 and {braces}
+
+last line

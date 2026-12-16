@@ -450,7 +450,7 @@ i_con:  db      'CON', 0
 i_aux:  db      'AUX', 0
 i_prn:  db      'PRN', 0
 i_banner:
-        db      'LionsDOS 0.1', 13, 10, '$'
+        db      'LionsDOS 0.2', 13, 10, '$'
 i_drive:        db 0
 i_top:          dw 0
 i_code:         dw 0

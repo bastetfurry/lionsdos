@@ -62,7 +62,10 @@ Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
 
 ## Kernel status
 
-Files and directories can be read and changed. Keen 1 and Loom start from hard disk in QEMU when put in place of `COMMAND.COM`.
+Files and directories can be read and changed. Started from the prompt, on a
+hard disk in QEMU: Keen 1, Loom, Monkey Island 1 and Catacomb Abyss reach their
+title, menu or game; Norton Commander 4 and QBasic work in short sessions; NC's
+`TERM90` opens. Not checked: sound, the serial line, games on an XT, longer play.
 
 Known gaps:
 
@@ -80,15 +83,32 @@ place that decodes FAT entries.
 
 ## COMMAND.COM
 
-Small: what a batch file or a bare prompt needs.
+Small: what a batch file or a bare prompt needs. Done:
 
-- Files: `DIR COPY DEL/ERASE REN TYPE MD RD CD`, drive change
+- Files: `DIR [/W /P /B /A] COPY [/A /B, a+b] DEL/ERASE REN TYPE MD RD CD`,
+  drive change
 - Batch: `IF [NOT] EXIST / DIREXIST / ERRORLEVEL / a==b`, `GOTO CALL FOR
   SHIFT ECHO PAUSE REM`, `%0`-`%9`, `%VAR%`
-- System: `CLS SET PATH PROMPT VER VOL DATE TIME BREAK VERIFY CTTY EXIT`
+- System: `CLS SET PATH PROMPT VER VOL DATE TIME BREAK VERIFY CTTY EXIT`,
+  `/C`, `/P`; `LH` just runs the program
 - Redirection and pipes
 
 `DIREXIST` is the keyword DR-DOS 7.03 uses.
+
+The resident part takes 960 bytes plus 512 for the environment (MS-DOS 5.00:
+4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 612 KB. The rest sits
+unowned at the top of memory. Programs may overwrite it; a checksum notices and
+it is loaded again from `COMSPEC`. So commands cost programs no memory.
+
+Deliberate differences: programs always get their full path in the environment,
+where MS-DOS 5 may pass `\OUT\X.COM` or `A:\OUT\..\X.COM`; empty files are copied.
+
+Later:
+
+- `COMMANDP.COM` with luxuries (history, completion, aliases): possible with the
+  same split, as only its transient part grows
+- `SHELL=...,DISCARD`: the kernel would keep the state of the shell and restart
+  it. It saves at most the 960 bytes, so only worth it if a program needs them
 
 ## Steps
 
@@ -98,7 +118,8 @@ Small: what a batch file or a bare prompt needs.
 3. **First web game.** Compare v86, js-dos and PCjs for speed, AdLib and
    license, then build the packer: folder in, web page out.
    *Done when* a homebrew game plays in a browser from static files.
-4. **Usable DOS.** File writing, FCBs, `COMMAND.COM`, `CONFIG.SYS`, drivers.
+4. **Usable DOS.** File writing and `COMMAND.COM` (*both done*), FCBs,
+   `CONFIG.SYS`, drivers.
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.

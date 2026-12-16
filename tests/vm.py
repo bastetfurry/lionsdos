@@ -9,6 +9,22 @@ import json, pathlib, socket, subprocess, tempfile, time
 
 EMU = pathlib.Path(__file__).resolve().parent.parent / ".emu"
 XT_BIN = EMU / "target/release/xt"
+KEYNAMES = {" ": "spc", "\n": "ret", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
+            "=": "equal", ";": "semicolon", "\\": "backslash", "'": "apostrophe",
+            "[": "bracket_left", "]": "bracket_right", "`": "grave_accent"}
+SHIFTED = dict(zip('!@#$%^&*()_+:"<>?|{}~', "1234567890-=;',./\\[]`"))
+
+def keynames(text):
+    """Keys to press for a text, as type() wants them (US keyboard)."""
+    out = []
+    for c in text:
+        shift = c.isupper() or c in SHIFTED
+        c = SHIFTED.get(c, c.lower())
+        if c == "\x1a":
+            c = "ctrl+z"
+        out.append(("shift+" if shift else "") + KEYNAMES.get(c, c))
+    return " ".join(out)
+
 XT_BIOS = EMU / "martypc/install/media/roms/GLaBIOS/GLABIOS_0.2.6_8X.ROM"
 
 def vram_text(data):

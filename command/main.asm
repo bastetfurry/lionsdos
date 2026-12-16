@@ -1,0 +1,628 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Main loop, redirection, running programs.
+; DS = ES = SS = CS here, unless a routine says otherwise.
+
+t_entry:                                ; BX = segment of RES
+        cli
+        mov     ax, cs
+        mov     ss, ax
+        mov     sp, t_stack
+        sti
+        mov     ds, ax
+        mov     es, ax
+        cld
+        mov     di, bss_begin
+        mov     cx, bss_end
+        sub     cx, di
+        xor     al, al
+        rep     stosb
+        mov     [rseg], bx
+        mov     dx, dta
+        mov     ah, 0x1A
+        int     0x21
+        push    ds                      ; every time: Abort resets them
+        mov     ds, bx
+        mov     dx, r_int23
+        mov     ax, 0x2523
+        int     0x21
+        mov     dx, r_int24
+        mov     ax, 0x2524
+        int     0x21
+        pop     ds
+        call    endredir
+        mov     es, [rseg]
+        cmp     byte [es:r_break], 0
+        je      .nobreak
+        mov     byte [es:r_break], 0
+        cmp     word [es:r_ctx], 0
+        je      .nobreak
+.ask:   mov     si, m_terminate
+        call    yesno
+        jc      .nobreak
+        call    popall
+.nobreak:
+        mov     es, [rseg]
+        mov     ax, [es:r_error]
+        mov     word [es:r_error], 0
+        or      ax, ax
+        jz      .noerror
+        mov     si, m_toobig
+        cmp     ax, 8
+        je      .error
+        mov     si, m_cannotrun
+.error: call    puts
+.noerror:
+        cmp     byte [es:r_first], 0
+        je      mainloop
+        mov     byte [es:r_first], 0
+        call    startup
+
+mainloop:
+        mov     sp, t_stack
+        push    cs
+        pop     es
+        call    endredir
+        mov     es, [rseg]
+        cmp     word [es:r_ctx], 0
+        jne     .batch
+        test    byte [es:r_flags], F_ONCE
+        jz      .keyboard
+        jmp     leave
+.keyboard:
+        mov     byte [es:r_pipe], 0
+        push    cs
+        pop     es
+        call    crlf
+        call    prompt
+        mov     byte [inbuf], 128
+        mov     dx, inbuf
+        mov     ah, 0x0A
+        int     0x21
+        call    crlf
+        mov     si, inbuf + 2
+        mov     bl, [inbuf + 1]
+        xor     bh, bh
+        mov     byte [si + bx], 0
+        mov     di, line
+        call    strcpy
+        jmp     short .run
+.batch: push    cs
+        pop     es
+        call    batchline               ; next line to "line", echoed
+        jc      mainloop                ; the batch file has ended
+.run:   mov     si, line
+        call    execute
+        jmp     mainloop
+
+; First start: keep only RES and make an environment with room to grow. This
+; runs at the top of memory, so the new block cannot hit running code.
+ENVSIZE equ     512
+startup:
+        mov     es, [rseg]
+        mov     bx, R_PARAS
+        mov     ah, 0x4A
+        int     0x21
+        mov     bx, ENVSIZE / 16
+        mov     ah, 0x48
+        int     0x21
+        jc      .noenv
+        push    ds
+        mov     ds, [rseg]
+        mov     bx, [0x2C]
+        mov     [0x2C], ax
+        mov     es, ax
+        xor     di, di
+        mov     cx, ENVSIZE / 2
+        xor     ax, ax
+        rep     stosw
+        or      bx, bx
+        jz      .noold
+        mov     ds, bx
+        xor     si, si
+        xor     di, di
+.env:   cmp     byte [si], 0
+        je      .envend
+.char:  cmp     di, ENVSIZE - 2
+        jae     .envend
+        lodsb
+        stosb
+        or      al, al
+        jnz     .char
+        jmp     .env
+.envend:
+        mov     es, bx                  ; the old copy is ours to free
+        mov     ah, 0x49
+        int     0x21
+.noold: pop     ds
+.noenv:                                 ; now our own command line
+        push    cs
+        pop     es
+        push    ds
+        mov     ds, [rseg]
+        mov     si, 0x81
+        mov     di, line
+        mov     bl, [0x80]
+        xor     bh, bh
+        mov     cx, bx
+        rep     movsb
+        pop     ds
+        mov     byte [di], 0
+        mov     si, line
+.next:  lodsb
+        or      al, al
+        jz      .interactive
+        cmp     al, '/'
+        jne     .next
+        lodsb
+        call    upper
+        mov     es, [rseg]
+        cmp     al, 'P'
+        jne     .notp
+        or      byte [es:r_flags], F_PERM
+.notp:  cmp     al, 'C'
+        jne     .next
+        or      byte [es:r_flags], F_ONCE
+        push    cs
+        pop     es
+        mov     di, temp                ; execute wants it in "line"
+        call    strcpy
+        mov     si, temp
+        mov     di, line
+        call    strcpy
+        mov     si, line
+        call    execute
+        jmp     mainloop
+.interactive:
+        mov     es, [rseg]
+        test    byte [es:r_flags], F_PERM
+        push    cs
+        pop     es
+        jz      .hello
+        mov     si, m_autoexec
+        mov     di, pname
+        call    strcpy
+        mov     si, m_autoexec
+        mov     di, fname
+        call    strcpy
+        mov     dx, fname
+        call    isfile
+        jc      .hello
+        mov     si, m_nothing
+        jmp     startbatch
+.hello: ret
+
+; EXIT, and the end of COMMAND /C
+cmd_exit:
+        mov     es, [rseg]
+        test    byte [es:r_flags], F_PERM
+        jz      leave
+        ret
+leave:  call    popall
+        mov     es, [rseg]
+        mov     ax, [es:r_parent]
+        mov     [es:0x16], ax
+        mov     ax, [es:r_int22]
+        mov     [es:0x0A], ax
+        mov     ax, [es:r_int22 + 2]
+        mov     [es:0x0C], ax
+        mov     al, [es:r_level]
+        mov     ah, 0x4C
+        int     0x21
+
+; ---- running one line --------------------------------------------------
+
+; Execute the command at SI, which lies in "line"
+execute:
+        call    skipblank
+        cmp     byte [si], '@'
+        jne     .at
+        inc     si
+        call    skipblank
+.at:    cmp     byte [si], 0
+        je      .ret
+        cmp     byte [si], ':'
+        je      .ret
+        mov     bx, si
+        call    getword
+        mov     di, w_rem
+        call    isword
+        je      .ret
+        mov     di, w_for               ; takes the rest of the line as it is
+        call    isword
+        jne     .notfor
+        jmp     cmd_for
+.notfor:
+        mov     si, bx
+        call    findpipe
+        jc      .nopipe
+        jmp     makepipe
+.nopipe:
+        call    redirect
+        jc      .ret
+        jmp     dispatch
+.ret:   ret
+
+; Run the command at SI; pipes and redirection have been dealt with
+dispatch:
+        call    skipblank
+        cmp     byte [si], '@'
+        jne     .at
+        inc     si
+        jmp     dispatch
+.at:    mov     al, [si]
+        or      al, al
+        jz      .ret
+        cmp     byte [si + 1], ':'
+        jne     .nodrive
+        mov     ah, [si + 2]
+        call    isblank_ah
+        jne     .nodrive
+        call    upper
+        sub     al, 'A'
+        mov     dl, al
+        mov     bl, al
+        mov     ah, 0x0E
+        int     0x21
+        mov     ah, 0x19
+        int     0x21
+        cmp     al, bl
+        je      .ret
+        mov     si, m_baddrive
+        jmp     puts
+.ret:   ret
+.nodrive:
+        mov     bx, si
+        call    getword                 ; SI = what follows it
+        cmp     byte [word11], 0
+        je      .external
+        cmp     byte [si], '.'          ; "CD.." and "ECHO." but not "DIR.COM"
+        jne     .internal
+        mov     al, [si + 1]
+        call    isletter
+        je      .external
+.internal:
+        mov     di, commands
+.next:  cmp     byte [di], 0
+        je      .external
+        call    isword
+        je      .found
+.skip:  inc     di
+        cmp     byte [di - 1], 0
+        jne     .skip
+        inc     di
+        inc     di
+        jmp     .next
+.found: cmp     byte [di], 0
+        lea     di, [di + 1]
+        jne     .found
+        jmp     [di]
+.external:
+        mov     si, bx
+
+; Start the program or batch file named at SI
+run:    mov     di, pname
+.copy:  mov     al, [si]
+        call    isdelim
+        je      .end
+        cmp     al, '/'
+        je      .end
+        movsb
+        jmp     .copy
+.end:   mov     byte [di], 0
+        cmp     byte [pname], 0
+        je      .bad
+        mov     [args], si
+        call    resolve
+        jnc     .found
+.bad:   mov     si, m_badcommand
+        jmp     puts
+.found: cmp     al, 'B'
+        jne     .program
+        mov     si, [args]
+        jmp     startbatch
+.program:
+        mov     byte [callflag], 0
+        ; command tail and the two old file control blocks, in our PSP
+        mov     es, [rseg]
+        mov     si, [args]
+        mov     di, 0x81
+        xor     cx, cx
+.tail:  lodsb
+        or      al, al
+        jz      .tailend
+        stosb
+        inc     cx
+        cmp     cl, 126
+        jb      .tail
+.tailend:
+        mov     byte [es:di], 13
+        mov     [es:0x80], cl
+        mov     di, 0x5C
+        mov     cx, 18
+        xor     ax, ax
+        rep     stosw
+        mov     si, [args]
+        mov     di, 0x5C
+        call    .fcb
+.arg:   lodsb                           ; on to the second argument
+        or      al, al
+        jz      .noarg
+        call    isblank
+        jne     .arg
+.noarg: dec     si
+        mov     di, 0x6C
+        call    .fcb
+        mov     ax, r_exec
+        push    es
+        push    ax
+        mov     dx, fname
+        retf
+.fcb:   call    skipblank
+        cmp     byte [si], '/'          ; a switch counts as a name, too
+        jne     .parse
+        inc     si
+.parse: mov     ax, 0x2901
+        int     0x21
+        ret
+
+; Find the program [pname]: full path to fname, AL = first letter of its
+; extension. Carry if there is none.
+resolve:
+        mov     si, pname
+        xor     bx, bx                  ; BL = path given, BH = extension
+.scan:  lodsb
+        or      al, al
+        jz      .scanned
+        cmp     al, '.'
+        jne     .notdot
+        mov     bh, 1
+        cmp     byte [si], '.'          ; ".."
+        jne     .scan
+        inc     si
+        mov     bh, 0
+        jmp     .scan
+.notdot:
+        cmp     al, '*'
+        je      .fail
+        cmp     al, '?'
+        je      .fail
+        cmp     al, ':'
+        je      .path
+        cmp     al, '\'
+        jne     .scan
+.path:  mov     bl, 1
+        mov     bh, 0
+        jmp     .scan
+.scanned:
+        mov     byte [path1], 0         ; first: as it was typed
+        call    .try
+        jnc     .ret
+        or      bl, bl
+        jnz     .fail
+        mov     di, e_path
+        call    getenv                  ; ES:DI = value of PATH
+        jc      .fail
+.dir:   mov     si, path1               ; next directory to path1
+.char:  mov     al, [es:di]
+        or      al, al
+        jz      .dirend
+        inc     di
+        cmp     al, ';'
+        je      .dirend
+        mov     [si], al
+        inc     si
+        cmp     si, path1 + 70
+        jb      .char
+.dirend:
+        mov     byte [si], 0
+        cmp     si, path1
+        je      .nodir
+        cmp     byte [si - 1], '\'
+        je      .slash
+        mov     word [si], '\'
+.slash: push    es
+        push    di
+        push    cs
+        pop     es
+        call    .try
+        pop     di
+        pop     es
+        jnc     .found
+.nodir: cmp     byte [es:di], 0
+        jne     .dir
+.fail:  push    cs
+        pop     es
+        stc
+.ret:   ret
+.found: push    cs
+        pop     es
+        ret
+
+.try:   ; path1 + pname, with extension or with the three usual ones
+        mov     si, path1
+        mov     di, path2
+        call    strcpy
+        mov     si, pname
+        call    strcpy                  ; DI = the final zero
+        or      bh, bh
+        jz      .noext
+        mov     al, [di - 3]
+        call    upper
+        cmp     byte [di - 4], '.'
+        jne     .no
+        cmp     al, 'C'
+        je      .exists
+        cmp     al, 'E'
+        je      .exists
+        cmp     al, 'B'
+        jne     .no
+.exists:
+        push    ax
+        mov     dx, path2
+        call    isfile
+        jc      .nofile
+        mov     si, path2               ; programs expect their full path
+        mov     di, fname
+        mov     ah, 0x60
+        int     0x21
+        pop     ax
+        ret
+.nofile:
+        pop     ax
+.no:    stc
+        ret
+.noext: mov     si, w_exts
+.ext:   push    di
+        push    si
+        mov     cx, 5
+        rep     movsb
+        pop     si
+        mov     al, [si + 1]
+        push    si
+        call    .exists
+        pop     si
+        pop     di
+        jnc     .ret
+        add     si, 5
+        cmp     byte [si], 0
+        jne     .ext
+        stc
+        ret
+
+; ---- redirection -------------------------------------------------------
+
+; Take <, > and >> out of the line at SI and apply them. Carry on failure.
+redirect:
+        push    si
+        mov     di, si                  ; what remains
+        xor     ah, ah                  ; inside quotes?
+.next:  lodsb
+        cmp     al, '"'
+        jne     .noquote
+        xor     ah, 1
+.noquote:
+        or      ah, ah
+        jnz     .keep
+        cmp     al, '<'
+        je      .input
+        cmp     al, '>'
+        je      .output
+.keep:  stosb
+        or      al, al
+        jnz     .next
+        pop     si
+        clc
+        ret
+.input: call    .name
+        mov     dx, temp
+        mov     ax, 0x3D00
+        int     0x21
+        jc      .nofile
+        mov     bx, r_in
+        mov     cx, 0x18
+        jmp     short .set
+.output:
+        xor     cx, cx                  ; CL = 1: append
+        cmp     byte [si], '>'
+        jne     .single
+        inc     si
+        inc     cx
+.single:
+        call    .name
+        mov     dx, temp
+        jcxz    .create
+        mov     ax, 0x3D01
+        int     0x21
+        jc      .create
+        mov     bx, ax
+        push    ax
+        mov     ax, 0x4202
+        xor     cx, cx
+        xor     dx, dx
+        int     0x21
+        pop     ax
+        jmp     short .opened
+.create:
+        mov     dx, temp
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        jc      .cannot
+.opened:
+        mov     bx, r_out
+        mov     cx, 0x19
+        ; AX = new handle, BX = where to save, CX = standard entry in the PSP
+.set:   push    es
+        push    si
+        push    di
+        mov     es, [rseg]
+        mov     si, ax
+        mov     di, cx
+        mov     al, 0xFF
+        xchg    al, [es:si + 0x18]      ; the file moves to the standard
+        xchg    al, [es:di]             ; handle, its old entry is saved
+        cmp     byte [es:bx], 0xFF
+        jne     .twice
+        mov     [es:bx], al
+        jmp     short .done
+.twice: xchg    al, [es:di]             ; "> a > b": close the first file
+        push    ax
+        mov     bx, di
+        sub     bx, 0x18
+        mov     ah, 0x3E
+        int     0x21
+        pop     ax
+        mov     [es:di], al
+.done:  pop     di
+        pop     si
+        pop     es
+        xor     ah, ah
+        jmp     .next
+.nofile:
+        mov     dx, m_notfound
+        jmp     short .say
+.cannot:
+        mov     dx, m_cannotcreate
+.say:   call    endredir
+        mov     si, dx
+        call    puts
+        pop     si
+        stc
+        ret
+.name:  push    di                      ; file name at SI to "temp"
+        call    skipblank
+        mov     di, temp
+.char:  mov     al, [si]
+        call    isdelim
+        je      .nameend
+        cmp     al, '<'
+        je      .nameend
+        cmp     al, '>'
+        je      .nameend
+        movsb
+        jmp     .char
+.nameend:
+        mov     byte [di], 0
+        pop     di
+        ret
+
+; Back to the normal standard handles. Keeps DX.
+endredir:
+        push    es
+        mov     es, [rseg]
+        xor     bx, bx
+        mov     si, r_in
+        call    .one
+        inc     bx
+        mov     si, r_out
+        call    .one
+        pop     es
+        ret
+.one:   cmp     byte [es:si], 0xFF
+        je      .ret
+        mov     ah, 0x3E
+        int     0x21
+        mov     al, 0xFF
+        xchg    al, [es:si]
+        mov     [es:bx + 0x18], al
+.ret:   ret

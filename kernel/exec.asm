@@ -103,7 +103,12 @@ endprog:                                ; BL = 1: stay resident
         mov     byte [indos], 1
         mov     byte [criterr], 0
         mov     word [line_left], 0
-        push    bx
+        mov     es, [cur_psp]
+        mov     ax, es
+        cmp     ax, [es:PSP.parent]     ; a shell that is its own parent
+        jne     .real                   ; only goes back to its INT 22h
+        mov     bl, 1
+.real:  push    bx
         or      bl, bl
         jnz     .keep
         mov     es, [cur_psp]           ; close its files

@@ -1,0 +1,1449 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; The other commands. SI = text behind the command's name.
+
+cmd_rem:
+        ret
+
+; ---- directories -------------------------------------------------------
+cmd_cd: call    getname
+        cmp     byte [path1], 0
+        je      .show
+        cmp     word [path1 + 1], ':'   ; "CD A:" shows that drive's
+        je      .drive
+        mov     dx, path1
+        mov     ah, 0x3B
+        int     0x21
+        jnc     .ret
+        mov     si, m_baddir
+        jmp     puts
+.ret:   ret
+.show:  call    showcwd
+        jmp     crlf
+.drive: mov     al, [path1]
+        call    putc
+        mov     al, ':'
+        call    putc
+        mov     al, '\'
+        call    putc
+        mov     dl, [path1]
+        sub     dl, '@'
+        mov     si, path2
+        mov     ah, 0x47
+        int     0x21
+        mov     si, m_baddrive
+        jc      .say
+        mov     si, path2
+        call    puts
+        jmp     crlf
+.say:   call    crlf
+        jmp     puts
+
+cmd_md: mov     ah, 0x39
+        mov     bx, m_cannotmkdir
+        jmp     short dircall
+cmd_rd: mov     ah, 0x3A
+        mov     bx, m_cannotrmdir
+dircall:
+        push    ax
+        call    getname
+        pop     ax
+        cmp     byte [path1], 0
+        je      needparam
+        mov     dx, path1
+        int     0x21
+        jnc     .ret
+        mov     si, path1               ; MD: say so if it is there already
+        cmp     bx, m_cannotmkdir
+        jne     .say
+        call    isdir
+        jc      .say
+        mov     bx, m_direxists
+.say:   mov     si, bx
+        jmp     puts
+.ret:   ret
+needparam:
+        mov     si, m_needparam
+        jmp     puts
+
+; ---- TYPE, DEL, REN ----------------------------------------------------
+cmd_type:
+        call    getname
+        cmp     byte [path1], 0
+        je      needparam
+        mov     dx, path1
+        mov     ax, 0x3D00
+        int     0x21
+        jc      .none
+        mov     bx, ax
+.next:  mov     dx, iobuf
+        mov     cx, 256
+        mov     ah, 0x3F
+        int     0x21
+        jc      .end
+        or      ax, ax
+        jz      .end
+        mov     cx, ax
+        mov     di, iobuf               ; text ends at Ctrl-Z
+        mov     dx, cx
+        mov     al, 0x1A
+        repne   scasb
+        jne     .all
+        inc     cx
+        sub     dx, cx
+        mov     cx, dx
+        push    bx
+        call    .write
+        pop     bx
+        jmp     short .end
+.all:   mov     cx, dx
+        push    bx
+        call    .write
+        pop     bx
+        jmp     .next
+.end:   mov     ah, 0x3E
+        int     0x21
+        ret
+.none:  jmp     notfound
+.write: jcxz    .ret
+        mov     dx, iobuf
+        mov     bx, 1
+        mov     ah, 0x40
+        int     0x21
+.ret:   ret
+
+notfound:                               ; "File not found - NAME"
+        mov     si, m_notfound_
+        call    puts
+        mov     si, path1
+        call    puts
+        call    crlf
+        stc
+        ret
+
+; A directory in path1 means everything in it
+dirtoall:
+        mov     si, path1
+        call    iswild
+        je      .ret
+        mov     si, path1
+        call    isdir
+        jc      .ret
+        mov     si, path1
+        mov     di, path1
+        call    strcpy
+        mov     al, [di - 1]
+        cmp     al, '\'
+        je      .add
+        cmp     al, ':'
+        je      .add
+        mov     al, '\'
+        stosb
+.add:   mov     si, m_all
+        call    strcpy
+.ret:   ret
+
+cmd_del:
+        call    getname
+        cmp     byte [path1], 0
+        je      needparam
+        call    dirtoall
+        mov     si, path1               ; *.* wants to be confirmed
+        call    filepart
+        mov     di, m_all
+        mov     cx, 4
+        repe    cmpsb
+        jne     .go
+        mov     si, m_sure
+        call    yesno
+        jc      .ret
+.go:    mov     dx, path1
+        xor     cx, cx
+        mov     ah, 0x4E
+        int     0x21
+        jc      .none
+.next:  call    foundname               ; to path2
+        mov     dx, path2
+        mov     ah, 0x41
+        int     0x21
+        jnc     .deleted
+        mov     si, path2
+        call    puts
+        call    crlf
+        mov     si, m_denied
+        call    puts
+.deleted:
+        mov     ah, 0x4F
+        int     0x21
+        jnc     .next
+.ret:   ret
+.none:  mov     si, m_notfound
+        jmp     puts
+
+; Directory of path1 + name in the DTA to path2
+foundname:
+        mov     si, path1
+        mov     di, path2
+        call    strcpy
+        mov     si, path2
+        call    filepart
+        mov     di, si
+        mov     si, dta + 30
+        jmp     strcpy
+
+cmd_ren:
+        call    getname
+        mov     di, fname
+        call    getname_di
+        cmp     byte [fname], 0
+        je      needparam
+        mov     si, fname               ; the new name has no directory
+        call    filepart
+        cmp     si, fname
+        mov     dx, m_syntax
+        jne     .fail
+        mov     dx, path1
+        mov     cx, 0x10
+        mov     ah, 0x4E
+        int     0x21
+        mov     dx, m_dupname
+        jc      .fail
+.next:  cmp     byte [dta + 30], '.'
+        je      .skip
+        call    foundname
+        mov     si, path2               ; new path to pname
+        mov     di, pname
+        call    strcpy
+        mov     si, pname
+        call    filepart
+        mov     di, si
+        mov     si, fname
+        call    merge
+        mov     dx, path2
+        mov     di, pname
+        mov     ah, 0x56
+        int     0x21
+        mov     dx, m_dupname
+        jc      .fail
+        mov     si, path1               ; without wildcards that is all
+        call    iswild
+        jne     .ret
+.skip:  mov     ah, 0x4F
+        int     0x21
+        jnc     .next
+.ret:   ret
+.fail:  mov     si, dx
+        jmp     puts
+
+; Name pattern SI applied to the name in the DTA, result to DI
+merge:  push    di
+        mov     di, fcb1
+        mov     ax, 0x2900
+        int     0x21
+        mov     si, dta + 30
+        mov     di, fcb2
+        mov     ax, 0x2900
+        int     0x21
+        mov     si, fcb1 + 1
+        mov     bx, fcb2 + 1
+        mov     cx, 11
+.next:  cmp     byte [si], '?'
+        jne     .keep
+        mov     al, [bx]
+        mov     [si], al
+.keep:  inc     si
+        inc     bx
+        loop    .next
+        pop     di
+        mov     si, fcb1 + 1
+        mov     cx, 8
+        call    .part
+        mov     si, fcb1 + 9
+        cmp     byte [si], ' '
+        je      .end
+        mov     al, '.'
+        stosb
+        mov     cx, 3
+        call    .part
+.end:   mov     byte [di], 0
+        ret
+.part:  lodsb
+        cmp     al, ' '
+        je      .pret
+        stosb
+        loop    .part
+.pret:  ret
+
+; ---- COPY --------------------------------------------------------------
+cmd_copy:
+        mov     byte [concat], 0
+        mov     byte [mode], 0
+        mov     di, pname               ; sources, each ending in 0, then 0
+.source:
+        call    .token
+        inc     di
+.more:  call    skipblank
+        call    .switch
+        je      .more
+        cmp     byte [si], '+'
+        jne     .last
+        inc     si
+        mov     byte [concat], 1
+        jmp     .source
+.last:  mov     byte [di], 0
+        cmp     byte [pname], 0
+        jne     .given
+        jmp     needparam
+.given: mov     di, fname               ; destination, may be missing
+        call    .token
+        cmp     byte [mode], 0
+        jne     .mode
+        cmp     byte [concat], 0        ; joined files are taken as text
+        je      .mode
+        mov     byte [mode], 'A'
+.mode:  mov     al, [mode]
+        push    ax
+.after: call    skipblank               ; a switch at the end is only for
+        call    .switch                 ; the destination
+        je      .after
+        mov     al, [mode]
+        mov     [destmode], al
+        pop     ax
+        mov     [mode], al
+        mov     word [count], 0
+        call    bigalloc
+        mov     si, m_nomem
+        jc      .say
+        mov     word [hout], 0
+        cmp     byte [concat], 0
+        je      .each
+        ; a + b + c to one file, the first one if there is no other
+        cmp     byte [fname], 0
+        jne     .havedest
+        mov     si, pname
+        mov     di, fname
+        call    strcpy
+.havedest:
+        call    copyjoin
+        jmp     short .sum
+.each:  mov     si, pname
+        call    copyeach
+.sum:   call    bigfree
+        mov     ax, [count]
+        xor     dx, dx
+        mov     cl, 9
+        call    putnum
+        mov     si, m_copied
+.say:   call    puts
+.ret:   ret
+.switch:                                ; skip /A /B /V; ZF set if one
+        cmp     byte [si], '/'
+        jne     .swret
+        inc     si
+        mov     al, [si]
+        or      al, al
+        jz      .swret
+        inc     si
+        call    upper
+        cmp     al, 'V'
+        je      .swret
+        mov     [mode], al              ; A or B
+        cmp     al, al
+.swret: ret
+.token: call    skipdelim
+        call    .switch
+        je      .token
+.char:  mov     al, [si]
+        call    isdelim
+        je      .tokend
+        cmp     al, '/'
+        je      .tokend
+        cmp     al, '+'
+        je      .tokend
+        call    upper
+        stosb
+        inc     si
+        jmp     .char
+.tokend:
+        mov     byte [di], 0
+        ret
+
+; Copy the file or files SI to [fname]. Carry if a message was shown.
+copyeach:
+        mov     di, path1
+        call    strcpy
+        call    dirtoall
+        mov     si, path1
+        call    iswild
+        mov     byte [wild], 0
+        jne     .single
+        mov     byte [wild], 1
+        mov     dx, path1
+        mov     cx, 0
+        mov     ah, 0x4E
+        int     0x21
+        jc      .none
+.next:  call    foundname
+        mov     si, path2
+        call    puts
+        call    crlf
+        call    copyone
+        jc      .ret
+        mov     ah, 0x4F
+        int     0x21
+        jnc     .next
+        clc
+.ret:   ret
+.none:  jmp     notfound
+.single:
+        mov     si, path1               ; also for CON and other devices
+        mov     di, path2
+        call    strcpy
+        mov     si, path1
+        call    filepart
+        mov     di, dta + 30
+        call    strcpy
+        jmp     copyone
+
+; Copy path2, whose name is in the DTA, to its place by [fname]
+copyone:
+        call    makedest                ; to iobuf
+        call    opensource
+        jc      .fail
+        test    dl, 0x80
+        jnz     .device
+        mov     si, path2               ; onto itself?
+        mov     di, temp
+        mov     ah, 0x60
+        int     0x21
+        mov     si, iobuf
+        mov     di, line
+        mov     ah, 0x60
+        int     0x21
+        jc      .device
+        mov     si, temp
+.cmp:   lodsb
+        cmp     al, [di]
+        lea     di, [di + 1]
+        jne     .device
+        or      al, al
+        jnz     .cmp
+        mov     bx, [hin]
+        mov     ah, 0x3E
+        int     0x21
+        mov     si, m_itself
+        jmp     short .say
+.device:
+        mov     dx, iobuf
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        jc      .cannot
+        mov     [hout], ax
+        call    copydata
+        pushf
+        jc      .nodate
+        mov     bx, [hin]               ; a copy keeps the date
+        mov     ax, 0x4400
+        int     0x21
+        test    dl, 0x80
+        jnz     .nodate
+        mov     ax, 0x5700
+        int     0x21
+        mov     bx, [hout]
+        mov     ax, 0x5701
+        int     0x21
+.nodate:
+        mov     bx, [hin]
+        mov     ah, 0x3E
+        int     0x21
+        mov     bx, [hout]
+        mov     ah, 0x3E
+        int     0x21
+        popf
+        jc      .full
+        inc     word [count]
+        clc
+        ret
+.full:  mov     dx, iobuf
+        mov     ah, 0x41
+        int     0x21
+        mov     si, m_full
+        jmp     short .say
+.cannot:
+        mov     bx, [hin]
+        mov     ah, 0x3E
+        int     0x21
+        mov     si, m_cannotcreate
+        jmp     short .say
+.fail:  jmp     notfound
+.say:   call    puts
+        stc
+        ret
+
+opensource:                             ; path2; DL = device information
+        mov     dx, path2
+        mov     ax, 0x3D00
+        int     0x21
+        jc      .ret
+        mov     [hin], ax
+        mov     bx, ax
+        mov     ax, 0x4400
+        int     0x21
+.ret:   ret
+
+; Where does the file named in the DTA go? [fname] may be empty, a directory,
+; a name or a pattern. Result to iobuf.
+makedest:
+        mov     si, fname
+        mov     di, iobuf
+        call    strcpy
+        cmp     di, iobuf
+        je      .all
+        mov     si, fname
+        call    isdir
+        mov     di, iobuf               ; DI = end of the string again
+        mov     si, iobuf
+        pushf
+        call    strcpy
+        popf
+        jc      .name
+        mov     al, [di - 1]
+        cmp     al, '\'
+        je      .all
+        cmp     al, ':'
+        je      .all
+        mov     al, '\'
+        stosb
+.all:   mov     si, dta + 30
+        jmp     strcpy
+.name:  mov     si, fname
+        call    iswild
+        jne     .ret
+        mov     si, iobuf
+        call    filepart
+        mov     di, si
+        mov     si, fname
+        call    filepart
+        jmp     merge
+.ret:   ret
+
+; All of [hin] to [hout]. Carry if the disk is full.
+copydata:
+        mov     bx, [hin]
+        mov     ax, 0x4400
+        int     0x21
+        and     dl, 0x80
+        cmp     byte [mode], 'A'
+        jne     .mode
+        or      dl, 0x80
+.mode:  mov     [cols], dl
+.next:  mov     bx, [hin]
+        mov     cx, [bufsize]
+        push    ds
+        mov     ds, [bufseg]
+        xor     dx, dx
+        mov     ah, 0x3F
+        int     0x21
+        pop     ds
+        jc      .end
+        or      ax, ax
+        jz      .end
+        mov     cx, ax
+        mov     dx, ax
+        mov     ah, 0                   ; AH = 1: this was the last part
+        test    byte [cols], 0x80       ; devices and text end at Ctrl-Z
+        jz      .write
+        push    es
+        mov     es, [bufseg]
+        xor     di, di
+        mov     al, 0x1A
+        repne   scasb
+        pop     es
+        mov     cx, dx
+        jne     .write
+        lea     cx, [di - 1]
+        mov     ah, 1
+.write: push    ax
+        jcxz    .wrote
+        mov     bx, [hout]
+        push    ds
+        mov     ds, [bufseg]
+        xor     dx, dx
+        mov     ah, 0x40
+        int     0x21
+        pop     ds
+        jc      .fail
+        cmp     ax, cx
+        jb      .short
+.wrote: pop     ax
+        or      ah, ah
+        jz      .next
+.end:   clc
+        ret
+.short: mov     bx, [hout]              ; devices may take less
+        mov     ax, 0x4400
+        int     0x21
+        test    dl, 0x80
+        jnz     .wrote
+.fail:  pop     ax
+        stc
+        ret
+
+; Join the sources at pname to fname
+copyjoin:
+        mov     si, fname               ; in a directory: the first name
+        call    isdir
+        jc      .file
+        mov     si, pname
+        call    filepart
+        mov     di, dta + 30
+        call    strcpy
+        call    makedest
+        jmp     short .open
+.file:  mov     si, fname
+        mov     di, iobuf
+        call    strcpy
+.open:  mov     byte [appending], 0
+        mov     si, pname               ; "copy a+b" appends to a
+        mov     di, iobuf
+        mov     [srcs], si
+.cmp:   lodsb
+        cmp     al, [di]
+        lea     di, [di + 1]
+        jne     .create
+        or      al, al
+        jnz     .cmp
+        mov     [srcs], si
+        mov     dx, iobuf
+        mov     ax, 0x3D01
+        int     0x21
+        jc      .create
+        mov     byte [appending], 1
+        mov     [hout], ax
+        mov     bx, ax
+        xor     cx, cx
+        xor     dx, dx
+        mov     ax, 0x4202
+        int     0x21
+        jmp     short .sources
+.create:
+        mov     dx, iobuf
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        mov     si, m_cannotcreate
+        jc      .say
+        mov     [hout], ax
+.sources:
+        mov     si, [srcs]
+.source:
+        cmp     byte [si], 0
+        je      .done
+        mov     di, path1
+        call    strcpy
+        mov     [srcs], si
+        mov     si, path1
+        call    iswild
+        je      .wild
+        mov     si, path1
+        mov     di, path2
+        call    strcpy
+        call    .one
+        jc      .full
+        jmp     .sources
+.wild:  mov     dx, path1
+        xor     cx, cx
+        mov     ah, 0x4E
+        int     0x21
+.found: jc      .sources
+        call    foundname
+        call    .one
+        jc      .full
+        mov     ah, 0x4F
+        int     0x21
+        jmp     .found
+.done:  mov     bx, [hout]
+        cmp     byte [destmode], 'A'
+        jne     .close
+        cmp     byte [appending], 0
+        jne     .close
+        mov     dx, m_ctrlz
+        mov     cx, 1
+        mov     ah, 0x40
+        int     0x21
+.close: mov     ah, 0x3E
+        int     0x21
+        mov     word [count], 1
+        clc
+        ret
+.full:  mov     bx, [hout]
+        mov     ah, 0x3E
+        int     0x21
+        mov     si, m_full
+.say:   call    puts
+        stc
+        ret
+.one:   call    opensource
+        jc      .skip                   ; missing parts are left out
+        call    copydata
+        pushf
+        mov     bx, [hin]
+        mov     ah, 0x3E
+        int     0x21
+        popf
+        ret
+.skip:  clc
+        ret
+
+; ---- DIR ---------------------------------------------------------------
+S_WIDE  equ     1
+S_PAGE  equ     2
+S_BARE  equ     4
+S_ALL   equ     8
+
+cmd_dir:
+        mov     byte [sw], 0
+        mov     byte [path1], 0
+.arg:   call    skipdelim
+        mov     al, [si]
+        or      al, al
+        jz      .parsed
+        cmp     al, '/'
+        je      .switch
+        call    getname
+        jmp     .arg
+.switch:
+        inc     si
+        lodsb
+        or      al, al
+        jz      .parsed
+        call    upper
+        mov     ah, S_WIDE
+        cmp     al, 'W'
+        je      .set
+        mov     ah, S_PAGE
+        cmp     al, 'P'
+        je      .set
+        mov     ah, S_BARE
+        cmp     al, 'B'
+        je      .set
+        mov     ah, S_ALL
+        cmp     al, 'A'
+        je      .set
+        mov     si, m_syntax
+        jmp     puts
+.set:   or      [sw], ah
+        jmp     .arg
+.parsed:
+        mov     byte [lines], 0
+        mov     byte [cols], 0
+        mov     word [count], 0
+        mov     word [total], 0
+        mov     word [total + 2], 0
+        cmp     byte [path1], 0
+        jne     .given
+        mov     si, m_all
+        mov     di, path1
+        call    strcpy
+.given: cmp     word [path1 + 1], ':'   ; "DIR A:" is its current directory
+        jne     .notdrive
+        mov     si, m_all
+        mov     di, path1 + 2
+        call    strcpy
+.notdrive:
+        call    dirtoall
+        mov     si, path1               ; NAME means NAME.*
+        call    filepart
+        mov     di, si
+.dot:   lodsb
+        cmp     al, '.'
+        je      .hasdot
+        or      al, al
+        jnz     .dot
+        dec     si
+        mov     di, si
+        mov     si, m_all + 1
+        call    strcpy
+.hasdot:
+        cmp     byte [path1 + 1], ':'
+        mov     dl, 0
+        jne     .current
+        mov     dl, [path1]
+        sub     dl, '@'
+.current:
+        test    byte [sw], S_BARE
+        jnz     .search
+        push    dx
+        call    showlabel
+        mov     si, m_dirof
+        call    puts
+        mov     si, path1               ; directory part, made complete
+        mov     di, path2
+        call    strcpy
+        mov     si, path2
+        call    filepart
+        mov     word [si], 'X'
+        mov     si, path2
+        mov     di, temp
+        mov     ah, 0x60
+        int     0x21
+        mov     si, temp
+        call    filepart
+        mov     byte [si], 0
+        cmp     si, temp + 3
+        jbe     .root
+        mov     byte [si - 1], 0
+.root:  mov     si, temp
+        call    puts
+        call    .newline
+        call    .newline
+        pop     dx
+.search:
+        push    dx
+        mov     cx, 0x10
+        test    byte [sw], S_ALL
+        jz      .normal
+        mov     cl, 0x16
+.normal:
+        mov     dx, path1
+        mov     ah, 0x4E
+        int     0x21
+        jc      .none
+.next:  call    .entry
+        mov     ah, 0x4F
+        int     0x21
+        jnc     .next
+        cmp     byte [cols], 0
+        je      .summary
+        call    .newline
+.summary:
+        pop     dx
+        test    byte [sw], S_BARE
+        jnz     .ret
+        push    dx
+        mov     ax, [count]
+        xor     dx, dx
+        mov     cl, 9
+        call    putnum
+        mov     si, m_files
+        call    puts
+        mov     ax, [total]
+        mov     dx, [total + 2]
+        mov     cl, 10
+        call    putnum
+        mov     si, m_bytes
+        call    puts
+        pop     dx
+        mov     ah, 0x36
+        int     0x21
+        cmp     ax, 0xFFFF
+        je      .ret
+        mul     cx
+        mul     bx
+        mov     cl, 28
+        call    putnum
+        mov     si, m_free
+        jmp     puts
+.none:  pop     dx
+        mov     si, m_notfound
+        jmp     puts
+.ret:   ret
+
+.entry: inc     word [count]
+        mov     ax, [dta + 26]
+        add     [total], ax
+        mov     ax, [dta + 28]
+        adc     [total + 2], ax
+        test    byte [sw], S_WIDE
+        jnz     .wide
+        test    byte [sw], S_BARE
+        jz      .full
+        mov     si, dta + 30
+        cmp     byte [si], '.'
+        je      .ret
+        call    puts
+        jmp     .newline
+.full:  mov     si, dta + 30
+        mov     cx, 9
+        cmp     byte [si], '.'
+        je      .dots
+        call    .field
+        mov     cx, 4
+        call    .field
+        jmp     short .size
+.dots:  mov     cx, 13
+        call    .raw
+.size:  test    byte [dta + 21], 0x10
+        jz      .number
+        mov     si, m_dir
+        call    puts
+        jmp     short .date
+.number:
+        mov     ax, [dta + 26]
+        mov     dx, [dta + 28]
+        mov     cl, 9
+        call    putnum
+.date:  mov     al, ' '
+        call    putc
+        mov     bx, [dta + 24]
+        mov     ax, bx
+        mov     cl, 5
+        shr     ax, cl
+        and     al, 15
+        call    put2
+        mov     al, '-'
+        call    putc
+        mov     al, bl
+        and     al, 31
+        call    put2
+        mov     al, '-'
+        call    putc
+        mov     al, bh
+        shr     al, 1
+        add     al, 80
+        cmp     al, 100
+        jb      .year
+        sub     al, 100
+.year:  call    put2
+        mov     al, ' '
+        call    putc
+        call    putc
+        mov     bx, [dta + 22]
+        mov     al, bh
+        mov     cl, 3
+        shr     al, cl
+        mov     dl, 'a'
+        cmp     al, 12
+        jb      .am
+        mov     dl, 'p'
+        sub     al, 12
+.am:    or      al, al
+        jnz     .hour
+        mov     al, 12
+.hour:  push    dx
+        push    bx
+        xor     ah, ah
+        xor     dx, dx
+        mov     cl, 2
+        call    putnum
+        pop     bx
+        mov     al, ':'
+        call    putc
+        mov     ax, bx
+        mov     cl, 5
+        shr     ax, cl
+        and     al, 63
+        call    put2
+        pop     ax
+        call    putc
+.newline:
+        call    crlf
+        test    byte [sw], S_PAGE
+        jz      .nret
+        inc     byte [lines]
+        cmp     byte [lines], 23
+        jb      .nret
+        mov     byte [lines], 0
+        jmp     cmd_pause
+.nret:  ret
+.field: ; name part at SI up to a dot, padded to CX columns
+        lodsb
+        or      al, al
+        jz      .endstr
+        cmp     al, '.'
+        je      .blanks
+        call    putc
+        loop    .field
+        ret
+.endstr:
+        dec     si
+.blanks:
+        mov     al, ' '
+        call    putc
+        loop    .blanks
+        ret
+.raw:   lodsb
+        or      al, al
+        jz      .endstr
+        call    putc
+        loop    .raw
+        ret
+.wide:  mov     si, dta + 30            ; five columns of 16
+        mov     cx, 16
+        test    byte [dta + 21], 0x10
+        jz      .wname
+        mov     al, '['
+        call    putc
+        dec     cx
+.wname: lodsb
+        or      al, al
+        jz      .wend
+        call    putc
+        dec     cx
+        jmp     .wname
+.wend:  test    byte [dta + 21], 0x10
+        jz      .wpad
+        mov     al, ']'
+        call    putc
+        dec     cx
+.wpad:  inc     byte [cols]
+        cmp     byte [cols], 5
+        jb      .blanks
+        mov     byte [cols], 0
+        jmp     .newline
+
+; Volume label of drive DL (0 = current)
+cmd_vol:
+        call    getname
+        mov     dl, 0
+        cmp     byte [path1 + 1], ':'
+        jne     showlabel
+        mov     dl, [path1]
+        sub     dl, '@'
+showlabel:
+        call    crlf
+        or      dl, dl
+        jnz     .given
+        mov     ah, 0x19
+        int     0x21
+        inc     ax
+        mov     dl, al
+.given: add     dl, '@'
+        mov     si, m_volume
+        call    puts
+        mov     al, dl
+        call    putc
+        mov     di, temp
+        stosb
+        mov     ax, ':\'
+        stosw
+        mov     si, m_all
+        call    strcpy
+        mov     dx, temp
+        mov     cx, 8
+        mov     ah, 0x4E
+        int     0x21
+        mov     si, m_nolabelled
+        jc      .say
+        mov     si, m_is
+        call    puts
+        mov     si, dta + 30            ; the dot is not part of it
+        cmp     byte [si + 8], '.'
+        jne     .say
+        push    si
+        lea     di, [si + 8]
+        lea     si, [si + 9]
+        call    strcpy
+        pop     si
+.say:   call    puts
+        jmp     crlf
+
+; ---- environment -------------------------------------------------------
+cmd_set:
+        call    skipblank
+        cmp     byte [si], 0
+        je      .list
+        mov     di, temp                ; name in upper case, value as it is
+.name:  lodsb
+        or      al, al
+        jz      .syntax
+        cmp     al, '='
+        je      .value
+        call    upper
+        stosb
+        jmp     .name
+.value: mov     byte [di], 0
+        cmp     di, temp
+        je      .syntax
+        mov     bx, si
+        mov     si, temp
+        jmp     setenv
+.syntax:
+        mov     si, m_syntax
+        jmp     puts
+.list:  push    ds
+        mov     es, [rseg]
+        mov     es, [es:0x2C]
+        xor     di, di
+.entry: cmp     byte [es:di], 0
+        je      .done
+.char:  mov     al, [es:di]
+        inc     di
+        or      al, al
+        jz      .eol
+        call    putc
+        jmp     .char
+.eol:   call    crlf
+        jmp     .entry
+.done:  pop     ds
+        push    cs
+        pop     es
+        ret
+
+; Set variable DS:SI to the string DS:BX; an empty one removes it
+setenv: mov     es, [rseg]
+        mov     es, [es:0x2C]
+        call    findenv
+        jc      .new
+        push    si                      ; remove the old entry: AX = its
+        push    ds                      ; start, ES:DI = its value
+        push    es
+        pop     ds
+        mov     si, di
+        mov     di, ax
+.skip:  lodsb
+        or      al, al
+        jnz     .skip
+.move:  cmp     byte [si], 0            ; shift the rest down
+        je      .moved
+.mchar: lodsb
+        stosb
+        or      al, al
+        jnz     .mchar
+        jmp     .move
+.moved: mov     byte [di], 0
+        pop     ds
+        pop     si
+.new:   cmp     byte [bx], 0
+        je      .ret
+        push    si
+        push    bx
+        xor     cx, cx                  ; length of "name=value", 0
+.len1:  lodsb
+        inc     cx
+        or      al, al
+        jnz     .len1
+        mov     si, bx
+.len2:  lodsb
+        inc     cx
+        or      al, al
+        jnz     .len2
+        call    endenv                  ; DI = the final zero
+        mov     ax, es                  ; size of the block
+        dec     ax
+        push    ds
+        mov     ds, ax
+        mov     ax, [3]
+        pop     ds
+        push    cx
+        mov     cl, 4
+        shl     ax, cl
+        pop     cx
+        sub     ax, di
+        dec     ax
+        cmp     ax, cx
+        pop     bx
+        pop     si
+        jb      .full
+        call    strcpy
+        mov     al, '='
+        stosb
+        mov     si, bx
+        call    strcpy
+        inc     di
+        mov     byte [es:di], 0
+.ret:   push    cs
+        pop     es
+        ret
+.full:  push    cs
+        pop     es
+        mov     si, m_noenv
+        jmp     puts
+endenv: xor     di, di
+.next:  cmp     byte [es:di], 0
+        je      .ret
+.skip:  inc     di
+        cmp     byte [es:di - 1], 0
+        jne     .skip
+        jmp     .next
+.ret:   ret
+
+cmd_path:
+        call    skipdelim_path
+        cmp     byte [si], 0
+        je      .show
+        cmp     byte [si], ';'
+        jne     .set
+        inc     si
+.set:   push    si
+.up:    mov     al, [si]
+        call    upper
+        mov     [si], al
+        inc     si
+        or      al, al
+        jnz     .up
+        pop     bx
+        mov     si, e_path
+        jmp     setenv
+.show:  mov     di, e_path
+        call    getenv
+        mov     si, m_nopath
+        jc      puts_
+        mov     si, e_path
+        call    puts
+        mov     al, '='
+        call    putc
+.char:  mov     al, [es:di]
+        inc     di
+        or      al, al
+        jz      .end
+        call    putc
+        jmp     .char
+.end:   push    cs
+        pop     es
+        jmp     crlf
+puts_:  jmp     puts
+skipdelim_path:                         ; blanks and =, but not ;
+        lodsb
+        cmp     al, '='
+        je      skipdelim_path
+        call    isblank
+        je      skipdelim_path
+        dec     si
+        ret
+
+cmd_prompt:
+        call    skipdelim_path
+        mov     bx, si
+        mov     si, e_prompt
+        jmp     setenv
+
+; ---- small ones --------------------------------------------------------
+cmd_ver:
+        call    crlf
+        mov     si, m_version
+        call    puts
+        jmp     crlf
+
+cmd_cls:
+        mov     ax, 0x4400              ; only if this is the screen
+        mov     bx, 1
+        int     0x21
+        test    dl, 0x80
+        jz      .file
+        mov     ah, 0x0F
+        int     0x10
+        push    bx
+        mov     dl, ah
+        dec     dx
+        mov     dh, 24
+        push    ds
+        xor     cx, cx
+        mov     ds, cx
+        cmp     byte [0x484], 24        ; rows - 1 on EGA and later
+        jbe     .rows
+        mov     dh, [0x484]
+.rows:  pop     ds
+        mov     bh, 7
+        mov     ax, 0x0600
+        int     0x10
+        pop     bx
+        xor     dx, dx
+        mov     ah, 2
+        int     0x10
+        ret
+.file:  mov     al, 12
+        jmp     putc
+
+; ON and OFF at SI: AL = 1 or 0, ZF clear if neither, CF set if nothing
+getonoff:
+        call    skipdelim
+        cmp     byte [si], 0
+        stc
+        je      .ret
+        call    getword
+        mov     di, w_on
+        call    isword
+        mov     al, 1
+        je      .ok
+        mov     di, w_off
+        call    isword
+        mov     al, 0
+.ok:    clc
+.ret:   ret
+
+cmd_break:
+        call    getonoff
+        jc      .show
+        jne     badsyntax
+        mov     dl, al
+        mov     ax, 0x3301
+        int     0x21
+        ret
+.show:  mov     si, m_breakis
+        call    puts
+        mov     ax, 0x3300
+        int     0x21
+        mov     al, dl
+        jmp     onoff
+badsyntax:
+        mov     si, m_syntax
+        jmp     puts
+
+cmd_verify:
+        call    getonoff
+        jc      .show
+        jne     badsyntax
+        xor     dl, dl
+        mov     ah, 0x2E
+        int     0x21
+        ret
+.show:  mov     si, m_verifyis
+        call    puts
+        mov     ah, 0x54
+        int     0x21
+        jmp     onoff
+
+cmd_ctty:
+        call    getname
+        mov     dx, path1
+        mov     ax, 0x3D02
+        int     0x21
+        mov     si, m_syntax
+        jc      .say
+        mov     bx, ax
+        mov     ax, 0x4400
+        int     0x21
+        test    dl, 0x80
+        jz      .close
+        or      dl, 3                   ; now the standard input and output
+        xor     dh, dh
+        mov     ax, 0x4401
+        int     0x21
+        xor     cx, cx
+.dup:   mov     ah, 0x46
+        int     0x21
+        inc     cx
+        cmp     cx, 3
+        jb      .dup
+.close: mov     ah, 0x3E
+        int     0x21
+        ret
+.say:   jmp     puts
+
+; Numbers separated by anything, from SI: up to four to "number". CX = count
+getnumbers:
+        mov     di, number
+        xor     cx, cx
+.next:  mov     al, [si]
+        or      al, al
+        jz      .ret
+        cmp     al, 13
+        je      .ret
+        sub     al, '0'
+        cmp     al, 9
+        jbe     .digits
+        inc     si
+        jmp     .next
+.digits:
+        xor     bx, bx
+.digit: mov     al, [si]
+        sub     al, '0'
+        cmp     al, 9
+        ja      .store
+        inc     si
+        cbw
+        push    ax
+        mov     ax, 10
+        mul     bx
+        mov     bx, ax
+        pop     ax
+        add     bx, ax
+        jmp     .digit
+.store: mov     [di], bx
+        inc     di
+        inc     di
+        inc     cx
+        cmp     cx, 4
+        jb      .next
+.ret:   ret
+
+; Ask with prompt BX, answer to SI
+ask:    mov     si, bx
+        call    puts
+        mov     byte [inbuf], 30
+        mov     dx, inbuf
+        mov     ah, 0x0A
+        int     0x21
+        mov     bl, [inbuf + 1]
+        xor     bh, bh
+        mov     byte [inbuf + 2 + bx], 0
+        mov     si, inbuf + 2
+        ret
+
+cmd_date:
+        call    skipdelim
+        cmp     byte [si], 0
+        jne     .parse
+        push    si
+        mov     si, m_curdate
+        call    puts
+        call    showdate
+        pop     si
+.ask:   mov     bx, m_newdate
+        call    ask
+        cmp     byte [si], 0
+        je      crlf_
+.parse: call    getnumbers
+        cmp     cx, 3
+        jne     .bad
+        mov     dh, [number]
+        mov     dl, [number + 2]
+        mov     cx, [number + 4]
+        cmp     cx, 100
+        jae     .full
+        add     cx, 1900
+        cmp     cx, 1980
+        jae     .full
+        add     cx, 100
+.full:  mov     ah, 0x2B
+        int     0x21
+        or      al, al
+        jz      .ret
+.bad:   mov     si, m_invdate
+        call    puts
+        jmp     .ask
+.ret:   ret
+crlf_:  jmp     crlf
+
+cmd_time:
+        call    skipdelim
+        cmp     byte [si], 0
+        jne     .parse
+        push    si
+        mov     si, m_curtime
+        call    puts
+        call    showtime
+        pop     si
+.ask:   mov     bx, m_newtime
+        call    ask
+        cmp     byte [si], 0
+        je      crlf_
+.parse: mov     word [number + 2], 0
+        mov     word [number + 4], 0
+        mov     word [number + 6], 0
+        push    si
+        call    getnumbers
+        pop     si
+        jcxz    .bad
+.pm:    lodsb                           ; "3:15p"
+        or      al, al
+        jz      .set
+        call    upper
+        cmp     al, 'P'
+        jne     .pm
+        cmp     byte [number], 12
+        jae     .set
+        add     byte [number], 12
+.set:   mov     ch, [number]
+        mov     cl, [number + 2]
+        mov     dh, [number + 4]
+        mov     dl, [number + 6]
+        mov     ah, 0x2D
+        int     0x21
+        or      al, al
+        jz      .ret
+.bad:   mov     si, m_invtime
+        call    puts
+        jmp     .ask
+.ret:   ret

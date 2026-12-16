@@ -78,7 +78,7 @@ upcase_seg:     dw 0
         align   16, db 0
 comspec:        db 'COMSPEC=A:\COMMAND.COM', 0, 0, 0, 0
 shellpath:      db 'A:\COMMAND.COM', 0
-shelltail:      db 0, 13
+shelltail:      db 3, ' /P', 13
 shellfcb:       times 16 db 0
 shellparm:      dw 0, shelltail, 0, shellfcb, 0, shellfcb, 0
 msg_noshell:    db 'Bad or missing COMMAND.COM', 13, 10, '$'

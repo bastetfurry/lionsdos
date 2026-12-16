@@ -8,7 +8,7 @@ import difflib, os, pathlib, shutil, subprocess, sys, tempfile, time, unittest, 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build, mt
-from vm import VM, XT, XT_BIN
+from vm import VM, XT, XT_BIN, keynames
 B = ROOT / "build"
 MSDOS5 = pathlib.Path(os.environ.get("LIONSDOS_MSDOS5", ROOT / "testprograms/msdos5.img"))
 
@@ -22,8 +22,15 @@ def add_files(vol, tmp, prog="core.bin", data=True):
         path.write_bytes(data)
         os.utime(path, (date, date))
         mt("mcopy", vol, "-m", path, f"::{name}")
-    put((B / prog).read_bytes(), "COMMAND.COM")
+    if prog:
+        put((B / prog).read_bytes(), "COMMAND.COM")
     put(b"FILES=20\r\n", "CONFIG.SYS")
+    if prog == "command.com" or not prog:
+        mt("mlabel", vol, "-c", "::")
+        put((B / "t.com").read_bytes(), "T.COM")
+        for path in sorted((ROOT / "tests/batch").iterdir()):
+            put(path.read_bytes().replace(b"\n", b"\r\n"), path.name.upper())
+        return
     if not data:
         mt("mlabel", vol, "-c", "::")     # fsck complains about the original one
         return
@@ -91,7 +98,8 @@ class Dos(unittest.TestCase):
         names = subprocess.run(["mdir", "-b", "-i", str(img), "::"], check=True,
                                capture_output=True, text=True).stdout.split()
         for name in names:
-            if name not in ("::/IO.SYS", "::/MSDOS.SYS"):
+            if name not in ("::/IO.SYS", "::/MSDOS.SYS") and not (
+                    name == "::/COMMAND.COM" and not kw.get("prog", "core.bin")):
                 mt("mdel", str(img), name)
         add_files(str(img), self.tmp, **kw)
         return img
@@ -125,6 +133,67 @@ class Dos(unittest.TestCase):
                 ["mtype", "-i", str(img), name], check=True, capture_output=True).stdout
             out.append(f"{name} {attr.split()} {len(data)} {zlib.crc32(data):08x}")
         return "\n".join(out)
+
+    def run_batch(self, img):
+        with VM(img, keep=True) as vm:
+            vm.wait_log("END\n", 120)
+            time.sleep(0.5)
+            screen = vm.screen()
+            vm.cmd("quit")
+            vm.proc.wait()
+        out = []
+        for name in subprocess.run(["mdir", "-b", "-i", str(img), "::/OUT"], check=True,
+                                   capture_output=True, text=True).stdout.split():
+            if name != "::/OUT/TT.COM":
+                text = subprocess.run(["mtype", "-i", str(img), name], check=True,
+                                      capture_output=True).stdout.decode("cp437")
+                out.append(f"{name}:\n{text}")
+        return "\n".join(sorted(out)), self.disk(img), screen
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_batch(self):
+        """Batch files and commands; messages on the screen may differ."""
+        want = self.run_batch(self.msdos(prog=None))
+        got = self.run_batch(self.lionsdos(prog="command.com"))
+        self.same(("output", "disk"), want, got)
+
+    def test_shell(self):
+        """What a batch file cannot test: keys, Ctrl-C and disk errors."""
+        img = self.lionsdos(prog="command.com")
+        mt("mdel", str(img), "::AUTOEXEC.BAT")
+        with VM(img) as vm:
+            def run(text, want):
+                vm.type(keynames("cls\n"))
+                time.sleep(0.3)
+                vm.type(keynames(text))
+                return vm.wait_for(want, 5)
+            vm.wait_for("A:\\>")
+            run("pause\n", "any key")
+            vm.type("spc")
+            run("copy con p.bat\necho before\npause\necho after\n\x1a\n", "1 file(s)")
+            run("p\n", "any key")
+            vm.type("ctrl+c")
+            vm.wait_for("(Y/N)?")
+            vm.type("x n")                  # x asks again
+            self.assertEqual(vm.wait_for("\nafter").count("(Y/N)?"), 2)
+            run("p\n", "any key")
+            vm.type("ctrl+c y")
+            self.assertNotIn("\nafter", vm.wait_for("(Y/N)?y"))
+            run("t /U\n", "t /U")
+            vm.type("a b ctrl+c")
+            vm.wait_for("ab^C")
+            run("md x\ncopy t.com x\ndel x\n", "Are you sure (Y/N)?")
+            vm.type("y")
+            run("rd x\ndir x\n", "File not found")
+            run("command\nset inner=1\nexit\nset\n", "COMSPEC=A:\\COMMAND.COM")
+            self.assertNotIn("INNER", vm.screen().split("exit")[1])
+            vm.cmd("eject", device="floppy0", force=True)
+            time.sleep(3)
+            run("dir\n", "Abort, Retry, Fail?")
+            vm.type("a")                    # the prompt needs the disk as well,
+            vm.wait_for("Fail? A\n\nA:\\\nDisk error")  # so it asks again
+            vm.type("f")
+            vm.wait_for("Fail? F\n>")
 
     def run_write(self, img):
         with VM(img, keep=True) as vm:

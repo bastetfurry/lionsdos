@@ -1,0 +1,308 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; COMMAND.COM for LionsDOS. Uses only documented DOS calls and PSP fields.
+;
+; RES stays in memory: it starts programs and handles Ctrl-C, disk errors and
+; aborts. TRANS holds everything else. It sits at the very top of memory
+; without owning it, so programs may overwrite it; RES then loads it again.
+; What has to survive a program lives in RES, in the environment, or in
+; context blocks: one for each batch file being run, and one for each FOR or
+; pipe, which are turned into small batch files in memory.
+
+        cpu     8086
+
+; context block
+C_PREV  equ     0                       ; segment of the one below
+C_TYPE  equ     2                       ; 0 = file, 1 = lines in memory
+C_QUIET equ     3                       ; do not echo
+C_POS   equ     4                       ; dword: where to read on
+C_PATH  equ     8                       ; file
+C_ARGS  equ     88                      ; %0-%9..., each ending in 0, then 0
+C_TEXT  equ     8                       ; memory: lines, then 0
+C_SIZE  equ     304
+
+F_PERM  equ     1                       ; started with /P: cannot EXIT
+F_ONCE  equ     2                       ; started with /C: one command
+
+        section RES start=0 vstart=0x100
+        jmp     r_init
+
+r_trans:        dw 0                    ; segment of TRANS
+r_sum:          dw 0                    ; its checksum
+r_ctx:          dw 0                    ; running batch file
+r_level:        dw 0                    ; exit code of the last program
+r_error:        dw 0                    ; why it could not be started
+r_parent:       dw 0                    ; our real parent
+r_int22:        dd 0
+r_parm:         dw 0, 0x80, 0, 0x5C, 0, 0x6C, 0
+r_flags:        db 0
+r_first:        db 1
+r_echo:         db 1
+r_child:        db 0                    ; a program is running
+r_break:        db 0                    ; Ctrl-C was pressed
+r_in:           db 0xFF                 ; handle table entries put aside
+r_out:          db 0xFF
+r_pipe:         db 0
+
+; TRANS jumps here to run the program DS:DX
+r_exec: cli
+        mov     ax, cs
+        mov     ss, ax
+        mov     sp, r_stack
+        sti
+        mov     es, ax
+        mov     bx, r_parm
+        mov     byte [es:r_child], 1
+        mov     ax, 0x4B00
+        int     0x21
+        mov     bx, cs
+        mov     ds, bx
+        mov     byte [r_child], 0
+        mov     [r_error], ax
+        jc      r_enter
+        mov     word [r_error], 0
+        mov     ah, 0x4D
+        int     0x21
+        mov     byte [r_level], al
+        dec     ah                      ; 1 = ended by Ctrl-C
+        jnz     r_enter
+        mov     byte [r_break], 1
+
+; (Re)start TRANS, loading it first if it was overwritten
+r_enter:
+        cli
+        mov     ax, cs
+        mov     ss, ax
+        mov     sp, r_stack
+        sti
+        mov     ds, ax
+        cld
+.check: call    r_checksum
+        cmp     ax, [r_sum]
+        je      .intact
+        mov     es, [0x2C]              ; find COMSPEC
+        xor     di, di
+.var:   mov     si, r_comspec
+        mov     cx, 8
+        repe    cmpsb
+        je      .open
+        xor     al, al
+        dec     di
+        mov     cx, 0x7FFF
+        repne   scasb
+        cmp     [es:di], al
+        jne     .var
+        jmp     short .ask
+.open:  mov     dx, di
+        push    es
+        pop     ds
+        mov     ax, 0x3D00
+        int     0x21
+        push    cs
+        pop     ds
+        jc      .ask
+        mov     bx, ax
+        mov     dx, section.TRANS.start
+        xor     cx, cx
+        mov     ax, 0x4200
+        int     0x21
+        mov     cx, t_end
+        xor     dx, dx
+        mov     ds, [r_trans]
+        mov     ah, 0x3F
+        int     0x21
+        push    cs
+        pop     ds
+        mov     ah, 0x3E
+        int     0x21
+        call    r_checksum
+        cmp     ax, [r_sum]
+        je      .intact
+.ask:   mov     dx, r_insert
+        mov     ah, 9
+        int     0x21
+        mov     ah, 8
+        int     0x21
+        jmp     .check
+.intact:
+        push    word [r_trans]
+        mov     ax, t_entry
+        push    ax
+        mov     bx, cs
+        retf
+
+r_checksum:                             ; AX = sum of TRANS
+        push    ds
+        mov     ds, [r_trans]
+        xor     si, si
+        xor     bx, bx
+        mov     cx, (t_end - t_begin) / 2
+.add:   lodsw
+        rol     bx, 1
+        add     bx, ax
+        loop    .add
+        mov     ax, bx
+        pop     ds
+        ret
+
+r_int23:
+        cmp     byte [cs:r_child], 0
+        jne     .child
+        mov     byte [cs:r_break], 1
+        jmp     r_enter
+.child: stc
+        retf
+
+; Critical errors. AL = drive, AH bit 7 = not a disk, DI = error code
+r_int24:
+        push    bx
+        push    cx
+        push    dx
+        push    ds
+        push    cs
+        pop     ds
+        sti
+        mov     bx, ax
+        mov     dx, r_errwp
+        mov     ax, di
+        or      al, al
+        jz      .say
+        mov     dx, r_errnr
+        cmp     al, 2
+        je      .say
+        mov     dx, r_errany
+.say:   mov     ah, 9
+        int     0x21
+        or      bh, bh
+        js      .ask
+        mov     dx, r_drive
+        mov     ah, 9
+        int     0x21
+        mov     dl, bl
+        add     dl, 'A'
+        mov     ah, 2
+        int     0x21
+.ask:   mov     dx, r_arf
+        mov     ah, 9
+        int     0x21
+.key:   mov     ah, 8
+        int     0x21
+        and     al, 0xDF
+        mov     cx, 0x0200              ; CH = answer
+        cmp     al, 'A'
+        je      .done
+        mov     ch, 1
+        cmp     al, 'R'
+        je      .done
+        mov     ch, 3
+        cmp     al, 'F'
+        jne     .key
+.done:  mov     dl, al
+        mov     ah, 2
+        int     0x21
+        mov     dx, r_crlf
+        mov     ah, 9
+        int     0x21
+        mov     al, ch
+        pop     ds
+        pop     dx
+        pop     cx
+        pop     bx
+        iret
+
+r_comspec:      db 'COMSPEC='
+r_insert:       db 13, 10, 'Insert disk with COMMAND.COM, press any key', 13, 10, '$'
+r_errwp:        db 13, 10, 'Write protected$'
+r_errnr:        db 13, 10, 'Not ready$'
+r_errany:       db 13, 10, 'Disk error$'
+r_drive:        db ', drive $'
+r_arf:          db 13, 10, 'Abort, Retry, Fail? $'
+r_crlf:         db 13, 10, '$'
+                align 2, db 0
+                times 192 db 0
+r_stack:
+r_end:
+
+; ---- start-up, not kept ------------------------------------------------
+R_PARAS equ     (r_end - $$ + 0x100 + 15) / 16
+r_init: mov     sp, r_tempstack
+        cld
+        mov     ax, [2]                 ; top of memory
+        sub     ax, T_PARAS
+        mov     [r_trans], ax
+        mov     es, ax
+        mov     si, r_begin + section.TRANS.start
+        xor     di, di
+        mov     cx, t_end
+        rep     movsb
+        mov     ax, cs
+        mov     [r_parm + 4], ax
+        mov     [r_parm + 8], ax
+        mov     [r_parm + 12], ax
+        call    r_checksum
+        mov     [r_sum], ax
+        ; terminating this shell, e.g. by Abort, comes back to r_enter
+        mov     ax, [0x16]
+        mov     [r_parent], ax
+        mov     ax, [0x0A]
+        mov     [r_int22], ax
+        mov     ax, [0x0C]
+        mov     [r_int22 + 2], ax
+        mov     [0x16], cs
+        mov     word [0x0A], r_enter
+        mov     [0x0C], cs
+        jmp     r_enter                 ; TRANS releases what lies behind r_end
+        align   2, db 0
+        times   128 db 0
+r_tempstack:
+r_begin equ     0x100
+
+        section TRANS vstart=0 align=16 follows=RES
+t_begin:
+        %include "main.asm"
+        %include "batch.asm"
+        %include "files.asm"
+        %include "util.asm"
+        %include "text.asm"
+        align   2, db 0
+t_end:
+        absolute t_end - t_begin
+bss_begin:
+rseg:           resw 1                  ; segment of RES
+callflag:       resb 1
+negate:         resb 1
+wild:           resb 1
+concat:         resb 1
+mode:           resb 1                  ; COPY: A = text, B = binary
+destmode:       resb 1
+appending:      resb 1
+sw:             resb 1                  ; DIR switches
+cols:           resb 1
+lines:          resb 1
+count:          resw 1
+total:          resw 2
+number:         resb 12
+bufseg:         resw 1
+bufsize:        resw 1
+hin:            resw 1
+hout:           resw 1
+args:           resw 1
+srcs:           resw 1
+dest:           resw 1
+                alignb 2
+word11:         resb 10
+fcb1:           resb 40
+fcb2:           resb 40
+dta:            resb 44
+inbuf:          resb 130
+line:           resb 260
+temp:           resb 260
+pname:          resb 130
+fname:          resb 130
+path1:          resb 130
+path2:          resb 130
+iobuf:          resb 258
+                alignb 2
+bss_end:
+                resb 512
+t_stack:
+T_PARAS equ     (t_stack + 15) / 16

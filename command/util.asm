@@ -1,0 +1,511 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Strings, names, output.
+
+; AL to standard output. Keeps all registers.
+putc:   push    ax
+        push    dx
+        mov     dl, al
+        mov     ah, 2
+        int     0x21
+        pop     dx
+        pop     ax
+        ret
+crlf:   mov     al, 13
+        call    putc
+        mov     al, 10
+        jmp     putc
+; String DS:SI to standard output
+puts:   push    ax
+        push    bx
+        push    cx
+        push    dx
+        mov     dx, si
+        mov     cx, -1
+.len:   inc     cx
+        cmp     byte [si], 0
+        lea     si, [si + 1]
+        jne     .len
+        mov     bx, 1
+        jcxz    .empty
+        mov     ah, 0x40
+        int     0x21
+.empty: pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+
+; DX:AX in decimal, right-aligned in CL columns
+putnum: push    si
+        push    di
+        mov     di, number + 11
+        mov     byte [di], 0
+        mov     bx, 10
+        mov     ch, 0
+.digit: push    ax
+        mov     ax, dx
+        xor     dx, dx
+        div     bx
+        mov     si, ax                  ; high word of the quotient
+        pop     ax
+        div     bx
+        add     dl, '0'
+        dec     di
+        mov     [di], dl
+        inc     ch
+        mov     dx, si
+        mov     si, ax
+        or      si, dx
+        jnz     .digit
+.pad:   cmp     ch, cl
+        jae     .print
+        mov     al, ' '
+        call    putc
+        inc     ch
+        jmp     .pad
+.print: mov     si, di
+        call    puts
+        pop     di
+        pop     si
+        ret
+put2:   aam                             ; AL as two digits
+        add     ax, '00'
+        xchg    al, ah
+        call    putc
+        mov     al, ah
+        jmp     putc
+
+; Ask the question SI. Carry clear for yes.
+yesno:  push    si
+        call    puts
+        pop     si
+        mov     ax, 0x0C01
+        int     0x21
+        push    ax
+        call    crlf
+        pop     ax
+        call    upper
+        cmp     al, 'Y'
+        je      .yes
+        cmp     al, 'N'
+        jne     yesno
+        stc
+        ret
+.yes:   clc
+        ret
+
+; Copy the string DS:SI to ES:DI, DI ends at the zero. Destroys AL.
+strcpy: lodsb
+        stosb
+        or      al, al
+        jnz     strcpy
+        dec     di
+        ret
+
+upper:  cmp     al, 'a'
+        jb      .ret
+        cmp     al, 'z'
+        ja      .ret
+        sub     al, 0x20
+.ret:   ret
+isletter:                               ; ZF set for a letter or digit
+        push    ax
+        call    upper
+        cmp     al, '0'
+        jb      .no
+        cmp     al, '9'
+        jbe     .yes
+        cmp     al, 'A'
+        jb      .no
+        cmp     al, 'Z'
+        ja      .no
+.yes:   cmp     al, al
+.no:    pop     ax
+        ret
+isblank_ah:
+        or      ah, ah
+        je      isblank.ret
+        cmp     ah, ' '
+        ret
+isblank:
+        cmp     al, ' '
+        je      .ret
+        cmp     al, 9
+.ret:   ret
+isdelim:                                ; ZF set for blanks , ; = and the end
+        or      al, al
+        je      .ret
+        cmp     al, ','
+        je      .ret
+        cmp     al, ';'
+        je      .ret
+        cmp     al, '='
+        je      .ret
+        cmp     al, 13
+        je      .ret
+        jmp     isblank
+.ret:   ret
+skipblank:
+        lodsb
+        call    isblank
+        je      skipblank
+        dec     si
+        ret
+skipdelim:
+        lodsb
+        or      al, al
+        jz      .end
+        call    isdelim
+        je      skipdelim
+.end:   dec     si
+        ret
+
+; Letters at SI in upper case to word11, at most 10; SI moves behind them.
+; Keeps BX.
+getword:
+        push    di
+        mov     di, word11
+        mov     byte [di], 0
+        mov     cx, 10
+.next:  mov     al, [si]
+        call    upper
+        cmp     al, 'A'
+        jb      .end
+        cmp     al, 'Z'
+        ja      .more
+        jcxz    .long
+        dec     cx
+        stosb
+.long:  inc     si
+        jmp     .next
+.more:  jmp     short .notword
+.end:   cmp     al, '0'                 ; "FOR2" or "A_B" are no commands
+        jb      .ok
+        cmp     al, '9'
+        jbe     .notword
+.ok:    jcxz    .done
+        mov     byte [di], 0
+.done:  pop     di
+        ret
+.notword:
+        cmp     al, '['
+        je      .ok
+        cmp     al, '\'
+        je      .ok
+        cmp     al, ']'
+        je      .ok
+        mov     byte [word11], 0
+        pop     di
+        ret
+
+; ZF set if word11 is the string DI. Keeps all registers.
+isword: push    si
+        push    di
+        push    ax
+        mov     si, word11
+.next:  mov     al, [si]
+        cmp     al, [di]
+        jne     .ret
+        inc     si
+        inc     di
+        or      al, al
+        jnz     .next
+.ret:   pop     ax
+        pop     di
+        pop     si
+        ret
+
+; Next name in the arguments at SI to path1; switches end it
+getname:
+        mov     di, path1
+getname_di:
+        call    skipdelim
+.next:  mov     al, [si]
+        call    isdelim
+        je      .end
+        cmp     al, '/'
+        je      .end
+        call    upper
+        stosb
+        inc     si
+        jmp     .next
+.end:   mov     byte [di], 0
+        ret
+
+; SI = path: move SI to its last part. ZF is not meaningful.
+filepart:
+        push    ax
+        push    bx
+        mov     bx, si
+.next:  lodsb
+        or      al, al
+        jz      .end
+        cmp     al, '\'
+        je      .mark
+        cmp     al, ':'
+        jne     .next
+.mark:  mov     bx, si
+        jmp     .next
+.end:   mov     si, bx
+        pop     bx
+        pop     ax
+        ret
+
+iswild: push    si                      ; ZF set if path SI has * or ?
+.next:  lodsb
+        cmp     al, '*'
+        je      .ret
+        cmp     al, '?'
+        je      .ret
+        or      al, al
+        jnz     .next
+        inc     ax                      ; clears ZF
+.ret:   pop     si
+        ret
+
+isfile: mov     ax, 0x4300              ; carry if DX is no existing file
+        int     0x21
+        jc      .ret
+        test    cl, 0x10
+        jz      .ret
+        stc
+.ret:   ret
+
+; Carry if the path SI is no existing directory. Asks for the device NUL in
+; it, which also works for "A:" and "\". Keeps DI.
+isdir:  push    di
+        mov     di, temp
+        call    strcpy
+        cmp     di, temp
+        je      .name
+        mov     al, [di - 1]
+        cmp     al, '\'
+        je      .name
+        cmp     al, ':'
+        je      .name
+        mov     al, '\'
+        stosb
+.name:  mov     si, m_nul
+        call    strcpy
+        pop     di
+        mov     dx, temp
+        mov     ax, 0x3D00
+        int     0x21
+        jc      .ret
+        mov     bx, ax
+        mov     ah, 0x3E
+        int     0x21
+        clc
+.ret:   ret
+
+; Value of the environment variable DS:DI (upper case) at ES:DI. Carry and
+; ES = DS if there is none. Keeps BX, SI.
+getenv: push    si
+        push    ax
+        mov     es, [rseg]
+        mov     es, [es:0x2C]
+        mov     si, di
+        call    findenv
+        jc      .none
+        pop     ax
+        pop     si
+        ret
+.none:  push    cs
+        pop     es
+        pop     ax
+        pop     si
+        stc
+        ret
+; In environment ES find name DS:SI. ES:DI = value and AX = start of the
+; entry; or carry and DI = the final zero.
+findenv:
+        xor     di, di
+.entry: mov     ax, di
+        cmp     byte [es:di], 0
+        je      .none
+        push    si
+.cmp:   cmp     byte [si], 0
+        je      .name
+        push    ax
+        mov     al, [si]
+        cmp     al, [es:di]
+        pop     ax
+        jne     .differ
+        inc     si
+        inc     di
+        jmp     .cmp
+.name:  cmp     byte [es:di], '='
+        jne     .differ
+        inc     di
+        pop     si
+        clc
+        ret
+.differ:
+        pop     si
+.skip:  inc     di
+        cmp     byte [es:di - 1], 0
+        jne     .skip
+        jmp     .entry
+.none:  stc
+        ret
+
+; Claim the largest free block, as far as it lies below TRANS: [bufseg],
+; [bufsize] bytes. Carry if there is none. Keeps SI, DI.
+bigalloc:
+        mov     bx, 0xFFFF
+        mov     ah, 0x48
+        int     0x21
+        mov     ah, 0x48
+        int     0x21
+        jc      .ret
+        mov     [bufseg], ax
+        mov     cx, cs
+        sub     cx, ax
+        jbe     .none
+        dec     cx
+        cmp     cx, bx
+        jbe     .fits
+        mov     cx, bx
+.fits:  cmp     cx, 0x0FE0
+        jbe     .small
+        mov     cx, 0x0FE0
+.small: cmp     cx, 0x40
+        jb      .none
+        mov     ax, cx
+        mov     cl, 4
+        shl     ax, cl
+        mov     [bufsize], ax
+        clc
+        ret
+.none:  call    bigfree
+        stc
+.ret:   ret
+bigfree:
+        push    es
+        mov     es, [bufseg]
+        mov     ah, 0x49
+        int     0x21
+        pop     es
+        ret
+
+; ---- prompt ------------------------------------------------------------
+prompt: mov     di, e_prompt
+        call    getenv
+        jnc     .have
+        mov     di, m_prompt
+.have:  ; ES:DI = format
+.next:  mov     al, [es:di]
+        or      al, al
+        jz      .end
+        inc     di
+        cmp     al, '$'
+        je      .code
+.char:  call    putc
+        jmp     .next
+.end:   push    cs
+        pop     es
+        ret
+.code:  mov     al, [es:di]
+        or      al, al
+        jz      .end
+        inc     di
+        call    upper
+        mov     bx, .codes
+.find:  mov     ah, [bx]
+        or      ah, ah
+        jz      .next
+        cmp     ah, al
+        je      .simple
+        add     bx, 2
+        jmp     .find
+.simple:
+        mov     al, [bx + 1]
+        cmp     al, 16
+        jae     .char
+        cmp     al, 8
+        je      .back
+        push    es                      ; small numbers are routines
+        push    di
+        push    cs
+        pop     es
+        cbw
+        mov     bx, ax
+        call    [bx + .routines]
+        pop     di
+        pop     es
+        jmp     .next
+.back:  mov     al, 8
+        call    putc
+        mov     al, ' '
+        call    putc
+        mov     al, 8
+        jmp     .char
+.codes: db      '$$', 'Q=', 'G>', 'L<', 'B|', 'E', 27, 'H', 8
+        db      'P', 0, 'N', 2, 'D', 4, 'T', 6, '_', 10, 'V', 12, 0
+.routines:
+        dw      showcwd, showdrive, showdate, showtime, 0, crlf, showver
+showdrive:
+        mov     ah, 0x19
+        int     0x21
+        add     al, 'A'
+        jmp     putc
+showver:
+        mov     si, m_version
+        jmp     puts
+showcwd:
+        call    showdrive
+        mov     al, ':'
+        call    putc
+        mov     al, '\'
+        call    putc
+        mov     dl, 0
+        mov     si, path2
+        mov     ah, 0x47
+        int     0x21
+        jc      .ret
+        mov     si, path2
+        call    puts
+.ret:   ret
+showdate:
+        mov     ah, 0x2A
+        int     0x21
+        push    cx
+        push    dx
+        cbw
+        mov     si, ax
+        shl     si, 1
+        shl     si, 1
+        add     si, m_days
+        call    puts
+        mov     al, ' '
+        call    putc
+        pop     dx
+        mov     al, dh
+        call    put2
+        mov     al, '-'
+        call    putc
+        mov     al, dl
+        call    put2
+        mov     al, '-'
+        call    putc
+        pop     ax
+        xor     dx, dx
+        mov     cl, 4
+        jmp     putnum
+showtime:
+        mov     ah, 0x2C
+        int     0x21
+        mov     al, ch
+        call    put2
+        mov     al, ':'
+        call    putc
+        mov     al, cl
+        call    put2
+        mov     al, ':'
+        call    putc
+        mov     al, dh
+        call    put2
+        mov     al, '.'
+        call    putc
+        mov     al, dl
+        jmp     put2
