@@ -34,9 +34,12 @@ The second column is an assumption until each program has been traced.
 3. **MS-DOS 5 layouts** for the structures programs peek at: PSP, MCB, List of
    Lists, SFT, CDS, SDA.
 4. **Low loading is a trap.** A small DOS loads programs below 64 KB, which
-   breaks some EXEPACKed files when A20 is on. Needs a `LOADFIX` answer.
+   breaks some EXEPACKed files when A20 is on. Loom, Maniac Mansion and
+   Civilization are EXEPACKed, so the kernel must handle this by itself.
 5. **No third-party disks or games in the repository.** Tests that need them
    take a local path and are skipped without it.
+6. **EXE or COM is decided by the file's `MZ` header**, never by its name:
+   Keen 1 ships a `DEALERS.EXE` that is a COM file.
 
 ## Boot contract
 
@@ -46,6 +49,15 @@ entered at `0800:0000` with the BIOS drive in DL and the boot sector, including
 its BPB, still at `0000:7C00`. `SYS` and `FORMAT` must set the type field at 36h.
 
 Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
+
+## Test machines
+
+| Machine | Use | Limits |
+|---|---|---|
+| QEMU | fast runs, hard disks, A20 | not an XT |
+| MartyPC core (`make emu`) | 4.77 MHz 8088, 640 KB, CGA | runner has 360K/720K floppy only so far; floppies load faster than real ones |
+| 86Box | games with EGA and AdLib | driven by hand |
+| MS-DOS 5.00 | reference, boots on QEMU and MartyPC | local copy |
 
 ## COMMAND.COM
 
@@ -61,8 +73,7 @@ Small: what a batch file or a bare prompt needs.
 
 ## Steps
 
-1. **Foundation.** Boot sector, MBR, images, automated tests. *Boot part done.*
-   Open: an 8088 test machine (MartyPC headless, or 86Box).
+1. **Foundation.** Boot sector, MBR, images, automated tests. *Done.*
 2. **First program.** Console, FAT reading, memory, COM/EXE loading.
    *Done when* a test EXE gives the same output as on MS-DOS 5.
 3. **First web game.** Compare v86, js-dos and PCjs for speed, AdLib and

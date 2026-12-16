@@ -1,0 +1,15 @@
+[package]
+name = "xt"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Scriptable, headless 4.77 MHz XT built on MartyPC's core"
+
+[dependencies]
+marty_core = { path = "../../.emu/martypc/crates/marty_core", default-features = false }
+marty_common = { path = "../../.emu/martypc/crates/marty_common" }
+
+[profile.release]
+debug = 1
+
+[workspace]

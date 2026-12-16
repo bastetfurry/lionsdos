@@ -3,8 +3,10 @@ import pathlib, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build
-from vm import VM
+from vm import VM, XT, XT_BIN
 B = ROOT / "build"
+
+XT_DRIVES = {"360": "360k", "720": "720k"}
 
 class Boot(unittest.TestCase):
     def setUp(self):
@@ -12,13 +14,13 @@ class Boot(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.img = pathlib.Path(t.name) / "disk.img"
 
-    def boot(self, fmt, files, expect, fragment=False):
+    def boot(self, fmt, files, expect, fragment=False, xt=False):
         vol = build(self.img, fmt, B / "boot.bin", B / "mbr.bin", files, fragment)
         if fragment:    # make sure the test really tests something
             out = subprocess.run(["mshowfat", "-i", vol, "::LIONSDOS.SYS"],
                                  check=True, capture_output=True, text=True).stdout
             self.assertGreater(out.count("<"), 5, out)
-        with VM(self.img, fmt == "hd") as vm:
+        with XT(self.img, XT_DRIVES[fmt]) if xt else VM(self.img, fmt == "hd") as vm:
             return vm.wait_for(expect)
 
     def test_payload(self):
@@ -35,6 +37,16 @@ class Boot(unittest.TestCase):
 
     def test_kernel(self):
         self.boot("1440", [(B / "lionsdos.sys", "LIONSDOS.SYS")], "KB conventional memory")
+
+    @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
+    def test_xt(self):
+        for fmt in XT_DRIVES:
+            for fragment in False, True:
+                with self.subTest(fmt=fmt, fragment=fragment):
+                    self.boot(fmt, [(B / "bootpay.bin", "LIONSDOS.SYS")],
+                              "PAYLOAD OK FD", fragment, xt=True)
+        self.boot("360", [(B / "lionsdos.sys", "LIONSDOS.SYS")],
+                  "640 KB conventional memory", xt=True)
 
 if __name__ == "__main__":
     unittest.main()

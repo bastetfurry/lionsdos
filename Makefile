@@ -23,7 +23,15 @@ test: all
 run: all
 	qemu-system-i386 -m 4 -drive file=$(B)/lionsdos.img,format=raw,if=floppy
 
+# Cycle-accurate XT for the tests: MartyPC's core plus our runner
+MARTYPC := .emu/martypc
+$(MARTYPC):
+	git -c advice.detachedHead=false clone --depth 1 --branch 0.4.1 https://github.com/dbalsom/martypc.git $@
+
+emu: $(MARTYPC)
+	cd tests/xt && cargo build --release --locked --target-dir $(CURDIR)/.emu/target
+
 clean:
 	rm -rf $(B)
 
-.PHONY: all test run clean
+.PHONY: all test run emu clean

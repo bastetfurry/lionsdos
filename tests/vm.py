@@ -1,10 +1,59 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Headless QEMU that is driven by keyboard and read through text video RAM.
+"""Headless PCs that are driven by keyboard and read through text video RAM.
 
-Nothing inside the guest has to cooperate, so a reference DOS can be driven
-the same way as LionsDOS. Images are opened as snapshots and never modified.
+VM is QEMU: fast, but a modern PC. XT is MartyPC: a cycle-accurate 4.77 MHz
+8088. Nothing inside the guest has to cooperate, so a reference DOS can be
+driven the same way as LionsDOS. Image files are never modified.
 """
 import json, pathlib, socket, subprocess, tempfile, time
+
+EMU = pathlib.Path(__file__).resolve().parent.parent / ".emu"
+XT_BIN = EMU / "target/release/xt"
+XT_BIOS = EMU / "martypc/install/media/roms/GLaBIOS/GLABIOS_0.2.6_8X.ROM"
+
+def vram_text(data):
+    text = data[::2].replace(b"\0", b" ").decode("cp437")
+    return "\n".join(text[i:i + 80].rstrip() for i in range(0, 2000, 80)).strip()
+
+class XT:
+    """Time is emulated time, so timeouts do not depend on the host's speed."""
+    def __init__(self, image, drive):
+        self.proc = subprocess.Popen([XT_BIN, XT_BIOS, image, drive], text=True,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.ms = 0
+
+    def cmd(self, line):
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+        reply = self.proc.stdout.readline().strip()
+        if not reply:
+            raise RuntimeError(f"XT emulator died on {line!r}")
+        return reply
+
+    def run(self, ms):
+        self.cmd(f"run {ms}")
+        self.ms += ms
+
+    def screen(self):
+        return vram_text(bytes.fromhex(self.cmd("peek b8000 fa0")))
+
+    def wait_for(self, text, timeout=90):
+        end = self.ms + timeout * 1000
+        while text not in (screen := self.screen()):
+            if self.ms > end:
+                raise AssertionError(f"no {text!r} on screen:\n{screen}")
+            self.run(100)
+        return screen
+
+    def key(self, *names):
+        self.cmd("key " + " ".join(names))
+
+    def close(self):
+        self.proc.kill()
+        self.proc.communicate()
+
+    def __enter__(self): return self
+    def __exit__(self, *_): self.close()
 
 class VM:
     def __init__(self, image, hd=False):
@@ -47,8 +96,7 @@ class VM:
     def screen(self):
         path = self.dir / "vram"
         self.cmd("pmemsave", val=0xB8000, size=4000, filename=str(path))
-        text = path.read_bytes()[::2].replace(b"\0", b" ").decode("cp437")
-        return "\n".join(text[i:i + 80].rstrip() for i in range(0, 2000, 80)).strip()
+        return vram_text(path.read_bytes())
 
     def wait_for(self, text, timeout=20):
         end = time.monotonic() + timeout
