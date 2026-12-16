@@ -153,6 +153,19 @@ fn_getdate:                             ; 2A
         call    readclock
         mov     ax, [clkbuf]
         push    ax
+        call    days2date
+        mov     [bp + R.cx], cx
+        mov     [bp + R.dx], dx
+        pop     ax
+        add     ax, 2                   ; 1980 began on a Tuesday
+        xor     dx, dx
+        mov     bx, 7
+        div     bx
+        mov     [bp + R.ax], dl
+        ret
+
+; AX = days since 1980 to CX = year, DH = month, DL = day
+days2date:
         xor     dx, dx
         mov     bx, 1461                ; four years
         div     bx
@@ -186,14 +199,6 @@ fn_getdate:                             ; 2A
         jmp     .month
 .found: inc     dx
         mov     dh, bh
-        mov     [bp + R.cx], cx
-        mov     [bp + R.dx], dx
-        pop     ax
-        add     ax, 2                   ; 1980 began on a Tuesday
-        xor     dx, dx
-        mov     bx, 7
-        div     bx
-        mov     [bp + R.ax], dl
         ret
 
 fn_setdate:                             ; 2B: CX = year, DH = month, DL = day

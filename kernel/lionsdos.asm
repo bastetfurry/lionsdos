@@ -40,6 +40,7 @@ dosds:  dw      DOSSEG                  ; the only way to find our data
         %include "disk.asm"
         %include "fat.asm"
         %include "file.asm"
+        %include "write.asm"
         %include "mem.asm"
         %include "exec.asm"
         %include "misc.asm"

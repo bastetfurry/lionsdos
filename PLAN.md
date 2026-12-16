@@ -62,19 +62,18 @@ Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
 
 ## Kernel status
 
-Reading works, writing does not yet: calls that change a disk return "access
-denied". 616 KB are free on a 640 KB PC, before `COMMAND.COM` gets its share.
-Keen 1 and Loom start from hard disk in QEMU when put in place of `COMMAND.COM`.
+Files and directories can be read and changed. Keen 1 and Loom start from hard disk in QEMU when put in place of `COMMAND.COM`.
 
-Known gaps, besides writing:
+Known gaps:
 
 - `CONFIG.SYS` is not read; FILES is fixed at 20, BUFFERS at 10
 - FCB file calls; `B:` as a second name for a single floppy drive
 - disks without a BPB (DOS 1.x)
 - our sector buffers are not visible through the List of Lists
 
-Deliberate differences: the time of day is not rounded down when set, and the
-first program gets an environment with `COMSPEC`.
+Deliberate differences: the time of day is not rounded down when set; the
+first program gets an environment with `COMSPEC`; a write that does not fit
+stores what does, where MS-DOS 5 drops that whole chunk (AX < CX on both).
 
 From FatFs (as ideas, no code): sector window, remembered cluster per file, one
 place that decodes FAT entries.

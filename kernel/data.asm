@@ -125,10 +125,18 @@ dentsec:        resw 2
 dentidx:        resb 1
 found_dev:      resw 1                  ; device header, if path names one
 sp24:           resw 1                  ; DOS stack during INT 24h
+canbenew:       resb 1                  ; lookup: only the last part is missing
+newonly:        resb 1
+extend:         resb 1                  ; locate may add clusters
+rn_entry:       resb 32                 ; rename: the old entry
+rn_sec:         resw 2
+rn_dir:         resw 1
+rn_dpb:         resw 1
+rn_idx:         resb 1
 io_left:        resw 1
 io_done:        resw 1
 io_run:         resw 1
-io_tries:       resb 1
+io_tries:       resw 1
 ioreq:          resb REQ_size           ; disk requests
 conreq:         resb REQ_size           ; character requests
 conchar:        resb 1

@@ -221,7 +221,8 @@ newbuf: push    si
 .free:  mov     bx, si
 .take:  pop     dx
         pop     si
-        mov     byte [bx], 0xFF
+        call    flushbuf
+        mov     word [bx], 0x00FF       ; free, unchanged
 touch:  inc     word [buf_clock]
         mov     ax, [buf_clock]
         mov     [bx + 6], ax

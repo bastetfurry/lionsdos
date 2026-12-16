@@ -4,7 +4,7 @@
 The reference is a local copy of the first MS-DOS 5.00 setup disk (720 KB),
 testprograms/msdos5.img or $LIONSDOS_MSDOS5. It is never modified.
 """
-import difflib, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import difflib, os, pathlib, shutil, subprocess, sys, tempfile, time, unittest, zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build, mt
@@ -15,15 +15,18 @@ MSDOS5 = pathlib.Path(os.environ.get("LIONSDOS_MSDOS5", ROOT / "testprograms/msd
 def pattern(size):
     return bytes((i * 7 + (i >> 8) * 13) & 0xFF for i in range(size))
 
-def add_files(vol, tmp):
+def add_files(vol, tmp, prog="core.bin", data=True):
     """The same files in the same order on both disks, one fragmented."""
     def put(data, name, date=700000000):
         path = tmp / "file"
         path.write_bytes(data)
         os.utime(path, (date, date))
         mt("mcopy", vol, "-m", path, f"::{name}")
-    put((B / "core.bin").read_bytes(), "COMMAND.COM")
+    put((B / prog).read_bytes(), "COMMAND.COM")
     put(b"FILES=20\r\n", "CONFIG.SYS")
+    if not data:
+        mt("mlabel", vol, "-c", "::")     # fsck complains about the original one
+        return
     put((B / "child.bin").read_bytes(), "CHILD.EXE")
     mt("mlabel", vol, "::TEST DISK")
     for d in "SUB", "SUB/DEEP":
@@ -75,14 +78,14 @@ class Dos(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.tmp = pathlib.Path(t.name)
 
-    def lionsdos(self):
+    def lionsdos(self, **kw):
         img = self.tmp / "lions.img"
         vol = build(img, "720", B / "boot.bin", B / "mbr.bin",
                     [(B / "lionsdos.sys", "LIONSDOS.SYS")])
-        add_files(vol, self.tmp)
+        add_files(vol, self.tmp, **kw)
         return img
 
-    def msdos(self):
+    def msdos(self, **kw):
         img = self.tmp / "msdos.img"
         shutil.copyfile(MSDOS5, img)
         names = subprocess.run(["mdir", "-b", "-i", str(img), "::"], check=True,
@@ -90,17 +93,53 @@ class Dos(unittest.TestCase):
         for name in names:
             if name not in ("::/IO.SYS", "::/MSDOS.SYS"):
                 mt("mdel", str(img), name)
-        add_files(str(img), self.tmp)
+        add_files(str(img), self.tmp, **kw)
         return img
 
     @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
     def test_core(self):
         want = run_core(self.msdos())
         got = run_core(self.lionsdos())
-        for name, w, g in zip(("log", "screen"), want, got):
+        self.same(("log", "screen"), want, got)
+
+    def same(self, names, want, got):
+        for name, w, g in zip(names, want, got):
             if w != g:
                 self.fail(f"{name} differs, - MS-DOS, + LionsDOS\n" + "\n".join(
                     difflib.unified_diff(w.splitlines(), g.splitlines(), lineterm="", n=2)))
+
+    def disk(self, img):
+        """Check a disk for errors, return its tree with checksums and dates."""
+        fsck = subprocess.run(["fsck.fat", "-n", "-v", str(img)],
+                              capture_output=True, text=True)
+        self.assertEqual(fsck.returncode, 0, fsck.stdout + fsck.stderr)
+        out = []
+        names = subprocess.run(["mdir", "-a", "-/", "-b", "-i", str(img), "::"], check=True,
+                               capture_output=True, text=True).stdout.splitlines()
+        for name in sorted(names):
+            if name.endswith((".SYS", "COMMAND.COM")):
+                continue
+            attr = subprocess.run(["mattrib", "-i", str(img), name], check=True,
+                                  capture_output=True, text=True).stdout.split("::")[0]
+            data = b"" if name.endswith("/") else subprocess.run(
+                ["mtype", "-i", str(img), name], check=True, capture_output=True).stdout
+            out.append(f"{name} {attr.split()} {len(data)} {zlib.crc32(data):08x}")
+        return "\n".join(out)
+
+    def run_write(self, img):
+        with VM(img, keep=True) as vm:
+            log = vm.wait_log("END\n", 60)
+            time.sleep(0.5)
+            vm.cmd("quit")
+            vm.proc.wait()
+        return log, self.disk(img)
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_write(self):
+        kw = dict(prog="write.bin", data=False)
+        want = self.run_write(self.msdos(**kw))
+        got = self.run_write(self.lionsdos(**kw))
+        self.same(("log", "disk"), want, got)
 
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
     def test_core_xt(self):

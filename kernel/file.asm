@@ -47,7 +47,14 @@ openpath:
         mov     al, bl
         and     al, 7
         jnz     .denied
-.new:   push    dx
+.new:   jmp     short mksft
+.denied:
+        mov     ax, E_ACCESS
+        stc
+.ret:   ret
+
+; New SFT entry with mode BL for dentry, or for the device DX:[found_dev]
+mksft:  push    dx
         call    newsft
         pop     dx
         jc      .ret
@@ -109,10 +116,6 @@ openpath:
 .done:  pop     ax
         clc
 .ret:   ret
-.denied:
-        mov     ax, E_ACCESS
-        stc
-        ret
 
 fn_open:                                ; 3D
         mov     bl, al
@@ -150,8 +153,12 @@ closehandle:                            ; BX
         les     di, [es:PSP.jftptr]
         mov     byte [es:di + bx], 0xFF
 closesft:
+        call    updatesft
+        pushf
+        push    ax
         dec     word [si + SFT.refs]
-        clc
+        pop     ax
+        popf
 .ret:   ret
 
 fn_read:                                ; 3F
@@ -186,9 +193,7 @@ file_write:
         test    byte [si + SFT.info], 0x80
         jz      .file
         jmp     device_write
-.file:  mov     ax, E_ACCESS            ; until files can be written
-        stc
-        ret
+.file:  jmp     filewrite
 
 ; Read CX bytes of SFT SI to ES:DI. Returns CX = bytes read, or carry and AX.
 file_read:
@@ -298,6 +303,11 @@ file_read:
         pop     cx
         add     ax, bx
         adc     dx, 0
+        push    ax
+        call    flushall                ; the disk must be up to date
+        pop     bx
+        jc      .fail
+        mov     ax, bx
         call    diskread
         jc      .fail
         mov     ax, cx
@@ -350,6 +360,17 @@ locate: push    cx
         rcr     ax, 1
         loop    .clus
 .rel:   mov     cx, ax                  ; CX = cluster within the file
+        mov     ax, [si + SFT.start]
+        or      ax, ax
+        jnz     .started
+        cmp     byte [extend], 0        ; an empty file has no clusters
+        je      .broken
+        call    newcluster
+        jc      .fail
+        mov     [si + SFT.start], ax
+        mov     [si + SFT.absclus], ax
+        mov     word [si + SFT.relclus], 0
+.started:
         mov     ax, [si + SFT.absclus]
         sub     cx, [si + SFT.relclus]
         jae     .forward
@@ -358,10 +379,19 @@ locate: push    cx
         mov     word [si + SFT.relclus], 0
 .forward:
         jcxz    .here
-.walk:  call    getfat
-        jc      .fail
+.walk:  push    ax
+        call    getfat
+        jc      .walkfail
         cmp     ax, 0xFFF8
-        jae     .broken
+        jb      .step
+        cmp     byte [extend], 0
+        je      .walkend
+        pop     ax
+        push    ax
+        call    newcluster
+        jc      .walkfail
+.step:  inc     sp
+        inc     sp
         inc     word [si + SFT.relclus]
         mov     [si + SFT.absclus], ax
         loop    .walk
@@ -373,6 +403,12 @@ locate: push    cx
         mov     bx, cx
         clc
         jmp     short .out
+.walkfail:
+        pop     cx
+        stc
+        jmp     short .fail
+.walkend:
+        pop     cx
 .broken:
         mov     ax, E_ACCESS
         stc
@@ -419,15 +455,16 @@ fn_attr:                                ; 43
         call    lookup
         pop     bx
         jc      .fail
-        or      bl, bl
-        mov     ax, E_ACCESS
-        jnz     .fail
         cmp     word [found_dev], 0
         mov     ax, E_NOFILE
         jne     .fail
         cmp     byte [isroot], 0
         jne     .fail
-        mov     al, [dentry + 11]
+        or      bl, bl
+        jz      .get
+        mov     cx, [bp + R.cx]
+        jmp     setattr
+.get:   mov     al, [dentry + 11]
         xor     ah, ah
         mov     [bp + R.cx], ax
         jmp     ok_ax
@@ -554,23 +591,37 @@ fn_dup2:                                ; 46
 .bad:   mov     ax, E_HANDLE
 .fail:  jmp     fail
 
-fn_fdate:                               ; 57, reading only
-        or      al, al
-        jnz     .func
+fn_fdate:                               ; 57
+        cmp     al, 1
+        ja      .func
+        push    ax
         call    getsft
+        pop     di
         jc      .fail
+        test    di, 1
+        jz      .get
+        test    byte [si + SFT.info], 0x80
+        jnz     .ok
+        mov     [si + SFT.time], cx
+        mov     [si + SFT.date], dx
+        and     byte [si + SFT.info], ~0x40
+        or      byte [si + SFT.info + 1], 0x40
+.ok:    jmp     ok
+.get:
         mov     ax, [si + SFT.time]
         mov     [bp + R.cx], ax
         mov     ax, [si + SFT.date]
         mov     [bp + R.dx], ax
         jmp     ok
-.func:  mov     ax, E_ACCESS
+.func:  mov     ax, E_FUNC
 .fail:  jmp     fail
 
 fn_commit:                              ; 68
         call    getsft
         jc      fn_fdate.fail
-        jmp     ok
+        call    updatesft
+        jc      fn_fdate.fail
+        jmp     okflush
 
 fn_sethandles:                          ; 67
         mov     es, [cur_psp]
@@ -830,8 +881,8 @@ fn_getdrv:                              ; 19
         mov     [bp + R.ax], al
         ret
 
-fn_reset:                               ; 0D: nothing is ever unwritten yet
-        ret
+fn_reset:                               ; 0D
+        jmp     flushall
 
 ; 36: AX = sectors per cluster, BX = free clusters, CX = bytes per sector,
 ; DX = clusters
@@ -960,6 +1011,7 @@ absdisk:
         mov     bl, ah
         call    select
         jc      .err
+        call    flushall
         mov     [ioreq + REQ.cmd], bl
         mov     ax, si
         push    di

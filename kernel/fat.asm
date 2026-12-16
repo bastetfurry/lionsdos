@@ -262,7 +262,8 @@ isslash:
 
 ; Turn the path at ES:SI into "X:\DIR\NAME" in pathbuf and select the drive.
 ; Carry and AX on failure.
-canon:  mov     al, [curdrive]
+canon:  mov     byte [pathbuf], 0
+        mov     al, [curdrive]
         cmp     byte [es:si], 0
         je      .nofile
         cmp     byte [es:si + 1], ':'
@@ -481,6 +482,7 @@ walk:   mov     byte [isroot], 0
 ; offset of a device header and DX its segment, or [isroot] is set, or dentry
 ; holds the entry. Carry and AX on failure.
 lookup: mov     word [found_dev], 0
+        mov     byte [canbenew], 0
         call    canon
         jc      .ret
         call    walk
@@ -500,6 +502,7 @@ lookup: mov     word [found_dev], 0
         jnc     .ret
         cmp     ax, E_NOMORE
         jne     .fail
+        mov     byte [canbenew], 1
 .nofile:
         mov     ax, E_NOFILE
 .fail:  stc

@@ -3,7 +3,7 @@
 
 VM is QEMU: fast, but a modern PC. XT is MartyPC: a cycle-accurate 4.77 MHz
 8088. Nothing inside the guest has to cooperate, so a reference DOS can be
-driven the same way as LionsDOS. Image files are never modified.
+driven the same way as LionsDOS. Image files are only modified if asked for.
 """
 import json, pathlib, socket, subprocess, tempfile, time
 
@@ -61,14 +61,14 @@ class XT:
     def __exit__(self, *_): self.close()
 
 class VM:
-    def __init__(self, image, hd=False):
+    def __init__(self, image, hd=False, keep=False):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         name = str(image).replace(",", ",,")
         self.proc = subprocess.Popen(
             ["qemu-system-i386", "-display", "none", "-m", "4", "-net", "none",
              "-boot", "c" if hd else "a",
-             "-drive", f"file={name},format=raw,snapshot=on,if={'ide' if hd else 'floppy'}",
+             "-drive", f"file={name},format=raw,snapshot={'off' if keep else 'on'},if={'ide' if hd else 'floppy'}",
              "-debugcon", f"file:{self.dir}/log",
              "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
         try:

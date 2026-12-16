@@ -152,5 +152,9 @@ E_BLOCK     equ 9
 E_FORMAT    equ 11
 E_MODE      equ 12
 E_DRIVE     equ 15
+E_CURDIR    equ 16
+E_DEVICE    equ 17
 E_NOMORE    equ 18
+E_FULL      equ 39
+E_EXISTS    equ 80
 E_FAIL24    equ 83

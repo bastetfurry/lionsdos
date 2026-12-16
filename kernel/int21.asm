@@ -156,7 +156,11 @@ errinfo:        ; error, class, action, locus
         db      E_FORMAT,  9, 3, 1
         db      E_MODE,    7, 4, 1
         db      E_DRIVE,   8, 3, 2
+        db      E_CURDIR,  3, 3, 2
+        db      E_DEVICE,  13, 4, 2
         db      E_NOMORE,  8, 3, 2
+        db      E_FULL,    1, 4, 2
+        db      E_EXISTS,  12, 3, 2
         db      0,         13, 5, 1
 
 fn_invalid:
@@ -181,27 +185,23 @@ functions:
         dw fn_gettime,  fn_settime, fn_verify,  fn_getdta
         dw fn_version,  fn_keep,    fn_getdpb,  fn_none         ; 30
         dw fn_indos,    fn_getvec,  fn_free,    fn_switchar
-        dw fn_country,  fn_ro,      fn_ro,      fn_chdir
-        dw fn_ro,       fn_open,    fn_close,   fn_read
-        dw fn_write,    fn_ro,      fn_seek,    fn_attr         ; 40
+        dw fn_country,  fn_mkdir,   fn_rmdir,   fn_chdir
+        dw fn_create,     fn_open,    fn_close,   fn_read
+        dw fn_write,    fn_unlink,     fn_seek,    fn_attr         ; 40
         dw fn_ioctl,    fn_dup,     fn_dup2,    fn_getcwd
         dw fn_malloc,   fn_mfree,   fn_mresize, fn_exec
         dw fn_exit,     fn_wait,    fn_first,   fn_next
         dw fn_none,     fn_none,    fn_lol,     fn_none         ; 50
-        dw fn_getver,   fn_mkpsp,   fn_ro,      fn_fdate
-        dw fn_strategy, fn_exterr,  fn_ro,      fn_ro
+        dw fn_getver,   fn_mkpsp,   fn_rename,  fn_fdate
+        dw fn_strategy, fn_exterr,  fn_temp,    fn_mknew
         dw fn_invalid,  fn_sda,     fn_invalid, fn_invalid
         dw fn_truename, fn_none,    fn_none,    fn_none         ; 60
         dw fn_none,     fn_invalid, fn_invalid, fn_sethandles
         dw fn_commit,   fn_invalid, fn_invalid, fn_none
-        dw fn_invalid
+        dw fn_extopen
 %if $ - functions != 0x6D * 2
 %error INT 21h table has the wrong length
 %endif
-
-; Calls that change a disk come with the writing half of the file system.
-fn_ro:  mov     ax, E_ACCESS
-        jmp     fail
 
 ; CALL 5 arrives through a jump at INT 30h with a far return address on top
 ; of a near one: turn that into an INT 21h frame, function number in CL.
