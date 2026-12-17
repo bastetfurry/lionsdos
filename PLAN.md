@@ -157,6 +157,19 @@ to hook INT 13h for that drive number and set the drive count in the BIOS data
 `B:` is a drive of its own. Programs that use INT 13h themselves find it, too.
 86Box can emulate the controllers for testing it; MartyPC has only one.
 
+`HDFD.SYS`, the driver for such a drive, is parked. The controllers of the PC
+and XT and their clones read and write at 250 kbit/s only, fixed by the clock and
+data separator around the 765, not by the BIOS. High-density disks need 500 kbit/s
+(300 for 5.25" DD disks in a 1.2 MB drive), and the rate is set by the bits on the
+disk: no driver can read them slower. With such a controller, a high-density drive
+reads and writes DD disks only (720 KB in a 3.5" drive), and that needs no driver,
+only the switches on the board. So the driver is for 8-bit cards that can switch
+the rate (a register at 3F7h as on the AT), in place of their option ROM:
+`DEVICE=HDFD.SYS /D:B /C:AUTO|AT|... /T:360|720|1.2|1.44`. `/T:` because an XT has
+no CMOS to say which drive it is. All controllers in one file, only the one in
+use stays resident. Tandy 1000: the TX's controller is DD only; the SL may have
+a rate bit at 3F7h (bit 0, 0 = 500 kbit/s), unconfirmed; the first models have no DMA.
+
 Known gaps (all of them: `COMPATIBILITY.md`):
 
 - AH=6Ch ignores the flags "no critical error handler" and "commit after each
