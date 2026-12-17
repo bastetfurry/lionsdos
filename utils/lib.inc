@@ -4,6 +4,7 @@
 
 ; ---- output --------------------------------------------------------------
 
+%ifndef NO_PUTC                         ; (a tool may bring its own)
 putc:   push    ax                      ; AL
         push    dx
         mov     dl, al
@@ -12,6 +13,7 @@ putc:   push    ax                      ; AL
         pop     dx
         pop     ax
         ret
+%endif
 
 puts:   push    ax                      ; SI, ends with 0. Keeps SI.
         push    si

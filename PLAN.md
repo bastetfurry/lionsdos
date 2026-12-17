@@ -239,12 +239,29 @@ Later:
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.
-6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK EDIT` (*done*), `ATTRIB XCOPY MODE LOADFIX`
-   and friends. EDIT is used like nano and draws only what a key changed; a
+6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB` (*done*). The rest of
+   what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
+   (`tests/reference.py` runs the same commands on both), in this order:
+   - files and text: `LABEL MORE FIND SORT TREE COMP FC XCOPY REPLACE`
+   - disks and drives: `DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND`
+   - the machine: `MODE LOADFIX DOSKEY PRINT SHARE`
+   - for programmers: `DEBUG EXE2BIN`
+   - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own
+     programs), `BACKUP RESTORE MIRROR UNDELETE UNFORMAT RECOVER` (a later
+     `SCANDISK` and undelete of our own instead), `KEYB NLSFUNC GRAPHICS
+     GRAFTABL FASTOPEN EDLIN EXPAND SETVER`.
+   Drivers: `ANSI.SYS` (*done*), then `RAMDRIVE SMARTDRV HIMEM EMM386 DRIVER
+   PRINTER DISPLAY`.
+
+   EDIT is used like nano and draws only what a key changed; a
    test measures it on the emulated XT. Later perhaps: undo, a mark to cut
-   more than lines, waiting for retrace on a real CGA. Later a full `SCANDISK`: CHKDSK's checks, a surface scan that
+   more than lines, waiting for retrace on a real CGA.
+
+   Later a full `SCANDISK`: CHKDSK's checks, a surface scan that
    moves data off bad sectors and marks them, perhaps undo of what it repaired.
-   CHKDSK repairs as the better of MS-DOS 5 and Linux's fsck.fat would. The kernel takes new partitions without a restart: FDISK reads
+   CHKDSK repairs as the better of MS-DOS 5 and Linux's fsck.fat would.
+
+   The kernel takes new partitions without a restart: FDISK reads
    the tables with the same code as the start-up (`kernel/partscan.inc`) and
    hands over a list, so the kernel keeps no partition code in memory.
 7. **Bonus.** ROM version, EMS.

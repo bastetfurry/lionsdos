@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Run the same commands on MS-DOS 5 and on LionsDOS, and compare.
+
+Each system starts from its own diskette in A:, with the prompt $P$G. The
+disk to work on is in B:, a copy for each system, and the commands run on
+it. What each command printed (the text between it and the next prompt)
+and what the disk holds afterwards can be compared.
+
+MS-DOS 5's tools come from testprograms/dos5drv (never in git).
+"""
+import pathlib, re, shutil, subprocess, sys, tempfile, time
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from mkimage import build, mt
+from vm import VM, keynames
+from test_dos import MSDOS5
+B = ROOT / "build"
+MSTOOLS = ROOT / "testprograms/dos5drv"
+AUTOEXEC = b"@echo off\r\nprompt $p$g\r\npath a:\\\r\n"
+PROMPT = re.compile(r"^[A-Z]:\\[^>]*>")
+
+
+def msdos(tmp, tools):
+    """MS-DOS 5's diskette with tools (names like "ATTRIB.EXE") on it."""
+    img = pathlib.Path(tmp) / "msdos.img"
+    shutil.copyfile(MSDOS5, img)
+    bat = pathlib.Path(tmp) / "autoexec.bat"
+    bat.write_bytes(AUTOEXEC)
+    mt("mcopy", str(img), "-o", bat, "::AUTOEXEC.BAT")
+    mt("mdel", str(img), "::CONFIG.SYS")
+    for tool in tools:
+        mt("mcopy", str(img), "-o", MSTOOLS / tool, "::" + tool)
+    return img
+
+
+def lionsdos(tmp, tools):
+    """Our diskette with tools (names like "attrib") on it."""
+    img = pathlib.Path(tmp) / "lions.img"
+    bat = pathlib.Path(tmp) / "autoexec.bat"
+    bat.write_bytes(AUTOEXEC)
+    build(img, "720", B / "boot.bin", B / "mbr.bin",
+          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
+           (bat, "AUTOEXEC.BAT")]
+          + [(B / f"{t}.com", f"{t.upper()}.COM") for t in tools])
+    return img
+
+
+def run(boot, disk, commands, timeout=30):
+    """Type each command on drive B:; returns what each printed."""
+    out = []
+    with VM(boot, keep=True, b=disk) as vm:
+        vm.wait_for(">")
+        vm.type(keynames("b:\n"))
+        vm.wait_for("B:\\>")
+        for command in commands:
+            vm.type(keynames("cls\n"))
+            time.sleep(0.3)
+            vm.type(keynames(command + "\n"))
+            end = time.monotonic() + timeout
+            last, stable = None, 0
+            while True:                     # done: a prompt, and nothing changes
+                time.sleep(0.2)
+                screen = vm.screen().rstrip()
+                lines = screen.splitlines()
+                if len(lines) > 1 and PROMPT.match(lines[-1]) and lines[-1].endswith(">"):
+                    stable = stable + 1 if screen == last else 0
+                    if stable >= 3:
+                        break
+                last = screen
+                if time.monotonic() > end:
+                    raise AssertionError(f"{command!r} did not end:\n{screen}")
+            lines = screen.splitlines()
+            start = max((i for i, l in enumerate(lines) if l.endswith(">" + command)),
+                        default=-1)
+            out.append("\n".join(l.rstrip() for l in lines[start + 1:-1]).strip("\n"))
+    return out
+
+
+def attributes(disk):
+    """Every file and directory with its attributes, as mtools sees them."""
+    text = subprocess.run(["mattrib", "-/", "-i", str(disk), "::"], check=True,
+                          capture_output=True, text=True).stdout
+    return sorted(line.rstrip() for line in text.splitlines() if line.strip())
+
+
+def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes):
+    """Both systems, the same commands on the same disk: the same output for
+    each command, and the same disk afterwards."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        theirs, ours = tmp / "theirs.img", tmp / "ours.img"
+        make_disk(theirs)
+        shutil.copyfile(theirs, ours)
+        want = run(msdos(tmp, ms_tools), theirs, commands)
+        got = run(lionsdos(tmp, our_tools), ours, commands)
+        for command, w, g in zip(commands, want, got):
+            with test.subTest(command=command):
+                test.assertEqual(g, w)
+        test.assertEqual(state(ours), state(theirs))
+        return want, got

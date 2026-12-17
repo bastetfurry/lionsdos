@@ -13,7 +13,8 @@ B = ROOT / "build"
 FORMATS = {"360": "360k 5.25in DD", "1200": "1200k 5.25in HD",
            "720": "720k 3.5in DD", "1440": "1440k 3.5in HD"}
 FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
-         "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com"]
+         "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com",
+         "attrib.com"]
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
 README = """LionsDOS {version} (build {build})
@@ -28,6 +29,7 @@ On this disk
   SYS.COM       make a disk start LionsDOS
   CHKDSK.COM    check a disk, /F repairs
   EDIT.COM      a text editor, used like nano: ^G shows the keys
+  ATTRIB.COM    show or change read-only, archive, system, hidden
 
 To put LionsDOS on a hard disk, start from this disk and type
   FDISK         then n, Enter four times, a, 1, w
