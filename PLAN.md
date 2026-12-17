@@ -206,6 +206,11 @@ Small: what a batch file or a bare prompt needs. Done:
 
 `DIREXIST` is the keyword DR-DOS 7.03 uses.
 
+TODO, an extension of ours: `IF DIREXIST A:\` is false when the drive has no
+usable file system (no diskette, unformatted, unreadable), quietly: no
+"Abort, Retry, Fail?". A batch file can then check a drive before using it,
+without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
+
 The resident part takes 960 bytes plus 512 for the environment (MS-DOS 5.00:
 4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program about 610 KB. The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and

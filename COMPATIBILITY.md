@@ -231,7 +231,7 @@ whole piece. The count returned is too small on both.
 | `LH`, `LOADHIGH` | just run the program |
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
-| `IF DIREXIST` | extra, as in DR-DOS 7.03 |
+| `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
 | A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |
 
 The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
