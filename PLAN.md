@@ -59,7 +59,7 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
 - **Emulator: MartyPC's core** as WebAssembly (`web/`), MIT licence. It is the
   cycle-accurate XT of our test suite, so a page runs the PC that we test on.
   About 7x real time in Chromium on the development PC. v86 emulates a much
-  later PC; PCjs was not tried.
+  later PC; PCjs: see the trial below.
 - The page contains GPLv3 programs (LionsDOS, GLaBIOS; XTIDE: GPLv2). Whoever publishes one
   has to offer their source code as well.
 - **Hard disk:** XT-IDE with the XTIDE Universal BIOS; 20, 68 or 136 MB,
@@ -82,10 +82,28 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
   Island (first screen). Catacomb 3-D shows a line or two of rubbish at the
   bottom edge. Not played any further.
 - Not there: joystick, Sound Blaster.
-- **Idea: PCjs as a second emulator for slower hosts.** MIT; its source has an
-  XT, EGA/VGA, OPL2, Sound Blaster and a serial mouse. Not tried, its speed not
-  measured. Open: the hard disk. Its XT controller is set up with IBM's ROM, which
-  we may not ship, and it has no XT-IDE.
+- **Trial: PCjs as a second emulator for slower hosts** (2026-12-17, commit
+  52a505b, MIT; its source put in a test page, debug code off). LionsDOS boots from a floppy
+  with GLaBIOS and the Bochs VGA BIOS, no IBM ROM needed. Times real time, games
+  running, 4.77 MHz, without turbo:
+
+  | | MartyPC Chromium | PCjs Chromium | MartyPC Firefox | PCjs Firefox |
+  |---|---|---|---|---|
+  | Paku Paku (CGA) | 4.4 | 63 | 4.5 | 43 |
+  | Commander Keen 1 (VGA) | 3.5 | 81 | 3.9 | 52 |
+  | Catacomb 3-D (VGA) | 3.4 | 26-38 | 3.9 | 16-41 |
+
+  - Its XT is too fast: 4 to 75 % more work per timer tick than MartyPC's, depending on
+    the instructions. It counts no prefetch queue or bus.
+  - It finds the VGA mode by the order in which IBM's BIOS writes the registers. With
+    the Bochs BIOS, `outCRTCData()` must call `checkMode()` after CRTC registers
+    6, 7, 9 and 17h as well; then EGA 320x200 is right.
+  - Still wrong: Paku Paku's 160x100 mode (shows the top half only) and Catacomb's
+    status bar (split screen). Keen's menu and map are right.
+  - Not tried: hard disk, sound, mouse, a really slow host. Hard disk idea: a tiny ROM
+    of our own that takes INT 13h and hands it to JavaScript through a port, so
+    no IBM ROM.
+  - Its README wants the copyright notice and links on every page that runs it.
 - `make test-web` needs Node, Chromium and Firefox. Safari and phones: not tested.
 
 References (local copies, not in the repository): *MS-DOS Programmer's
