@@ -987,6 +987,39 @@ cmd_a:  call    number
         mov     [bx], al
         ret
 
+; The first disk with a DOS partition but none active cannot be started
+; from: ask before writing. Carry to go back to the prompt.
+startable:
+        cmp     byte [disk], 0x80
+        jne     .ok
+        mov     si, mbr + 446
+        xor     bl, bl                  ; a DOS partition seen
+.entry: test    byte [si], 0x80
+        jnz     .ok
+        mov     al, [si + 4]
+        cmp     al, 1
+        je      .dos
+        cmp     al, 4
+        je      .dos
+        cmp     al, 6
+        jne     .next
+.dos:   inc     bl
+.next:  add     si, 16
+        cmp     si, mbr + 446 + 64
+        jb      .entry
+        or      bl, bl
+        jz      .ok
+        call    say
+        db      'WARNING: no partition is active, so the computer will not start', 13, 10
+        db      'from this disk. "a" sets one active.', 13, 10
+        db      'Write the table anyway (Y/N)? ', 0
+        call    yesno
+        jz      .ok
+        stc
+        ret
+.ok:    clc
+        ret
+
 cmd_o:  call    say
         db      'New empty partition table.', 13, 10, 0
 .empty: mov     di, mbr + 446
@@ -1000,7 +1033,10 @@ cmd_o:  call    say
 
 ; ---- writing -------------------------------------------------------------
 
-cmd_w:  cmp     byte [newmbr], 0
+cmd_w:  call    startable
+        jnc     .go
+        ret
+.go:    cmp     byte [newmbr], 0
         je      .code
         mov     si, mbrcode             ; our start code, too
         mov     di, mbr

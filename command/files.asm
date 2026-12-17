@@ -1035,20 +1035,25 @@ showlabel:
         inc     ax
         mov     dl, al
 .given: add     dl, '@'
-        mov     si, m_volume
-        call    puts
         mov     al, dl
-        call    putc
         mov     di, temp
         stosb
         mov     ax, ':\'
         stosw
         mov     si, m_all
         call    strcpy
-        mov     dx, temp
-        mov     cx, 8
+        push    dx
+        mov     dx, temp                ; the disk first: a disk error comes
+        mov     cx, 8                   ; before the heading, as in MS-DOS
         mov     ah, 0x4E
         int     0x21
+        pop     dx
+        pushf
+        mov     si, m_volume
+        call    puts
+        mov     al, dl
+        call    putc
+        popf
         mov     si, m_nolabelled
         jc      .say
         mov     si, m_is

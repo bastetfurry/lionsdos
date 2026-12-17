@@ -96,7 +96,7 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 01, 06, 07 | done |
 | 02, 03 | **same** |
 | 04, 05 | an error for our own disks, **same**; loaded disk drivers: missing |
-| 08 | **same**, loaded drivers are asked |
+| 08 | **same**, loaded drivers are asked; like 09, it does not touch the disk, so an empty drive is no error (Norton Commander's installer asks this of A: and B:) |
 | 09, 0A | answer "local"; the other flag bits in DX differ |
 | 0B, 0D | missing |
 | 0E, 0F | **same**: which name a single floppy drive has now |
@@ -179,7 +179,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | | Status |
 |---|---|
 | `MEM` | own output: totals, XMS, EMS; `/V` lists everything in memory and what each setting of `CONFIG.SYS` costs. Not `/C`, `/P`, `/D`. Runs on MS-DOS, too, and agrees with its `MEM` |
-| `FDISK` | a prompt in the manner of Linux's fdisk (`p n d t a o w q`), not MS-DOS's menus. Primary, extended and logical partitions: **same** tables, byte for byte, as MS-DOS 5's FDISK writes. FAT partitions end at 2 GB. The new drive letters are there at once, no restart |
+| `FDISK` | a prompt in the manner of Linux's fdisk (`p n d t a o w q`), not MS-DOS's menus. Primary, extended and logical partitions: **same** tables, byte for byte, as MS-DOS 5's FDISK writes. FAT partitions end at 2 GB. The new drive letters are there at once, no restart. Writing a table for the first disk with a DOS partition but none active asks first: it would not start |
 | `FORMAT` | `/S /Q /V /F /U`. Hard disk partitions: **same** parameters, FATs and root directory as MS-DOS 5's FORMAT, from 1 MB to 256 MB; 2 GB with 32 KB clusters works. Diskettes: 1.44 MB **same**; 160 KB to 1.2 MB by the usual tables. Marks bad clusters. Needs LionsDOS |
 | `SYS` | `SYS d:`: the two files and our boot sector, keeping the disk's parameters |
 | `EDIT` | our own, not MS-DOS's (which needs QBasic): used like nano. `^O` write, `^X` leave (asks), `^W` search (Enter alone: again), `^K`/`^U` cut and paste lines, `^C` where, `^G` help, arrows, Home/End, PgUp/PgDn, Ctrl+Home/End, nano's `^P ^N ^B ^F ^A ^E ^Y ^V ^D`. Files up to 64 KB; reads CR LF or LF, stops at ^Z, writes CR LF and ends the last line. Draws only what changed: on a 4.77 MHz 8088 with CGA a key in a line takes 6 ms, Enter 12 ms, a whole page 97 ms. Text modes of 40 to 132 columns and 25 to 60 rows; the screen comes back on leaving. Writes to video memory without waiting for retrace, so an original IBM CGA shows snow |

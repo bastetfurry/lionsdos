@@ -157,11 +157,16 @@ class Tools(unittest.TestCase):
                       screens[-1])
 
     def test_fdisk_delete(self):
-        """A drive that is deleted goes at once, too."""
+        """Without an active partition FDISK warns before writing, and "n"
+        goes back to set one. A drive that is deleted goes at once, too."""
         disk = self.blank("disk.img")
         screens = self.run_keys(self.lionsdos("fdisk"), [disk], [
-            "fdisk|", "n|", "|", "|", "|", "w|", "cls|", "fdisk|", "d|", "1|", "w|", "dir c:|"])
-        self.assertIn("C: disk 1    32224K", screens[5])
+            "fdisk|", "n|", "|", "|", "|", "w|", "n|", "a|", "1|", "w|",
+            "cls|", "fdisk|", "d|", "1|", "w|", "dir c:|"])
+        self.assertIn("WARNING: no partition is active", screens[5])
+        self.assertIn("Command (m for help):", screens[6].rstrip().splitlines()[-1])
+        self.assertNotIn("C: disk", screens[6])
+        self.assertIn("C: disk 1    32224K", screens[9])
         self.assertIn("Deleted.", screens[-1])
         self.assertNotIn("C: disk", screens[-1])
         self.assertIn("Invalid drive", screens[-1])
@@ -235,6 +240,26 @@ class Tools(unittest.TestCase):
             with VM(disk) as vm:
                 vm.wait_for("A:\\>")
 
+    def test_empty_drive(self):
+        """An empty drive B: is removable for IOCTL 4408h without a disk error,
+        as on MS-DOS (Norton Commander's installer asks this of A: and B:)."""
+        b = self.tmp / "b.img"
+        b.write_bytes(bytes(368640))
+        mt("mformat", str(b), "-f", "360", "::")
+        prog = self.tmp / "removabl.com"         # IOCTL 4408h for B:, prints AL or E
+        prog.write_bytes(bytes.fromhex("b80844 b302 cd21 720a 0430 88c2 b402 cd21 cd20"
+                                       " b245 b402 cd21 cd20"))
+        img = self.lionsdos()
+        mt("mcopy", str(img), prog, "::REMOVABL.COM")
+        with VM(img, b=b) as vm:
+            vm.wait_for(">")
+            vm.cmd("eject", device="floppy1", force=True)
+            screen = self.dialog(vm, ["cls|removabl|echo done|", ("done\n",)], 30)
+            self.assertIn("A:\\>removabl\n0", screen)
+            self.assertNotIn("Abort", screen)
+            screen = self.dialog(vm, ["cls|dir b:|", ("Abort",)], 60)
+            self.assertNotIn("Volume", screen)
+
     def test_install(self):
         """From the floppy to the hard disk without a restart in between,
         then from the hard disk."""
@@ -259,8 +284,8 @@ class Tools(unittest.TestCase):
         with VM(self.lionsdos("fdisk", "format"), disks=[disk]) as vm:
             vm.wait_for(">")
             self.dialog(vm, ["fdisk|", ("help):",), "n|", ("default p",), "|", ("First",), "|",
-                             ("Last",), "|", ("help):",), "w|", ("C: disk",),
-                             "format c: /v:x|", ("(Y/N)?",), "y|", ("Serial",),
+                             ("Last",), "|", ("help):",), "w|", ("anyway",), "y|",
+                             ("C: disk",), "format c: /v:x|", ("(Y/N)?",), "y|", ("Serial",),
                              "cls|fdisk >c:\\out.txt|"])
             for keys in "d|", "1|", "w|":
                 time.sleep(1)

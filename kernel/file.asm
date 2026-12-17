@@ -618,13 +618,19 @@ fn_ioctl:                               ; 44
         mov     cl, al
         mov     al, bl
         call    drvnum
-        call    select
-        jc      .fail
+        call    drvexists               ; no disk is needed for this, as in
+        jc      .fail                   ; MS-DOS: an empty drive is no error
         cmp     cl, 9
         je      .remote
-        mov     bx, [dpb]               ; 08: is the disk fixed?
-        mov     al, UNIT_size
-        mul     byte [bx + DPB.drive]
+        xor     ah, ah                  ; 08: is the disk fixed?
+        push    ax
+        mov     bl, DPB_size
+        mul     bl
+        add     ax, [dpbs]
+        mov     [dpb], ax               ; (for a driver's drive)
+        pop     ax
+        mov     bl, UNIT_size
+        mul     bl
         mov     bx, ax
         xor     ax, ax
         add     bx, [units]

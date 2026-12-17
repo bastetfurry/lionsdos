@@ -3,6 +3,22 @@
 
 int21_entry:
         cld
+%ifdef TRACE                            ; nasm -DTRACE: each call's AX and BX to
+        push    ax                      ; QEMU's debug port E9h, for finding out
+        push    dx                      ; what a program asks
+        mov     dx, 0xE9
+        push    ax
+        mov     al, ah
+        out     dx, al
+        pop     ax
+        out     dx, al
+        mov     al, bl
+        out     dx, al
+        mov     al, bh
+        out     dx, al
+        pop     dx
+        pop     ax
+%endif
         cmp     ah, 0x6C
         ja      int21_exit.unknown
         push    es
