@@ -114,15 +114,15 @@ fcb_open:                               ; 0F
         call    dir_find
         jc      fcb_fail
 
-; Fill in the FCB from dentry or device DX:[found_dev]
+; Fill in the FCB from dentry or device [found_dev], DX
 fcb_fill:
         les     di, [fcbp]
         xor     ax, ax
         mov     [es:di + FCB.block], ax
         mov     word [es:di + FCB.recsize], 128
-        mov     bx, [found_dev]
-        or      bx, bx
-        jnz     .device
+        mov     bx, [found_ofs]
+        cmp     word [found_dev], 0
+        jne     .device
         mov     al, [dentry + 11]
         mov     ah, FCB_OPEN
         test    al, 1

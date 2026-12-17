@@ -282,6 +282,7 @@ lines:          resb 1
 count:          resw 1
 total:          resw 2
 number:         resb 12
+envparas:       resw 1
 bufseg:         resw 1
 bufsize:        resw 1
 hin:            resw 1

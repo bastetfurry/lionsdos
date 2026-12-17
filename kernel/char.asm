@@ -4,11 +4,12 @@
 ; Device request. DX:SI = device header, AL = command, ES:DI = buffer, CX = count.
 ; Returns the status word in AX and carry on error. Keeps all else.
 chardev:
-        push    bx
-        push    es
         mov     word [conreq + REQ.buf], di
         mov     word [conreq + REQ.buf + 2], es
         mov     [conreq + REQ.count], cx
+devsend:                                ; the rest of conreq is filled in
+        push    bx
+        push    es
         mov     byte [conreq + REQ.len], REQ_size
         mov     [conreq + REQ.cmd], al
         mov     word [conreq + REQ.status], 0
@@ -69,7 +70,7 @@ getsft: push    es
         jae     .bad
         les     di, [es:PSP.jftptr]
         mov     al, [es:di + bx]
-        cmp     al, NFILES
+        cmp     al, [nfiles]
         jae     .bad
         call    sftptr
         cmp     word [si + SFT.refs], 0
@@ -85,10 +86,13 @@ getsft: push    es
         ret
 
 sftptr: push    ax                      ; AL = SFT number, returns SI
-        mov     ah, SFT_size
+        mov     si, sfts
+        cmp     al, NFILES
+        jb      .first
+        mov     si, [sft2]              ; the part that FILES= has added
+.first: mov     ah, SFT_size
         mul     ah
-        add     ax, sfts
-        mov     si, ax
+        add     si, ax
         pop     ax
         ret
 
@@ -486,7 +490,7 @@ device_read:
         test    byte [si + SFT.info], 0x20
         jnz     .raw
         test    byte [si + SFT.info], 1
-        jz      .raw                    ; only the console has lines
+        jz      .cooked                 ; only the console has lines
         ; hand out what is left of the last line, or read a new one
         cmp     word [line_left], 0
         jne     .copy
@@ -528,6 +532,35 @@ device_read:
         sub     [line_left], cx
         clc
         ret
+.cooked:                                ; one by one, up to a return
+        test    byte [si + SFT.info], 0x0C
+        jnz     .raw                    ; NUL, CLOCK$
+        mov     dx, [si + SFT.dev + 2]
+        mov     si, [si + SFT.dev]
+        mov     bx, cx                  ; BX = left
+        push    di
+.byte:  mov     cx, 1
+        mov     al, 4
+        call    chardev
+        jc      .badbyte
+        cmp     word [conreq + REQ.count], 0
+        je      .end
+        mov     al, [es:di]
+        cmp     al, 0x1A
+        je      .end
+        inc     di
+        cmp     al, 13
+        je      .end
+        dec     bx
+        jnz     .byte
+.end:   mov     cx, di
+        pop     di
+        sub     cx, di
+        clc
+        ret
+.badbyte:
+        pop     di
+        jmp     short .err
 .raw:   mov     dx, [si + SFT.dev + 2]
         mov     si, [si + SFT.dev]
         mov     al, 4

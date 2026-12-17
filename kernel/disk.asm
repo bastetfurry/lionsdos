@@ -30,11 +30,11 @@ select: push    bx
         je      .good
         mov     al, [di + DPB.drive]    ; perhaps: not while there is something
         mov     ah, 1                   ; to write, that would be lost
-        mov     bx, bufs
+        mov     bx, [bufs]
 .dirty: cmp     [bx], ax
         je      .good
         add     bx, 8
-        cmp     bx, bufs + NBUFS * 8
+        cmp     bx, [bufs_end]
         jb      .dirty
 .mount: call    mount
         jc      .out
@@ -57,6 +57,11 @@ diskreq:
         mov     si, [dpb]
         mov     al, [si + DPB.unit]
         mov     [ioreq + REQ.unit], al
+        cmp     byte [ioreq + REQ.cmd], 2
+        ja      .nomedia                ; a driver may want to know the old one
+        mov     al, [si + DPB.media]
+        mov     [ioreq + REQ.media], al
+.nomedia:
         mov     byte [ioreq + REQ.len], REQ_size
         mov     word [ioreq + REQ.status], 0
         mov     dx, [si + DPB.dev + 2]
@@ -79,6 +84,7 @@ mount:
         mov     cx, bx
         call    newbuf                  ; ES = data, BX = entry
         mov     di, [dpb]
+        call    oldstyle
         mov     byte [ioreq + REQ.cmd], 2
         mov     word [ioreq + REQ.buf], 0
         mov     [ioreq + REQ.buf + 2], es
@@ -92,9 +98,23 @@ mount:
         mov     byte [di + DPB.stale], 0xFF
         ret
 .read:  mov     al, UNIT_size           ; same serial, same disk
-        mul     byte [di + DPB.unit]
+        mul     byte [di + DPB.drive]
         xchg    ax, bx
         add     bx, units
+        cmp     byte [bx + UNIT.bios], FOREIGN
+        jne     .ours
+        push    ds                      ; loaded drivers return a pointer to
+        push    si                      ; the parameters
+        push    di
+        lds     si, [ioreq + REQ.count]
+        mov     di, 11
+        mov     cx, 25
+        rep     movsb
+        mov     byte [es:0x26], 0       ; no serial number
+        pop     di
+        pop     si
+        pop     ds
+.ours:
         mov     ax, [es:0x27]
         mov     dx, [es:0x29]
         cmp     byte [di + DPB.stale], 0
@@ -162,7 +182,7 @@ mount:
         ret
 
 ; ---- buffers -----------------------------------------------------------
-; The table "bufs" holds drive (FF = free), sector and time of last use; data
+; The table at [bufs] holds drive (FF = free), sector and time of last use; data
 ; of entry n is at segment [buf_seg] + n * 32.
 
 ; Get sector DX:AX of [dpb]. Returns ES:0 = data; carry and AX on failure.
@@ -173,7 +193,7 @@ getbuf: push    bx
         push    di
         mov     di, [dpb]
         mov     cl, [di + DPB.drive]
-        mov     bx, bufs
+        mov     bx, [bufs]
 .find:  cmp     cl, [bx]
         jne     .next
         cmp     ax, [bx + 2]
@@ -181,7 +201,7 @@ getbuf: push    bx
         cmp     dx, [bx + 4]
         je      .hit
 .next:  add     bx, 8
-        cmp     bx, bufs + NBUFS * 8
+        cmp     bx, [bufs_end]
         jb      .find
         push    ax
         call    newbuf
@@ -211,7 +231,7 @@ getbuf: push    bx
 ; Take the least recently used buffer. Returns BX = entry, ES = data.
 newbuf: push    si
         push    dx
-        mov     si, bufs
+        mov     si, [bufs]
         mov     bx, si
         xor     dx, dx                  ; greatest age so far
 .next:  cmp     byte [si], 0xFF
@@ -223,7 +243,7 @@ newbuf: push    si
         mov     dx, ax
         mov     bx, si
 .young: add     si, 8
-        cmp     si, bufs + NBUFS * 8
+        cmp     si, [bufs_end]
         jb      .next
         jmp     short .take
 .free:  mov     bx, si
@@ -235,7 +255,7 @@ touch:  inc     word [buf_clock]
         mov     ax, [buf_clock]
         mov     [bx + 6], ax
         mov     ax, bx
-        sub     ax, bufs
+        sub     ax, [bufs]
         shl     ax, 1                   ; entry * 8 * 4 = paragraphs
         shl     ax, 1
         add     ax, [buf_seg]
@@ -247,12 +267,12 @@ dropbufs:
         push    ax
         push    bx
         mov     al, [di + DPB.drive]
-        mov     bx, bufs
+        mov     bx, [bufs]
 .next:  cmp     [bx], al
         jne     .keep
         mov     byte [bx], 0xFF
 .keep:  add     bx, 8
-        cmp     bx, bufs + NBUFS * 8
+        cmp     bx, [bufs_end]
         jb      .next
         pop     bx
         pop     ax
@@ -263,9 +283,7 @@ dropbufs:
 diskread:
         mov     byte [ioreq + REQ.cmd], 4
 diskio: push    ax
-.again: mov     word [ioreq + REQ.sector], 0xFFFF
-        mov     [ioreq + REQ.bigsec], ax
-        mov     [ioreq + REQ.bigsec + 2], dx
+.again: call    setsector
         mov     [ioreq + REQ.count], cx
         mov     [ioreq + REQ.buf], di
         mov     [ioreq + REQ.buf + 2], es
@@ -284,6 +302,49 @@ diskio: push    ax
 .fail:  inc     sp
         inc     sp
         stc
+        ret
+
+; Drivers without the "not IBM format" bit may look at the first sector of the
+; FAT to tell the kind of disk. For ours it is the boot sector anyway.
+; Reads that for the mount of DI = [dpb], to ES:0. Keeps all but AX.
+oldstyle:
+        push    es
+        push    si
+        les     si, [di + DPB.dev]
+        mov     ax, es
+        test    byte [es:si + 5], 0x20
+        pop     si
+        pop     es
+        jnz     .ret
+        push    dx
+        mov     dx, ds
+        cmp     ax, dx                  ; one of ours?
+        je      .done
+        xor     dx, dx
+        mov     ax, [di + DPB.reserved]
+        call    setsector
+        mov     word [ioreq + REQ.buf], dx
+        mov     [ioreq + REQ.buf + 2], es
+        mov     word [ioreq + REQ.count], 1
+        mov     byte [ioreq + REQ.cmd], 4
+        call    diskreq                 ; errors show up again soon
+.done:  pop     dx
+.ret:   ret
+
+; Sector number DX:AX into ioreq, the way the driver of [dpb] wants it
+setsector:
+        push    es
+        push    si
+        mov     [ioreq + REQ.bigsec], ax
+        mov     [ioreq + REQ.bigsec + 2], dx
+        mov     word [ioreq + REQ.sector], 0xFFFF
+        mov     si, [dpb]
+        les     si, [si + DPB.dev]
+        test    byte [es:si + 4], 2     ; knows 32-bit numbers?
+        jnz     .ret
+        mov     [ioreq + REQ.sector], ax
+.ret:   pop     si
+        pop     es
         ret
 
 ; Disk error AL on [dpb]: ask INT 24h. Carry clear = retry; carry set and

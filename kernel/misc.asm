@@ -142,8 +142,8 @@ clock:  push    ds
         pop     es
         mov     di, clkbuf
         mov     cx, 6
-        mov     dx, ds
-        mov     si, dev_clock
+        mov     dx, [lol_clock + 2]
+        mov     si, [lol_clock]
         jmp     chardev
 
 monthdays:

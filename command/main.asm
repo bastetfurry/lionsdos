@@ -99,13 +99,14 @@ mainloop:
 
 ; First start: keep only RES and make an environment with room to grow. This
 ; runs at the top of memory, so the new block cannot hit running code.
-ENVSIZE equ     512
+ENVSIZE equ     512                     ; unless told otherwise by /E:
 startup:
+        call    envoption
         mov     es, [rseg]
         mov     bx, R_PARAS
         mov     ah, 0x4A
         int     0x21
-        mov     bx, ENVSIZE / 16
+        mov     bx, [envparas]
         mov     ah, 0x48
         int     0x21
         jc      .noenv
@@ -115,9 +116,13 @@ startup:
         mov     [0x2C], ax
         mov     es, ax
         xor     di, di
-        mov     cx, ENVSIZE / 2
-        xor     ax, ax
-        rep     stosw
+        mov     cl, 4
+        mov     dx, [cs:envparas]
+        shl     dx, cl
+        mov     cx, dx
+        dec     dx                      ; DX = where the last zero goes
+        xor     al, al
+        rep     stosb
         or      bx, bx
         jz      .noold
         mov     ds, bx
@@ -125,7 +130,7 @@ startup:
         xor     di, di
 .env:   cmp     byte [si], 0
         je      .envend
-.char:  cmp     di, ENVSIZE - 2
+.char:  cmp     di, dx
         jae     .envend
         lodsb
         stosb
@@ -193,6 +198,50 @@ startup:
         mov     si, m_nothing
         jmp     startbatch
 .hello: ret
+
+; [envparas] from /E:bytes on our command line, which ends at /C
+envoption:
+        mov     word [envparas], ENVSIZE / 16
+        mov     es, [rseg]
+        mov     si, 0x81
+.next:  mov     al, [es:si]
+        inc     si
+        cmp     al, 13
+        je      .ret
+        cmp     al, '/'
+        jne     .next
+        mov     al, [es:si]
+        call    upper
+        cmp     al, 'C'
+        je      .ret
+        cmp     al, 'E'
+        jne     .next
+        cmp     byte [es:si + 1], ':'
+        jne     .next
+        inc     si
+        inc     si
+        xor     ax, ax
+        xor     bx, bx
+.digit: mov     bl, [es:si]
+        sub     bl, '0'
+        cmp     bl, 9
+        ja      .end
+        inc     si
+        cmp     ax, 3276
+        ja      .ret
+        mov     dx, 10
+        mul     dx
+        add     ax, bx
+        jmp     .digit
+.end:   cmp     ax, 160                 ; the limits of MS-DOS
+        jb      .ret
+        cmp     ax, 32768 - 16
+        ja      .ret
+        add     ax, 15
+        mov     cl, 4
+        shr     ax, cl
+        mov     [envparas], ax
+.ret:   ret
 
 ; EXIT, and the end of COMMAND /C
 cmd_exit:

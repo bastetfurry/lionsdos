@@ -1,0 +1,716 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; CONFIG.SYS. Part of the start-up code: DS = ES = CS = SS here.
+;
+; The file is read once and gone through three times:
+;   1   settings, because the tables they size lie below everything else
+;   2   DEVICE=, with the final tables in place
+;   3   INSTALL=, when all drivers are there
+
+CFGMAX  equ     8192                    ; what lies behind this is ignored
+MAXLINE equ     250
+
+; Read the file to i_cfg. Carry if there is none.
+i_readcfg:
+        mov     dx, i_cfgname
+        mov     ax, 0x3D00
+        int     0x21
+        jc      .ret
+        mov     bx, ax
+        mov     cx, CFGMAX
+        mov     dx, i_cfg
+        mov     ah, 0x3F
+        int     0x21
+        jnc     .read
+        xor     ax, ax
+.read:  mov     di, i_cfg
+        add     di, ax
+        mov     byte [di], 0
+        mov     ah, 0x3E
+        int     0x21
+        mov     di, i_cfg               ; Ctrl-Z ends it as well
+.scan:  cmp     byte [di], 0
+        je      .ok
+        inc     di
+        cmp     byte [di - 1], 0x1A
+        jne     .scan
+        mov     byte [di - 1], 0
+.ok:    clc
+.ret:   ret
+
+; Pass AL over all lines
+i_parse:
+        mov     [i_pass], al
+        mov     word [i_lineno], 0
+        mov     si, i_cfg
+.line:  cmp     byte [si], 0
+        je      .ret
+        inc     word [i_lineno]
+        mov     di, i_text
+.copy:  lodsb
+        or      al, al
+        jz      .last
+        cmp     al, 10
+        je      .got
+        cmp     al, 13
+        je      .copy
+        call    i_upper
+        cmp     di, i_text + MAXLINE
+        jae     .copy
+        stosb
+        jmp     .copy
+.last:  dec     si
+.got:   mov     ax, 0x0A0D              ; drivers get it this way
+        stosw
+        push    si
+        call    i_command
+        pop     si
+        jmp     .line
+.ret:   ret
+
+; One line in i_text
+i_command:
+        mov     si, i_text
+        call    i_skip
+        cmp     al, 13
+        je      .ret
+        cmp     al, ';'
+        je      .ret
+        mov     di, i_words
+.word:  mov     bx, si
+.char:  mov     al, [di]
+        inc     di
+        or      al, al
+        jz      .end
+        cmp     al, [bx]
+        jne     .not
+        inc     bx
+        jmp     .char
+.not:   mov     al, [di]                ; to the end of this word
+        inc     di
+        or      al, al
+        jnz     .not
+.other: inc     di
+        inc     di
+        cmp     byte [di], 0
+        jne     .word
+        mov     dx, i_munknown
+        cmp     byte [i_pass], 2
+        je      i_error
+        ret
+.end:   mov     al, [bx]
+        call    i_isdelim
+        jne     .other
+        mov     si, bx
+        call    i_skip                  ; SI = value, AL = its first character
+        mov     bl, [i_pass]
+        jmp     [di]
+.ret:   ret
+
+; SI to the first character that is not a delimiter, also in AL
+i_skip: lodsb
+        cmp     al, 13
+        je      .found
+        cmp     al, ';'
+        je      .found
+        call    i_isdelim
+        je      i_skip
+.found: dec     si
+        ret
+
+i_isdelim:                              ; ZF set if AL separates words
+        cmp     al, ' '
+        je      .ret
+        cmp     al, 9
+        je      .ret
+        cmp     al, '='
+        je      .ret
+        cmp     al, ','
+        je      .ret
+        cmp     al, ';'
+        je      .ret
+        cmp     al, 13
+.ret:   ret
+
+i_upper:
+        cmp     al, 'a'
+        jb      .ret
+        cmp     al, 'z'
+        ja      .ret
+        sub     al, 0x20
+.ret:   ret
+
+; Say what is wrong with this line, DX = text. Keeps nothing but SI.
+i_error:
+        push    si
+        push    dx
+        mov     dx, i_mline
+        mov     ah, 9
+        int     0x21
+        mov     ax, [i_lineno]
+        mov     bx, 10
+        xor     cx, cx
+.div:   xor     dx, dx
+        div     bx
+        push    dx
+        inc     cx
+        or      ax, ax
+        jnz     .div
+.digit: pop     dx
+        add     dl, '0'
+        mov     ah, 2
+        int     0x21
+        loop    .digit
+        mov     dx, i_mcolon
+        mov     ah, 9
+        int     0x21
+        pop     dx
+        int     0x21
+        mov     dx, i_mcrlf
+        int     0x21
+        pop     si
+i_ignore:
+        ret
+
+; Number at SI to AX. Carry if there is none or it is above 255.
+i_number:
+        xor     ax, ax
+        xor     cx, cx
+.next:  mov     cl, [si]
+        sub     cl, '0'
+        jb      .end
+        cmp     cl, 9
+        ja      .end
+        inc     si
+        inc     ch
+        mov     bl, 10
+        mul     bl
+        add     al, cl
+        adc     ah, 0
+        jz      .next
+.bad:   stc
+        ret
+.end:   or      ch, ch
+        jz      .bad
+        clc
+        ret
+
+; ---- settings ----------------------------------------------------------
+i_dofiles:
+        cmp     bl, 3
+        je      i_ignore
+        call    i_number
+        jc      i_badvalue
+        cmp     al, 8
+        jb      i_badvalue
+        cmp     al, NFILES
+        jae     .set
+        mov     al, NFILES
+.set:   mov     [i_files], al
+        ret
+i_badvalue:                             ; said in pass 2, with all other errors
+        mov     dx, i_mvalue
+        cmp     byte [i_pass], 2
+        jne     i_ignore
+        jmp     i_error
+
+i_dobuffers:
+        cmp     bl, 3
+        je      i_ignore
+        call    i_number
+        jc      i_badvalue
+        dec     al
+        cmp     al, 99
+        jae     i_badvalue
+        inc     al
+        mov     [i_buffers], al
+        ret
+
+i_dolastdrive:
+        cmp     bl, 3
+        je      i_ignore
+        sub     al, 'A' - 1
+        jbe     i_badvalue
+        cmp     al, 26
+        ja      i_badvalue
+        mov     [i_lastdrive], al
+        ret
+
+i_dobreak:
+        cmp     bl, 3
+        je      i_ignore
+        mov     dl, 1
+        cmp     word [si], 'ON'
+        je      .set
+        dec     dx
+        cmp     word [si], 'OF'
+        jne     i_badvalue
+.set:   mov     ax, 0x3301
+        int     0x21
+        ret
+
+i_dolater:
+        mov     dx, i_mlater
+        cmp     bl, 2
+        je      i_error
+        ret
+
+i_doshell:
+        cmp     bl, 1
+        jne     i_ignore
+        mov     byte [i_hasshell], 1
+        mov     di, i_shell
+        call    i_getpath
+.blank: mov     al, [si]
+        inc     si
+        cmp     al, ' '
+        je      .blank
+        dec     si
+        mov     di, i_stail
+        jmp     i_gettail
+
+; File name at SI to DI, zero-terminated
+i_getpath:
+        mov     cx, 127
+.next:  mov     al, [si]
+        cmp     al, '/'
+        je      .end
+        call    i_isdelim
+        je      .end
+        inc     si
+        stosb
+        loop    .next
+.end:   mov     byte [di], 0
+        ret
+
+; The rest of the line at SI to DI as a command tail
+i_gettail:
+        mov     bx, di
+        inc     di
+        xor     cx, cx
+.next:  lodsb
+        stosb
+        cmp     al, 13
+        je      .end
+        inc     cx
+        cmp     cl, 126
+        jb      .next
+        mov     byte [di], 13
+.end:   mov     [bx], cl
+        ret
+
+; ---- programs ----------------------------------------------------------
+i_doinstall:
+        cmp     bl, 3
+        jne     i_ignore
+        mov     di, i_path
+        call    i_getpath
+        mov     di, i_tail
+        call    i_gettail
+        push    ds
+        mov     ds, [cs:i_psp]
+        mov     ax, ds
+        add     ax, SHELLENV
+        pop     ds
+        mov     bx, i_parm
+        mov     [bx], ax
+        mov     word [bx + 2], i_tail
+        mov     [bx + 4], cs
+        mov     ax, [i_psp]
+        mov     [bx + 8], ax
+        mov     [bx + 12], ax
+        mov     dx, i_path
+        mov     ax, 0x4B00
+        int     0x21
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        cld
+        jc      i_missing
+        ret
+i_missing:
+        mov     dx, i_mmissing
+        jmp     i_error
+
+; ---- drivers -----------------------------------------------------------
+i_dodevice:
+        cmp     bl, 2
+        je      .go
+        ret
+.go:    cmp     word [si], 'SI'         ; DEVICEHIGH SIZE=n file
+        jne     .file
+        cmp     word [si + 2], 'ZE'
+        jne     .file
+        cmp     byte [si + 4], '='
+        jne     .file
+        add     si, 5
+.size:  lodsb
+        call    i_isdelim
+        jne     .size
+        dec     si
+        call    i_skip
+.file:  mov     [i_drvline], si
+        mov     di, i_path
+        call    i_getpath
+        mov     dx, i_path              ; how big is it?
+        mov     ax, 0x3D00
+        int     0x21
+        jc      i_missing
+        mov     bx, ax
+        xor     cx, cx
+        xor     dx, dx
+        mov     ax, 0x4202
+        int     0x21
+        push    ax
+        push    dx
+        mov     ah, 0x3E
+        int     0x21
+        pop     dx
+        pop     ax
+        add     ax, 15
+        adc     dx, 0
+        mov     cx, 4
+.paras: shr     dx, 1
+        rcr     ax, 1
+        loop    .paras
+        or      ax, ax
+        jz      i_missing
+        inc     ax
+        mov     cx, ax                  ; load it into the largest block
+        mov     bx, 0xFFFF
+        mov     ah, 0x48
+        int     0x21
+        mov     dx, i_mmemory
+        cmp     bx, cx
+        jb      i_error
+        mov     [i_size], bx
+        mov     ah, 0x48
+        int     0x21
+        inc     ax                      ; a paragraph for its name, see below
+        dec     word [i_size]
+        mov     [i_start], ax
+        mov     [i_end], ax
+        mov     [i_hdr + 2], ax
+        mov     word [i_hdr], 0
+        mov     bx, i_parm
+        mov     [bx], ax
+        mov     [bx + 2], ax
+        mov     dx, i_path
+        mov     ax, 0x4B03
+        int     0x21
+        jnc     .header
+        call    .free
+        jmp     i_missing
+.free:  mov     ax, [i_start]
+        dec     ax
+        mov     es, ax
+        mov     ah, 0x49
+        int     0x21
+        push    cs
+        pop     es
+        ret
+
+.header:                                ; one file may hold several drivers
+        call    i_initdrv
+        les     di, [i_hdr]
+        mov     bx, [es:di]             ; linking overwrites this
+        push    bx
+        jc      .skip
+        call    i_linkdrv
+.skip:  push    cs
+        pop     es
+        pop     bx
+        mov     [i_hdr], bx
+        cmp     bx, 0xFFFF
+        jne     .header
+
+        mov     dx, [i_start]           ; keep what they asked for
+        mov     bx, [i_end]
+        sub     bx, dx
+        jz      .free
+        dec     dx
+        mov     es, dx
+        push    bx
+        inc     bx
+        mov     ah, 0x4A
+        int     0x21
+        pop     bx
+        ; The block belongs to DOS now. As in MS-DOS, its name is SD and the
+        ; driver has a control block of its own inside: D, segment, size, name.
+        mov     ax, dx
+        dec     ax
+        mov     es, ax
+        mov     word [es:1], 8
+        mov     word [es:8], 'SD'
+        mov     es, dx
+        inc     dx
+        mov     byte [es:0], 'D'
+        mov     [es:1], dx
+        mov     [es:3], bx
+        mov     si, i_path              ; under its file name
+        mov     bx, si
+.name:  lodsb
+        cmp     al, '\'
+        je      .part
+        cmp     al, ':'
+        jne     .char
+.part:  mov     bx, si
+.char:  or      al, al
+        jnz     .name
+        mov     si, bx
+        mov     di, 8
+        mov     cx, 8
+.store: lodsb
+        cmp     al, '.'
+        je      .pad
+        or      al, al
+        jz      .pad
+        stosb
+        loop    .store
+        jmp     short .done
+.pad:   xor     al, al
+        rep     stosb
+.done:  push    cs
+        pop     es
+        ret
+
+; Let the driver at [i_hdr] start up. Carry if it does not want to stay.
+i_initdrv:
+        mov     bx, i_req
+        mov     di, bx
+        mov     cx, 13
+        xor     ax, ax
+        rep     stosw
+        mov     byte [bx + REQ.len], 24
+        mov     ax, [i_start]           ; end of the memory it could have
+        add     ax, [i_size]
+        mov     [bx + 16], ax
+        mov     ax, [i_drvline]
+        mov     [bx + 18], ax
+        mov     [bx + 20], cs
+        call    i_freeslot
+        mov     [bx + 22], al
+        les     di, [i_hdr]
+        mov     ax, [es:di + 6]
+        mov     [i_call], ax
+        mov     [i_call + 2], es
+        mov     ax, [es:di + 8]
+        mov     [i_call2], ax
+        mov     [i_call2 + 2], es
+        push    cs
+        pop     es
+        push    bp
+        call    far [i_call]
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        mov     bx, i_req
+        call    far [i_call2]
+        pop     bp
+        sti
+        cld
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        mov     bx, i_req
+        test    byte [bx + REQ.status + 1], 0x80
+        jnz     .no
+        mov     ax, [bx + 14]           ; first byte it does not need
+        add     ax, 15
+        rcr     ax, 1
+        mov     cl, 3
+        shr     ax, cl
+        add     ax, [bx + 16]
+        cmp     ax, [i_start]
+        jbe     .no
+        mov     cx, [i_start]
+        add     cx, [i_size]
+        cmp     ax, cx
+        jbe     .fits
+        mov     ax, cx
+.fits:  les     di, [i_hdr]             ; a disk driver without disks goes
+        test    byte [es:di + 5], 0x80
+        push    cs
+        pop     es
+        jnz     .stay
+        cmp     byte [bx + 13], 0
+        je      .no
+.stay:  mov     [i_end], ax
+        clc
+        ret
+.no:    stc
+        ret
+
+; First drive letter for a driver: C: or behind all others. AL = 0 for A:.
+i_freeslot:
+        push    cx
+        push    di
+        push    ds
+        mov     ax, DOSSEG
+        mov     ds, ax
+        mov     di, units + (NDRIVES - 1) * UNIT_size
+        mov     al, NDRIVES
+.next:  cmp     byte [di + UNIT.bios], 0xFF
+        jne     .found
+        sub     di, UNIT_size
+        dec     al
+        cmp     al, 2
+        ja      .next
+.found: pop     ds
+        pop     di
+        pop     cx
+        ret
+
+; Make the driver at [i_hdr] part of the system
+i_linkdrv:
+        les     di, [i_hdr]
+        mov     ax, DOSSEG
+        mov     ds, ax
+        mov     ax, [dev_nul]           ; right behind NUL: found first
+        mov     [es:di], ax
+        mov     ax, [dev_nul + 2]
+        mov     [es:di + 2], ax
+        mov     [dev_nul], di
+        mov     [dev_nul + 2], es
+        mov     ax, [es:di + 4]
+        or      ax, ax
+        jns     .disks
+        test    al, 3
+        jz      .nocon
+        mov     [lol_con], di
+        mov     [lol_con + 2], es
+.nocon: test    al, 8
+        jz      .ret
+        mov     [lol_clock], di
+        mov     [lol_clock + 2], es
+.ret:   push    cs
+        pop     ds
+        ret
+
+.disks: mov     cl, [cs:i_req + 13]
+        mov     [es:di + 10], cl
+        xor     ch, ch
+        xor     bx, bx                  ; BX = its unit
+.unit:  push    cx
+        call    i_freeslot
+        mov     dx, i_mletters
+        cmp     al, NDRIVES
+        jae     .error
+        les     si, [cs:i_req + 18]     ; table of pointers to the parameters
+        add     si, bx
+        add     si, bx
+        mov     si, [es:si]             ; ES:SI = parameters
+        mov     dx, i_msectors
+        cmp     word [es:si], 512
+        jne     .error
+        mov     dl, al
+        mov     ah, UNIT_size
+        mul     ah
+        mov     di, ax
+        mov     byte [di + units + UNIT.bios], FOREIGN
+        mov     al, dl
+        push    bx
+        call    i_dpb                   ; BX = DPB
+        mov     di, bx
+        pop     bx
+        mov     [di + DPB.unit], bl
+        mov     ax, [es:si + 3]
+        mov     [di + DPB.reserved], ax
+        mov     al, [es:si + 10]
+        mov     [di + DPB.media], al
+        mov     ax, [cs:i_hdr]
+        mov     [di + DPB.dev], ax
+        mov     ax, [cs:i_hdr + 2]
+        mov     [di + DPB.dev + 2], ax
+        mov     al, dl
+        call    i_cds
+        inc     dl
+        cmp     [lastdrive], dl
+        jae     .last
+        mov     [lastdrive], dl
+.last:  inc     byte [nblock]
+        mov     word [di + DPB.next], 0xFFFF
+        mov     word [di + DPB.next + 2], 0xFFFF
+        mov     si, lol_dpb             ; all DPBs are in our segment
+.walk:  cmp     word [si], 0xFFFF
+        je      .append
+        mov     si, [si]
+        add     si, DPB.next
+        jmp     .walk
+.append:
+        mov     [si], di
+        mov     [si + 2], ds
+.more:  inc     bx
+        pop     cx
+        dec     cx
+        jz      .ret
+        jmp     .unit
+.error: push    bx
+        push    ds
+        push    cs
+        pop     ds
+        call    i_error
+        pop     ds
+        pop     bx
+        jmp     .more
+
+; ------------------------------------------------------------------------
+i_words:
+        db      'DEVICE', 0
+        dw      i_dodevice
+        db      'DEVICEHIGH', 0
+        dw      i_dodevice
+        db      'INSTALL', 0
+        dw      i_doinstall
+        db      'SHELL', 0
+        dw      i_doshell
+        db      'FILES', 0
+        dw      i_dofiles
+        db      'BUFFERS', 0
+        dw      i_dobuffers
+        db      'LASTDRIVE', 0
+        dw      i_dolastdrive
+        db      'BREAK', 0
+        dw      i_dobreak
+        db      'COUNTRY', 0
+        dw      i_dolater
+        db      'DRIVPARM', 0
+        dw      i_dolater
+        db      'REM', 0
+        dw      i_ignore
+        db      'COMMENT', 0
+        dw      i_ignore
+        db      'DOS', 0                ; harmless: there is nothing to do
+        dw      i_ignore
+        db      'FCBS', 0
+        dw      i_ignore
+        db      'STACKS', 0
+        dw      i_ignore
+        db      'SWITCHES', 0
+        dw      i_ignore
+        db      'MULTITRACK', 0
+        dw      i_ignore
+        db      0
+
+i_mline:        db 'CONFIG.SYS line $'
+i_mcolon:       db ': $'
+i_mcrlf:        db 13, 10, '$'
+i_munknown:     db 'unknown command$'
+i_mvalue:       db 'bad value$'
+i_mlater:       db 'not supported yet$'
+i_mmissing:     db 'bad or missing file$'
+i_mmemory:      db 'not enough memory$'
+i_mletters:     db 'no drive letter left$'
+i_msectors:     db 'only sectors of 512 bytes are supported$'
+i_cfgname:      db 'CONFIG.SYS', 0
+i_hasshell:     db 0
+i_files:        db NFILES
+i_buffers:      db NBUFS
+i_lastdrive:    db NDRIVES
+i_stail:        db 2, '/P', 13
+                times 128 db 0
+i_shell:        db 'A:\COMMAND.COM', 0
+                times 114 db 0
+i_parm:         dw 0, i_tail, 0, PSP.fcb1, 0, PSP.fcb2, 0

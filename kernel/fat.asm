@@ -419,7 +419,7 @@ canon:  mov     byte [pathbuf], 0
 cdsptr: push    ax                      ; AL = drive, returns BX = its CDS
         mov     ah, CDS_size
         mul     ah
-        add     ax, cds
+        add     ax, [lol_cds]
         mov     bx, ax
         pop     ax
         ret
@@ -481,8 +481,8 @@ walk:   mov     byte [isroot], 0
 .last:  clc
         ret
 
-; Full lookup of the path at ES:SI. On success either [found_dev] is the
-; offset of a device header and DX its segment, or [isroot] is set, or dentry
+; Full lookup of the path at ES:SI. On success either [found_dev] and DX are
+; the segment of a device header and [found_ofs] its offset, or [isroot] is set, or dentry
 ; holds the entry. Carry and AX on failure.
 lookup: mov     word [found_dev], 0
         mov     byte [canbenew], 0
@@ -513,7 +513,7 @@ lookup: mov     word [found_dev], 0
 .ok:    clc
 .ret:   ret
 
-; Is name11 a character device? Sets [found_dev], DX; carry if not.
+; Is name11 a character device? Sets [found_dev], [found_ofs], DX; carry if not.
 finddev:
         push    es
         mov     dx, ds
@@ -533,7 +533,8 @@ finddev:
         pop     es
         stc
         ret
-.found: mov     [found_dev], bx
+.found: mov     [found_dev], dx
+        mov     [found_ofs], bx
         pop     es
         clc
         ret

@@ -10,10 +10,9 @@ init:
         mov     cl, 6
         shl     ax, cl
         mov     [cs:i_top], ax
-        mov     bx, init_end + 15
+        mov     bx, i_cfg + CFGMAX + 1 + 15
         mov     cl, 4
         shr     bx, cl
-        add     bx, 0x40                ; stack
         sub     ax, bx
         mov     es, ax
         push    cs
@@ -32,12 +31,16 @@ init:
         mov     ax, cs
         cli
         mov     ss, ax
-        mov     sp, init_end + 0x400
+        mov     sp, i_cfg
         sti
         ; HEAD and CODE and DATA still sit at segment BP. The final CODE
         ; may overlap the loaded one, so move that up first.
+        mov     bx, section.INIT.start + 15
+        mov     cl, 4
+        shr     bx, cl
         mov     ax, cs
-        sub     ax, 0x1000
+        sub     ax, bx
+        dec     ax                      ; see i_layout
         mov     es, ax                  ; ES = scratch copy of the image
         mov     ds, bp
         xor     si, si
@@ -70,32 +73,13 @@ init:
         mov     [upcase_seg], es
         mov     [cs:i_code], es
 
-        ; sector buffers and the memory arena follow
+        ; tables, buffers and memory blocks follow, see i_layout
         mov     ax, code_end - code_begin + 15
         mov     cl, 4
         shr     ax, cl
         add     ax, bx
-        mov     [buf_seg], ax
-        add     ax, NBUFS * 32
-        mov     [first_mcb], ax
-        mov     es, ax
-        mov     byte [es:0], 'Z'
-        mov     word [es:1], 0
-        mov     bx, [cs:i_top]
-        sub     bx, ax
-        dec     bx
-        mov     [es:3], bx
-
-        mov     di, bufs
-        mov     cx, NBUFS
-.buf:   mov     byte [di], 0xFF
-        add     di, 8
-        loop    .buf
-        mov     word [sft_table], 0xFFFF
-        mov     word [sft_table + 2], 0xFFFF
-        mov     word [sft_table + 4], NFILES
+        mov     [cs:i_tables], ax
         mov     byte [switchar], '/'
-        mov     byte [breakflag], 0
 
         ; interrupt vectors
         xor     ax, ax
@@ -141,29 +125,228 @@ init:
 
         call    i_drives
         call    i_clock
+        mov     ah, 0x88                ; an XT does not know this call
+        stc
+        int     0x15
+        jc      .noext
+        mov     [extmem], ax
+.noext:
 
-        ; the kernel's own program: a PSP with stack, parent of the shell
+        ; CONFIG.SYS needs a working DOS to be read, and then changes where
+        ; things are, so that part is done twice
+        call    i_layout
+        mov     dx, i_banner
+        mov     ah, 9
+        int     0x21
+        call    i_defshell
+        call    i_readcfg
+        jc      .noconfig
+        mov     al, 1
+        call    i_parse
+        mov     ax, DOSSEG
+        mov     ds, ax
+        call    i_layout
+        mov     al, 2
+        call    i_parse
+        mov     bx, 4                   ; there may be a new CON
+.close: mov     ah, 0x3E
+        int     0x21
+        dec     bx
+        jns     .close
+        call    i_handles
+        mov     dx, i_shell             ; must exist
+        mov     ax, 0x3D00
+        int     0x21
+        jnc     .shell
+        cmp     byte [i_hasshell], 0
+        je      .noconfig
+        call    i_defshell
+        mov     word [i_stail], '/' * 256 + 2
+        mov     word [i_stail + 2], 13 * 256 + 'P'
+        mov     dx, i_noshell
+        mov     ah, 9
+        int     0x21
+        jmp     short .noconfig
+.shell: mov     bx, ax
+        mov     ah, 0x3E
+        int     0x21
+.noconfig:
+        mov     ax, [i_psp]             ; tail and environment for the shell
+        mov     es, ax
+        mov     si, i_stail
+        mov     di, PSP.tail
+        mov     cx, 64
+        rep     movsw
+        add     ax, SHELLENV
+        mov     es, ax
+        xor     di, di
+        mov     si, i_comspec
+        mov     cx, 8
+        rep     movsb
+        mov     si, i_shell
+.path:  lodsb
+        stosb
+        or      al, al
+        jnz     .path
+        stosb
+        push    cs
+        pop     es
+        mov     al, 3
+        call    i_parse                 ; INSTALL=
+        mov     ax, [i_psp]
+        mov     bx, DOSSEG
+        mov     es, bx
+        mov     [es:shellparm + 4], ax
+        mov     [es:shellparm + 8], ax
+        mov     [es:shellparm + 12], ax
+        mov     dx, ax
+        add     ax, SHELLENV
+        mov     [es:shellparm], ax
+        mov     bx, [i_code]
+        mov     ax, cs                  ; what we sit in is free now
+        dec     ax
+        mov     es, ax
+        cli
+        mov     ss, dx
+        mov     sp, SHELLENV * 16
+        sti
+        mov     word [es:1], 0
+        push    bx
+        mov     ax, shell
+        push    ax
+        retf
+
+; Place tables, buffers and memory blocks behind the code, sized as in i_files,
+; i_buffers and i_lastdrive. Then make the kernel's own program: a PSP with a
+; stack and an environment, parent of the shell. Call with DS = DOS data,
+; returns with DS = ES = CS.
+i_layout:
+        mov     di, [cs:i_tables]
+        sub     di, DOSSEG
+        mov     cl, 4
+        shl     di, cl
+        push    ds
+        pop     es
+        mov     al, [cs:i_lastdrive]
+        mov     [lastdrive], al
+        cmp     al, NDRIVES
+        jae     .cds
+        mov     al, NDRIVES
+.cds:   mov     ah, CDS_size
+        mul     ah
+        mov     cx, ax
+        mov     [lol_cds], di
+        xor     al, al
+        rep     stosb
+        push    di
+        xor     dl, dl
+        mov     bx, units
+.drive: cmp     byte [bx + UNIT.bios], 0xFF
+        je      .nodrive
+        mov     al, dl
+        call    i_cds
+        inc     ax
+        cmp     [lastdrive], al
+        jae     .nodrive
+        mov     [lastdrive], al
+.nodrive:
+        add     bx, UNIT_size
+        inc     dl
+        cmp     dl, NDRIVES
+        jb      .drive
+        mov     di, sft_table
+        mov     cx, 6 + SFT_size * NFILES
+        xor     al, al
+        rep     stosb
+        pop     di
+        mov     word [sft_table], 0xFFFF
+        mov     word [sft_table + 2], 0xFFFF
+        mov     word [sft_table + 4], NFILES
+        mov     al, [cs:i_files]
+        mov     [nfiles], al
+        sub     al, NFILES
+        jz      .nomore
+        mov     [sft_table], di
+        mov     [sft_table + 2], ds
+        lea     bx, [di + 6 - NFILES * SFT_size]
+        mov     [sft2], bx
+        mov     word [di], 0xFFFF
+        mov     word [di + 2], 0xFFFF
+        xor     ah, ah
+        mov     [di + 4], ax
+        add     di, 6
+        mov     ah, SFT_size
+        mul     ah
+        mov     cx, ax
+        xor     al, al
+        rep     stosb
+.nomore:
+        inc     di
+        and     di, ~1
+        mov     [bufs], di
+        mov     al, [cs:i_buffers]
+        xor     ah, ah
+        mov     [lol_bufs], ax
+        mov     cx, ax
+.buf:   mov     byte [di], 0xFF
+        add     di, 8
+        loop    .buf
+        mov     [bufs_end], di
+        mov     bx, ax
+        mov     cl, 5
+        shl     bx, cl
+        lea     ax, [di + 15]
+        mov     cl, 4
+        shr     ax, cl
+        add     ax, DOSSEG
+        mov     [buf_seg], ax
+        add     ax, bx
+        ; one free block, and one for this code at the end of memory
+        mov     [first_mcb], ax
+        mov     es, ax
+        mov     bx, cs
+        dec     bx
+        mov     byte [es:0], 'M'
+        mov     word [es:1], 0
+        mov     cx, bx
+        sub     cx, ax
+        dec     cx
+        mov     [es:3], cx
+        mov     es, bx
+        mov     byte [es:0], 'Z'
+        mov     word [es:1], 8
+        mov     ax, [cs:i_top]
+        sub     ax, bx
+        dec     ax
+        mov     [es:3], ax
+
         mov     word [cur_psp], 8       ; owner "DOS"
-        mov     bx, 0x30
+        mov     bx, SHELLENV + 10       ; COMSPEC= and 128 bytes of path
         call    i_calln
         dw      mem_alloc
         mov     dx, ax
+        mov     [cs:i_psp], ax
         push    dx
         mov     [cur_psp], ax           ; its own parent
         call    i_calln
         dw      makepsp
         pop     dx
-        mov     es, dx
+        mov     bx, dx                  ; its block is marked like MS-DOS's own
+        dec     bx
+        mov     es, bx
+        mov     word [es:1], 8
+        mov     word [es:8], 'SC'
+        mov     word [es:10], 0
         mov     word [dta], 0x80
         mov     [dta + 2], dx
-        cli                             ; INT 21h works from here on
-        mov     ss, dx
-        mov     sp, 0x300
-        sti
-        mov     dx, i_con               ; handles 0, 1, 2
-        mov     ax, 0x3D02
         push    cs
         pop     ds
+        push    cs                      ; INT 21h works from here on
+        pop     es
+
+i_handles:                              ; handles 0 to 4
+        mov     dx, i_con
+        mov     ax, 0x3D02
         int     0x21
         mov     bx, ax
         mov     ah, 0x45
@@ -176,14 +359,18 @@ init:
         mov     dx, i_prn
         mov     ax, 0x3D01
         int     0x21
-        mov     dx, i_banner
-        mov     ah, 9
+        ret
+
+i_defshell:                             ; the default, on the boot drive
+        mov     si, i_default
+        mov     di, i_shell + 1
+        mov     cx, i_defend - i_default
+        rep     movsb
+        mov     ah, 0x19
         int     0x21
-        mov     ax, [cs:i_code]
-        push    ax
-        mov     ax, shell
-        push    ax
-        retf
+        add     al, 'A'
+        mov     [i_shell], al
+        ret
 
 ; Call a near routine in the resident code: its offset follows the CALL.
 ; The routine returns to a RETF there, which returns here. Destroys SI.
@@ -233,7 +420,7 @@ i_drives:
 .floppy:
         mov     [di + UNIT.bios], dl
         mov     al, dl
-        call    .dpb
+        call    i_dpb
         inc     dl
         add     di, UNIT_size
         loop    .floppy
@@ -253,7 +440,7 @@ i_drives:
         and     al, 0x7F
         cmp     al, bl
         jae     .done
-        call    .partitions
+        call    i_partitions
         inc     dl
         cmp     dl, 0x82
         jb      .disk
@@ -287,9 +474,8 @@ i_drives:
         mov     [bootdrive], al
         ret
 
-.dpb:   ; drive AL exists: prepare its DPB and current directory
-        push    ax
-        push    bx
+; Drive AL exists: prepare its DPB, return it in BX
+i_dpb:  push    ax
         push    dx
         mov     dl, al
         mov     ah, DPB_size
@@ -301,18 +487,28 @@ i_drives:
         mov     word [bx + DPB.dev], dev_block
         mov     [bx + DPB.dev + 2], ds
         mov     byte [bx + DPB.stale], 0xFF
-        mov     al, CDS_size
-        push    bx
-        mul     dl
-        mov     bx, ax
-        add     bx, cds
+        pop     dx
         pop     ax
+        ret
+
+; and its current directory. Keeps everything.
+i_cds:  push    ax
+        push    bx
+        push    dx
+        mov     dl, al
+        mov     ah, CDS_size
+        mul     ah
+        mov     bx, ax
+        add     bx, [lol_cds]
+        mov     al, DPB_size
+        mul     dl
+        add     ax, dpbs
+        mov     [bx + CDS.dpb], ax
+        mov     [bx + CDS.dpb + 2], ds
         add     dl, 'A'
         mov     [bx + CDS.path], dl
         mov     word [bx + CDS.path + 1], ':\'
         mov     word [bx + CDS.attr], 0x4000
-        mov     [bx + CDS.dpb], ax
-        mov     [bx + CDS.dpb + 2], ds
         mov     word [bx + CDS.rootofs], 2
         pop     dx
         pop     bx
@@ -321,7 +517,7 @@ i_drives:
 
 ; Units for the FAT partitions of BIOS disk DL, from DI on. Sectors on the
 ; first track only are used, so plain CHS addresses from the table will do.
-.partitions:
+i_partitions:
         mov     word [cs:i_base], 0     ; start of the extended partition
         mov     word [cs:i_base + 2], 0
         mov     word [cs:i_this], 0     ; start of the current table
@@ -358,7 +554,7 @@ i_drives:
         sub     ax, units
         mov     bl, UNIT_size
         div     bl
-        call    .dpb
+        call    i_dpb
         add     di, UNIT_size
 .nofat: add     si, 16
         loop    .entry
@@ -459,6 +655,13 @@ i_vectors:
 i_con:  db      'CON', 0
 i_aux:  db      'AUX', 0
 i_prn:  db      'PRN', 0
+i_comspec:
+        db      'COMSPEC='
+i_default:
+        db      ':\COMMAND.COM', 0
+i_defend:
+i_noshell:
+        db      'SHELL= not found, using COMMAND.COM', 13, 10, '$'
 i_banner:
         db      'LionsDOS 0.2', 13, 10, '$'
 i_drive:        db 0
@@ -466,4 +669,24 @@ i_top:          dw 0
 i_code:         dw 0
 i_base:         dd 0
 i_this:         dd 0
+i_tables:       dw 0                    ; segment behind the code
+i_psp:          dw 0
+        %include "config.asm"
 init_end:
+        absolute init_end
+i_pass:         resb 1
+i_lineno:       resw 1
+i_drvline:      resw 1
+i_size:         resw 1                  ; driver: room, first and last segment
+i_start:        resw 1
+i_end:          resw 1
+i_hdr:          resw 2
+i_call:         resw 2
+i_call2:        resw 2
+i_req:          resb 26
+i_path:         resb 128
+i_tail:         resb 130
+i_text:         resb MAXLINE + 2
+                alignb 2
+                resb 0x600
+i_cfg:                                  ; above the stack

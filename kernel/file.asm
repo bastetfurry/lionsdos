@@ -20,12 +20,11 @@ newhandle:
 
 ; Free SFT entry: SI = entry, AL = its number
 newsft: xor     al, al
-        mov     si, sfts
-.next:  cmp     word [si + SFT.refs], 0
+.next:  call    sftptr
+        cmp     word [si + SFT.refs], 0
         je      newhandle.ok
         inc     ax
-        add     si, SFT_size
-        cmp     al, NFILES
+        cmp     al, [nfiles]
         jb      .next
         jmp     newhandle.none
 
@@ -53,7 +52,7 @@ openpath:
         stc
 .ret:   ret
 
-; New SFT entry with mode BL for dentry, or for the device DX:[found_dev]
+; New SFT entry with mode BL for dentry, or for the device [found_dev], DX
 mksft:  push    dx
         call    newsft
         pop     dx
@@ -76,9 +75,9 @@ mksft:  push    dx
         mov     cx, 11
         rep     movsb
         pop     si
-        mov     bx, [found_dev]
-        or      bx, bx
-        jz      .file
+        cmp     word [found_dev], 0
+        je      .file
+        mov     bx, [found_ofs]
         mov     [si + SFT.dev], bx
         mov     [si + SFT.dev + 2], dx
         mov     es, dx
@@ -113,8 +112,28 @@ mksft:  push    dx
         mov     [si + SFT.dirsec + 2], ax
         mov     al, [dentidx]
         mov     [si + SFT.diridx], al
-.done:  pop     ax
+.done:  mov     al, 13
+        call    devnotify
+        pop     ax
         clc
+.ret:   ret
+
+; Tell the device of SFT SI, if it wants to know, that it has been opened
+; (AL = 13) or closed (14). Keeps all but AL.
+devnotify:
+        test    byte [si + SFT.info], 0x80
+        jz      .ret
+        test    byte [si + SFT.info + 1], 8
+        jz      .ret
+        push    dx
+        push    si
+        mov     dx, [si + SFT.dev + 2]
+        mov     si, [si + SFT.dev]
+        push    ax
+        call    chardev
+        pop     ax
+        pop     si
+        pop     dx
 .ret:   ret
 
 fn_open:                                ; 3D
@@ -156,6 +175,8 @@ closesft:
         call    updatesft
         pushf
         push    ax
+        mov     al, 14
+        call    devnotify
         dec     word [si + SFT.refs]
         pop     ax
         popf
@@ -481,6 +502,8 @@ fn_ioctl:                               ; 44
         cmp     cl, 1
         jb      .get
         je      .set
+        cmp     cl, 3
+        jbe     .control
         cmp     cl, 6
         je      .instat
         cmp     cl, 7
@@ -498,6 +521,62 @@ fn_ioctl:                               ; 44
         or      dl, 0x80
         mov     [si + SFT.info], dl
         jmp     ok
+.control:                               ; 02, 03: whatever the driver makes of it
+        mov     al, 3
+        cmp     cl, 2
+        je      .ask
+        mov     al, 12
+.ask:   mov     bx, 0x4000
+        mov     cx, [bp + R.cx]
+        mov     di, dx
+        call    .driver
+        jc      .fail
+        mov     ax, [conreq + REQ.count]
+        jmp     ok_ax
+.generic:                               ; 0C, 10: CH = category, CL = function
+        push    ax
+        call    getsft
+        pop     di
+        jc      .fail
+        mov     bx, 0x0040
+        xchg    ax, di
+        cmp     al, 0x0C
+        mov     al, 19
+        je      .query
+        mov     bl, 0x80
+        mov     al, 25
+.query: xchg    cl, ch
+        mov     [conreq + 13], cx
+        mov     cx, [bp + R.si]
+        mov     [conreq + 15], cx
+        mov     cx, [bp + R.di]
+        mov     [conreq + 17], cx
+        mov     [conreq + 19], dx
+        mov     [conreq + 21], es
+        call    .device
+        jc      .fail
+        jmp     ok
+.device:                                ; DX:SI = device, if it can do BX
+        test    byte [si + SFT.info], 0x80
+        jz      .cannot
+        mov     dx, [si + SFT.dev + 2]
+        mov     si, [si + SFT.dev]
+        push    es
+        mov     es, dx
+        test    [es:si + 4], bx
+        pop     es
+        jz      .cannot
+        jmp     devsend
+.driver:
+        mov     [conreq + REQ.buf], di
+        mov     [conreq + REQ.buf + 2], es
+        mov     [conreq + REQ.count], cx
+        call    .device
+        ret
+.cannot:
+        mov     ax, E_FUNC
+        stc
+        ret
 .instat:
         test    byte [si + SFT.info], 0x80
         jz      .infile
@@ -524,7 +603,11 @@ fn_ioctl:                               ; 44
         mov     al, 0xFF
 .stat:  mov     [bp + R.ax], al
         jmp     ok
-.drive: cmp     al, 10
+.drive: cmp     al, 0x0C
+        je      .generic
+        cmp     al, 0x10
+        je      .generic
+        cmp     al, 10
         je      .remotefile
         cmp     al, 9
         ja      .func
@@ -537,13 +620,26 @@ fn_ioctl:                               ; 44
         je      .remote
         mov     bx, [dpb]               ; 08: is the disk fixed?
         mov     al, UNIT_size
-        mul     byte [bx + DPB.unit]
+        mul     byte [bx + DPB.drive]
         mov     bx, ax
         xor     ax, ax
+        cmp     byte [units + bx + UNIT.bios], FOREIGN
+        je      .askdisk
         cmp     byte [units + bx + UNIT.bios], 0x80
         jb      .fixed
         inc     ax
 .fixed: jmp     ok_ax
+.askdisk:
+        mov     bx, [dpb]
+        les     si, [bx + DPB.dev]
+        test    byte [es:si + 5], 8     ; can it tell?
+        jz      .func
+        mov     byte [ioreq + REQ.cmd], 15
+        call    diskreq
+        mov     al, ah                  ; "busy" means fixed
+        shr     al, 1
+        and     ax, 1
+        jmp     ok_ax
 .remote:
         mov     word [bp + R.dx], 0x0800        ; a local disk
         jmp     ok
@@ -562,6 +658,8 @@ fn_dup:                                 ; 45
         jc      .fail
         mov     [es:di], cl
         inc     word [si + SFT.refs]
+        mov     al, 13
+        call    devnotify
         mov     ax, bx
         jmp     ok_ax
 .fail:  jmp     fail
@@ -587,6 +685,8 @@ fn_dup2:                                ; 46
         les     bx, [es:PSP.jftptr]
         mov     [es:bx + di], cl
         inc     word [si + SFT.refs]
+        mov     al, 13
+        call    devnotify
 .ok:    jmp     ok
 .bad:   mov     ax, E_HANDLE
 .fail:  jmp     fail
@@ -874,7 +974,8 @@ fn_setdrv:                              ; 0E
         cmp     byte [units + bx + UNIT.bios], 0xFF
         je      .count
         mov     [curdrive], dl
-.count: mov     byte [bp + R.ax], NDRIVES
+.count: mov     al, [lastdrive]
+        mov     [bp + R.ax], al
         ret
 fn_getdrv:                              ; 19
         mov     al, [curdrive]
@@ -1021,9 +1122,7 @@ absdisk:
         call    dropbufs
         mov     byte [di + DPB.stale], 0xFF
 .go:    pop     di
-        mov     word [ioreq + REQ.sector], 0xFFFF
-        mov     [ioreq + REQ.bigsec], ax
-        mov     [ioreq + REQ.bigsec + 2], dx
+        call    setsector
         mov     [ioreq + REQ.count], cx
         mov     [ioreq + REQ.buf], di
         mov     [ioreq + REQ.buf + 2], es

@@ -18,9 +18,9 @@ the test suite.
 
 Ordered by how much it seems to matter for games and the programs we want to run.
 
-1. **`CONFIG.SYS` and loadable drivers.** The file is not read. No `DEVICE=`, so
-   no XMS, EMS, `ANSI.SYS` or CD-ROM. `FILES` is fixed at 20, `BUFFERS` at 10,
-   the last drive at `H:`.
+1. **Our own drivers.** `DEVICE=` works with Microsoft's, but we cannot ship
+   those. Missing: `ANSI.SYS`, XMS, EMS, a RAM disk. Also missing in the kernel:
+   `DOS=HIGH`, upper memory, `COUNTRY=`.
 2. **`B:` with one floppy drive.** MS-DOS asks for the other disk; here `B:` does
    not exist.
 3. **Countries and keyboards.** US only: AH=38h knows no other country, AH=65h
@@ -32,7 +32,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 6. **Disk calls for tools:** AH=44h AL=0Dh (parameters, format, verify), AH=69h
    (serial number), AH=53h. `FORMAT` and friends need them.
 7. **Larger disks and more of them.** See "Disks".
-8. **Internals:** INT 2Fh AH=12h, INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
+8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
 9. **External commands.** None exist yet: `FORMAT SYS FDISK CHKDSK MEM ATTRIB
    XCOPY MODE LOADFIX` and the rest.
@@ -45,7 +45,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 01, 02, 06, 08-0B | console | **same** |
 | 07, 0C | read without echo, flush and read | done |
 | 03-05 | serial port, printer | done, COM1 and LPT1 only |
-| 0D, 0E, 19 | flush, choose drive | 0D, 19 **same**; 0E done, always reports 8 drives |
+| 0D, 0E, 19 | flush, choose drive | 0D, 19 **same**; 0E done, returns `LASTDRIVE`, **same** |
 | 0F-17, 21-24, 27, 28 | FCB files | **same** |
 | 18, 1D, 1E, 20, 6B | nothing, on MS-DOS either | 18, 1D, 20, 6B **same** |
 | 1A, 2F | disk transfer area | done, used by every test |
@@ -94,12 +94,14 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 |---|---|
 | 00 | **same** |
 | 01, 06, 07 | done |
-| 02-05 | an error for files and our own disks, **same**; devices with control data: missing |
-| 08 | **same** |
+| 02, 03 | **same** |
+| 04, 05 | an error for our own disks, **same**; loaded disk drivers: missing |
+| 08 | **same**, loaded drivers are asked |
 | 09, 0A | answer "local"; the other flag bits in DX differ |
 | 0B, 0D, 0E, 0F | missing |
-| 0C | **same** as without code page drivers: an error |
-| 10, 11 | **same** for the calls tried: an error |
+| 0C | **same**, e.g. the screen size from `ANSI.SYS` |
+| 10 | done for devices |
+| 11 | **same** for the calls tried: an error |
 
 ## Other interrupts
 
@@ -124,9 +126,38 @@ sharing fields are empty. The path `\DEV\NUL` does not work, `NUL` does.
 | | Status |
 |---|---|
 | Conventional memory, all three allocation strategies | done |
-| Free for programs on a 640 KB PC | 612 KB, nothing loaded high |
-| Upper memory, `DOS=HIGH`, XMS, EMS | missing |
+| Free for programs on a 640 KB PC | about 610 KB, nothing loaded high |
+| XMS, EMS | with a loaded driver |
+| Upper memory, `DOS=HIGH` | missing; `DEVICEHIGH` loads low |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
+
+## CONFIG.SYS
+
+| | Status |
+|---|---|
+| `DEVICE` | **same**: what a driver is told, several drivers in one file, replacing `CON`, RAM disks |
+| `FILES` (8-255) | **same**, but never fewer than 20 |
+| `BUFFERS` (1-99) | **same**; the read-ahead number is ignored |
+| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:` |
+| `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
+| `BREAK` | partly: stored, no effect |
+| `DEVICEHIGH` | loads low |
+| `REM`, `;` | done |
+| `DOS`, `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
+| `COUNTRY`, `DRIVPARM` | missing, says so |
+
+Loaded disks share the drive letters up to `H:` and need 512-byte sectors.
+
+Drivers of MS-DOS 5.00 tried in QEMU, with the same `CONFIG.SYS` on MS-DOS:
+
+| Driver | Seen |
+|---|---|
+| `ANSI.SYS` | cursor, colours, position report, screen size; on the emulated XT, too |
+| `HIMEM.SYS` | `MEM` finds XMS; takes 10 KB more than on MS-DOS if it is the first driver, as it cannot run below 40 KB |
+| `EMM386.EXE` | starts, `MEM` finds EMS |
+| `RAMDRIVE.SYS` | conventional and extended memory, files copied |
+| `SETVER.EXE`, `PRINTER.SYS`, `DISPLAY.SYS` | load; what they do was not tried |
+| `SMARTDRV.SYS` | starts, but had no hard disk to work with |
 
 ## Disks
 
@@ -159,7 +190,7 @@ whole piece. The count returned is too small on both.
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | just run the program |
-| `COMMAND /C`, `/P` | done; `/E:`, `/MSG` and others missing |
+| `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03 |
 

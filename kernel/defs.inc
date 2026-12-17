@@ -2,9 +2,9 @@
 ; Shared constants and structure offsets (MS-DOS 5 layouts).
 
 DOSSEG  equ 0x0060              ; DOS data segment, right above the BIOS data
-NBUFS   equ 10                  ; sector buffers
-NFILES  equ 20                  ; system file table entries
-NDRIVES equ 8                   ; DPB/unit slots; also LASTDRIVE (H:)
+NBUFS   equ 10                  ; sector buffers without BUFFERS=
+NFILES  equ 20                  ; system file table entries without FILES=
+NDRIVES equ 8                   ; DPB/unit slots; LASTDRIVE without LASTDRIVE=
 
 ; caller's registers as copied to the DOS stack, addressed through BP
 struc R
@@ -117,12 +117,15 @@ endstruc
 
 struc UNIT                      ; block driver: one per drive
 .bios:      resb 1              ; BIOS drive number, FF = no such drive
+                                ; FOREIGN = belongs to a loaded driver
 .ticks:     resw 1              ; time of last access, floppies only
 .spt:       resw 1
 .heads:     resw 1
 .hidden:    resd 1
 .serial:    resd 1
 endstruc
+
+FOREIGN equ 0xFE
 
 struc REQ                       ; device driver request
 .len:       resb 1

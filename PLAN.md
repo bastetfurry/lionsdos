@@ -141,9 +141,15 @@ disks' and to an installation by MS-DOS 5, respectively.
 SideKick 1.56 pops up and calculates on the emulated XT; under QEMU it does not
 pop up, on MS-DOS 5 neither. Not checked: sound, the serial line, games on an XT, longer play.
 
+`CONFIG.SYS` is read once and gone through three times: settings, `DEVICE=`,
+`INSTALL=`. Settings come first because the tables they size must lie within
+64 KB of the data segment, below the drivers. The start-up code sits in a memory
+block of its own at the top meanwhile. Microsoft's `ANSI.SYS` and friends are
+only for testing (`testprograms/dos5drv`, unpacked from the MS-DOS 5.00 disks);
+our own are to follow.
+
 Known gaps (all of them: `COMPATIBILITY.md`):
 
-- `CONFIG.SYS` is not read; FILES is fixed at 20, BUFFERS at 10
 - `B:` as a second name for a single floppy drive
 - AH=6Ch ignores the flags "no critical error handler" and "commit after each
   write"
@@ -171,7 +177,7 @@ Small: what a batch file or a bare prompt needs. Done:
 `DIREXIST` is the keyword DR-DOS 7.03 uses.
 
 The resident part takes 960 bytes plus 512 for the environment (MS-DOS 5.00:
-4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 612 KB. The rest sits
+4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program about 610 KB. The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and
 it is loaded again from `COMSPEC`. So commands cost programs no memory.
 
@@ -194,7 +200,7 @@ Later:
    page out.
    *Done when* a homebrew game plays in a browser from static files.
 4. **Usable DOS.** File writing and `COMMAND.COM` and FCBs
-   (*done*), `CONFIG.SYS`, drivers.
+   (*done*), `CONFIG.SYS` with `DEVICE=` (*done*), our own drivers.
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.

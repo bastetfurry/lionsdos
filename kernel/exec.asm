@@ -212,6 +212,8 @@ makepsp:
         jnz     .store
         inc     word [si + SFT.refs]
         mov     cl, al
+        mov     al, 13
+        call    devnotify
 .store: mov     [es:PSP.jft + bx], cl
         inc     bx
         cmp     bx, 20
@@ -794,31 +796,33 @@ ex_start:
 
 ; ---- the first program -------------------------------------------------
 
-; Runs as an ordinary program on a small stack of its own, DS = DOS data
-shell:  mov     ds, [cs:dosds]
-        mov     al, [bootdrive]
-        add     al, '@'
-        mov     [shellpath], al
-        mov     [comspec + 8], al
-        mov     dx, shellpath
+; Runs as an ordinary program on a small stack in its PSP's block. Behind the
+; stack is the environment: COMSPEC=, which is also the path of the shell.
+SHELLENV equ    0x30                    ; in paragraphs, from the PSP
+shell:  mov     es, [cs:dosds]
         mov     bx, shellparm
-        push    ds
-        pop     es
-        mov     [shellparm + 4], ds
-        mov     [shellparm + 8], ds
-        mov     [shellparm + 12], ds
-        mov     ax, ds
-        mov     cl, 4
-        mov     di, comspec             ; our environment must be a segment
-        shr     di, cl
-        add     ax, di
-        mov     [shellparm], ax
+        mov     ds, [es:bx]
+        mov     dx, 8
         mov     ax, 0x4B00
         int     0x21
         mov     ds, [cs:dosds]
+        jnc     .ended
         mov     dx, msg_noshell
-        jc      .say
+        mov     ah, 9
+        int     0x21
+.ended: pushf
+        mov     ds, [shellparm]
+        mov     si, 8
+.name:  lodsb
+        or      al, al
+        jz      .named
+        int     0x29
+        jmp     .name
+.named: mov     ds, [cs:dosds]
         mov     dx, msg_ended
+        popf
+        jnc     .say
+        mov     dx, msg_crlf
 .say:   mov     ah, 9
         int     0x21
         mov     ah, 7

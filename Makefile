@@ -18,6 +18,11 @@ PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
+$(B)/config.com: tests/progs/config.asm tests/progs/log.inc | $(B)
+	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
+	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
+
 $(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -o $@ $<
 
@@ -27,7 +32,7 @@ $(B)/lionsdos.img: $(BINS) tools/mkimage.py
 $(B):
 	mkdir -p $@
 
-test: all $(PROGS) $(B)/t.com
+test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/testdrv.sys
 	python3 tests/test_boot.py -v
 	python3 tests/test_dos.py -v
 

@@ -14,7 +14,7 @@ dirty:  push    ax
         sub     ax, [buf_seg]
         shr     ax, 1
         shr     ax, 1
-        add     ax, bufs
+        add     ax, [bufs]
         mov     bx, ax
         mov     byte [bx + 1], 1
         pop     bx
@@ -44,7 +44,7 @@ flushbuf:
         mov     [dpb], ax
         mov     si, ax
         mov     ax, bx
-        sub     ax, bufs
+        sub     ax, [bufs]
         shl     ax, 1
         shl     ax, 1
         add     ax, [buf_seg]
@@ -89,11 +89,11 @@ flushbuf:
 ; Write all changed buffers. Carry and AX on failure, keeps all else.
 flushall:
         push    bx
-        mov     bx, bufs
+        mov     bx, [bufs]
 .next:  call    flushbuf
         jc      .out
         add     bx, 8
-        cmp     bx, bufs + NBUFS * 8
+        cmp     bx, [bufs_end]
         jb      .next
         clc
 .out:   pop     bx
@@ -109,7 +109,7 @@ droprange:
         push    si
         push    di
         mov     di, [dpb]
-        mov     bx, bufs
+        mov     bx, [bufs]
 .next:  mov     si, [di + DPB.drive]
         xchg    ax, si
         cmp     al, [bx]
@@ -126,7 +126,7 @@ droprange:
         jae     .keep
         mov     byte [bx], 0xFF
 .keep:  add     bx, 8
-        cmp     bx, bufs + NBUFS * 8
+        cmp     bx, [bufs_end]
         jb      .next
         pop     di
         pop     si

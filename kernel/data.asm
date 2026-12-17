@@ -27,11 +27,11 @@ lol_clock:      dw dev_clock, DOSSEG
 lol_con:        dw dev_con, DOSSEG
                 dw 512                  ; largest sector
                 dw bufinfo, DOSSEG
-                dw cds, DOSSEG
+lol_cds:        dw 0, DOSSEG
                 dw fcb_table, DOSSEG
                 dw 0
 nblock:         db 0                    ; block devices
-                db NDRIVES              ; LASTDRIVE
+lastdrive:      db NDRIVES
 dev_nul:        dw dev_con, DOSSEG
                 dw 0x8004, drv_strategy, nul_int
                 db 'NUL     '
@@ -39,10 +39,10 @@ dev_nul:        dw dev_con, DOSSEG
                 dw 0
                 dd 0                    ; SETVER list
                 dw 0, 0
-                dw NBUFS, 1
+lol_bufs:       dw NBUFS, 1
 bootdrive:      db 0                    ; 1 = A:
                 db 0                    ; no 386 moves
-                dw 0                    ; extended memory, KB
+extmem:         dw 0                    ; extended memory, KB
 
 nul_int:        push ax
                 mov al, 0
@@ -83,14 +83,10 @@ upcase_seg:     dw 0
                 db ',', 0
                 times 10 db 0
 
-        align   16, db 0
-comspec:        db 'COMSPEC=A:\COMMAND.COM', 0, 0, 0, 0
-shellpath:      db 'A:\COMMAND.COM', 0
-shelltail:      db 3, ' /P', 13
-shellfcb:       times 16 db 0
-shellparm:      dw 0, shelltail, 0, shellfcb, 0, shellfcb, 0
-msg_noshell:    db 'Bad or missing COMMAND.COM', 13, 10, '$'
-msg_ended:      db 'COMMAND.COM has ended, press a key to restart it', 13, 10, '$'
+shellparm:      dw 0, PSP.tail, 0, PSP.fcb1, 0, PSP.fcb2, 0     ; segments: init
+msg_noshell:    db 'Bad or missing $'
+msg_ended:      db ' has ended, press a key to restart it', 13, 10, '$'
+msg_crlf:       equ $ - 3
 
 ; ------------------------------------------------------------------------
 ; Swappable data area, INT 21h AX=5D06h. All state of a running call must be
@@ -131,7 +127,8 @@ da_clus:        resw 1
 dentry:         resb 32                 ; directory entry found
 dentsec:        resw 2
 dentidx:        resb 1
-found_dev:      resw 1                  ; device header, if path names one
+found_dev:      resw 1                  ; segment of the device the path names, or 0
+found_ofs:      resw 1                  ; and offset of its header
 sp24:           resw 1                  ; DOS stack during INT 24h
 canbenew:       resb 1                  ; lookup: only the last part is missing
 newonly:        resb 1
@@ -201,11 +198,14 @@ verify:         resb 1
 switchar:       resb 1
 buf_seg:        resw 1                  ; buffers: 32 paragraphs each
 buf_clock:      resw 1
-bufs:           resb NBUFS * 8          ; drive, -, sector (4), last use (2)
+bufs:           resw 1                  ; their table: drive, changed, sector (4),
+bufs_end:       resw 1                  ; last use (2)
+nfiles:         resb 1
                 alignb 2
+sft2:           resw 1                  ; where file table entry 0 would be, for
+                                        ; those from NFILES on
 dpbs:           resb DPB_size * NDRIVES
 units:          resb UNIT_size * NDRIVES
-cds:            resb CDS_size * NDRIVES
 sft_table:      resb 6
 sfts:           resb SFT_size * NFILES
 dpt:            resb 12                 ; diskette parameters, INT 1Eh

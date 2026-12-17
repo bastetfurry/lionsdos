@@ -15,6 +15,21 @@ MSDOS5 = pathlib.Path(os.environ.get("LIONSDOS_MSDOS5", ROOT / "testprograms/msd
 def pattern(size):
     return bytes((i * 7 + (i >> 8) * 13) & 0xFF for i in range(size))
 
+# Microsoft's drivers for the comparison: ANSI.SYS and others, unpacked
+DRIVERS = ROOT / "testprograms/dos5drv"
+
+CONFIG = r"""rem a comment
+FILES = 45
+buffers=15,2
+LastDrive=j
+Break=On
+device=\testdrv.sys /A lower  "x y"=1,2;3 	
+install=\config.com 1st,x Y
+bogus=1
+DEVICE=\MISSING.SYS
+shell=a:\config.com /p Mixed
+"""
+
 def add_files(vol, tmp, prog="core.bin", data=True):
     """The same files in the same order on both disks, one fragmented."""
     def put(data, name, date=700000000):
@@ -233,6 +248,94 @@ class Dos(unittest.TestCase):
                 first = (1 + 2 * spf + root // 16 + spc * (entry[26] - 2)) * 512
                 self.assertEqual(data[first:first + 400],
                                  (ROOT / "tests/batch/flow.bat").read_bytes().replace(b"\n", b"\r\n")[:400])
+
+    def config_disk(self, img, config, files=(), batch=None):
+        """Replace CONFIG.SYS and add files to a disk image without programs."""
+        mt("mdel", img, "::CONFIG.SYS")
+        texts = {"CONFIG.SYS": config}
+        if batch is not None:
+            texts["AUTOEXEC.BAT"] = batch
+        for name, text in texts.items():
+            path = self.tmp / "text"
+            path.write_bytes(text.replace("\n", "\r\n").encode("cp437"))
+            mt("mcopy", img, "-o", path, f"::{name}")
+        for path in files:
+            mt("mcopy", img, "-o", path, f"::{path.name.upper()}")
+        return img
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_config(self):
+        """Settings, drivers, RAM disks and the shell from CONFIG.SYS."""
+        files = [B / "config.com", B / "testdrv.sys"]
+        for ansi in False, True:
+            with self.subTest(ansi=ansi):
+                config = CONFIG
+                if ansi:
+                    if not (DRIVERS / "ANSI.SYS").exists():
+                        self.skipTest(f"no ANSI.SYS in {DRIVERS}")
+                    files.append(DRIVERS / "ANSI.SYS")
+                    config = config.replace("install", "DEVICE=A:\\ANSI.SYS /x\ninstall")
+                logs = []
+                for make in self.msdos, self.lionsdos:
+                    img = str(self.config_disk(make(prog="config.com", data=False), config, files))
+                    with VM(img) as vm:
+                        vm.wait_log("disk E\ncreate cf=0001")
+                        vm.wait_log("cursor dx")
+                        if not ansi:
+                            time.sleep(1)
+                            vm.type("x")
+                        logs.append(vm.wait_log("END\n"))
+                if not ansi:            # without ANSI.SYS the position depends
+                    logs = [re.sub("cursor.*", "", log) for log in logs]  # on our messages
+                self.same(["log"], logs[:1], logs[1:])
+
+    def config_screen(self, config, batch, want):
+        img = self.config_disk(str(self.lionsdos(prog="command.com")), config, batch=batch)
+        mt("mmd", img, "::SUB")
+        mt("mcopy", img, B / "command.com", "::SUB/SH.COM")
+        with VM(img) as vm:
+            return vm.wait_for(want)
+
+    def test_config_messages(self):
+        screen = self.config_screen(
+            "bogus\n\n ; x\nfiles=7\nbuffers=100\nlastdrive=5\ndevice=no.sys\ncountry=49\ndevice",
+            "@set", "COMSPEC=")
+        self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen), [
+            "1: unknown command", "4: bad value", "5: bad value", "6: bad value",
+            "7: bad or missing file", "8: not supported yet", "9: bad or missing file"])
+        self.config_screen("shell=\\nothere.com", "@set", "COMMAND.COM\nCOMSPEC=A:\\COMMAND.COM")
+
+    def test_config_environment(self):
+        """SHELL= with a path, and /E: for more than the usual 512 bytes."""
+        batch = "@echo off\n" + "".join(f"set v{i}={'x' * 110}\n" for i in range(9)) + "set\n"
+        screen = self.config_screen("shell=a:\\sub\\sh.com /e:2000 /p", batch, "V8=")
+        self.assertIn("COMSPEC=A:\\SUB\\SH.COM", screen)
+
+    def test_config_hd(self):
+        """On a hard disk the first loaded drive is D:."""
+        img = self.tmp / "hd.img"
+        vol = build(img, "hd", B / "boot.bin", B / "mbr.bin",
+                    [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM")])
+        (self.tmp / "c").write_bytes(b"DEVICE=C:\\TESTDRV.SYS\r\n")
+        (self.tmp / "a").write_bytes(b"copy c:\\command.com d:\\x.com\r\ncopy d:x.com e:\r\ndir e:\r\n")
+        mt("mcopy", vol, self.tmp / "c", "::CONFIG.SYS")
+        mt("mcopy", vol, self.tmp / "a", "::AUTOEXEC.BAT")
+        mt("mcopy", vol, B / "testdrv.sys", "::TESTDRV.SYS")
+        with VM(img, hd=True) as vm:
+            size = (B / "command.com").stat().st_size
+            vm.wait_for(f"{(37 - -(-size // 512)) * 512} bytes free")
+
+    @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
+    @unittest.skipUnless((DRIVERS / "ANSI.SYS").exists(), f"no ANSI.SYS in {DRIVERS}")
+    def test_config_xt(self):
+        img = self.config_disk(str(self.lionsdos(prog="command.com")),
+                               "DEVICE=ANSI.SYS\nDEVICE=TESTDRV.SYS\n",
+                               [DRIVERS / "ANSI.SYS", B / "testdrv.sys"],
+                               "@echo off\ncopy t.com d:\necho \x1b[2J\x1b[3;5Hover here\ndir d:\n")
+        with XT(img, "720k") as vm:
+            screen = vm.wait_for("bytes free")
+        self.assertTrue(screen.startswith("over here"), screen)     # leading space stripped
+        self.assertIn("1 file(s)", screen)
 
     def run_write(self, img):
         with VM(img, keep=True) as vm:
