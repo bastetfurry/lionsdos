@@ -26,6 +26,8 @@ def keynames(text):
     return " ".join(out)
 
 XT_BIOS = EMU / "martypc/install/media/roms/GLaBIOS/GLABIOS_0.2.6_8X.ROM"
+VGA_BIOS = EMU / "martypc/install/media/roms/VGA/BOCHS-VGABIOS.bin"
+XT_IDE = EMU / "martypc/install/media/roms/XUB/ide_xtl.bin"
 
 def vram_text(data):
     text = data[::2].replace(b"\0", b" ").decode("cp437")
@@ -33,8 +35,8 @@ def vram_text(data):
 
 class XT:
     """Time is emulated time, so timeouts do not depend on the host's speed."""
-    def __init__(self, image, drive):
-        self.proc = subprocess.Popen([XT_BIN, XT_BIOS, image, drive], text=True,
+    def __init__(self, image, drive, vga=False):
+        self.proc = subprocess.Popen([XT_BIN, XT_BIOS, image, drive, *([VGA_BIOS] if vga else [])], text=True,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.ms = 0
 

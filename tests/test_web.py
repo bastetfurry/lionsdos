@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """tools/mkweb.py and the pages it makes, in headless Chromium and Firefox."""
-import os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCREEN = ("Array.from({length:2000},(_,i)=>String.fromCharCode("
@@ -76,6 +76,22 @@ class Browser:
                   # as if another tab had saved in the meantime
                   "=void(turn+=5)", "KeyM", "KeyD", "Space", "KeyZ", "Enter", "?store===null&&unsaved.size>0", "quit",
                   "click", shows("third start"), "KeyC", "KeyD", "Space", "KeyZ", "Enter", shows("nvalid directory"))
+
+    def test_cards(self):
+        """VGA, AdLib, turbo and the mouse driver."""
+        shutil.copy(ROOT / "build/mouse.com", self.game / "m.com")
+        self.assertEqual(self.pack("--run", "m", "--vga", "--mouse", "--turbo").returncode, 0)
+        # the program shows x, y and buttons pressed at the start of a line
+        state = ("=(" + SCREEN + ".match(/  ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4}) [0-9A-F ]*$/)"
+                 "||[]).slice(1).map(v=>parseInt(v,16))")
+        booting, size, before, after, down, up, rate = map(json.loads, self.play(
+            "click", shows("0140 0060 0000"), "=xt.booting()", "=[xt.width,xt.height]", state,
+            "click", "500", "move 60 0", "move 60 40", "800", state,
+            "button 1", "500", state, "button 0", "500", state, "=xt.adlib_rate()"))
+        self.assertEqual((booting, size), (False, [720, 400]))
+        self.assertGreater(after[0], before[0])
+        self.assertGreater(after[1], before[1])
+        self.assertEqual((before[2], after[2], down[2], up[2], rate), (0, 0, 1, 0, 48000))
 
 class Chromium(Browser, Game):
     browser = "chromium"

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The XT that the tests and the web player share: an IBM 5160 with a
-//! cycle-accurate 4.77 MHz 8088, 640 KB, CGA, speaker and either one
-//! floppy drive or an XT-IDE hard disk, running MartyPC's core.
+//! cycle-accurate 4.77 MHz 8088, 640 KB, speaker and either one floppy
+//! drive or an XT-IDE hard disk, running MartyPC's core. It has a CGA, or a VGA
+//! if there is a BIOS for it, and on request an AdLib and a serial mouse.
 use std::{
     cell::RefCell,
     collections::BTreeSet,
@@ -11,6 +12,8 @@ use std::{
 };
 
 use marty_common::types::joystick::ControllerLayout;
+#[cfg(feature = "sound")]
+use marty_core::sound::SoundOutputConfig;
 use marty_core::{
     coreconfig::CoreConfig, cpu_common::TraceMode, cpu_validator::ValidatorType,
     device_traits::videocard::VideoType, devices::keyboard::KeyboardType,
@@ -18,7 +21,6 @@ use marty_core::{
     machine_config::*, machine_types::*, vhd::VirtualHardDisk,
 };
 
-pub const CYCLES_PER_MS: u32 = 4773;
 
 struct Config;
 #[rustfmt::skip]
@@ -135,7 +137,21 @@ pub enum Boot {
     Hard(Rc<RefCell<HardDisk>>, Vec<u8>),
 }
 
-pub fn power_on(bios: Vec<u8>, boot: Boot) -> (Machine, ExecutionControl) {
+/// The cards that not every PC has
+#[derive(Default)]
+pub struct Cards {
+    /// VGA BIOS; without it the PC has a CGA
+    pub vga: Option<Vec<u8>>,
+    pub adlib: bool,
+    /// Microsoft mouse at COM1
+    pub mouse: bool,
+    /// 7.16 MHz instead of 4.77
+    pub turbo: bool,
+}
+
+pub const ADLIB_RATE: u32 = 48000;
+
+pub fn power_on(bios: Vec<u8>, boot: Boot, cards: Cards) -> (Machine, ExecutionControl) {
     let rom = |name: &str, addr, data| MachineRomEntry {
         name: name.into(),
         addr,
@@ -160,6 +176,11 @@ pub fn power_on(bios: Vec<u8>, boot: Boot) -> (Machine, ExecutionControl) {
         "1.44m" => FloppyDriveType::Floppy144M,
         _ => panic!("unknown drive type {drive}"),
     };
+    let mut video_type = VideoType::CGA;
+    if let Some(vga) = cards.vga {
+        roms.push(rom("vga", 0xC0000, vga));
+        video_type = VideoType::VGA;
+    }
     let roms = MachineRomManifest { roms, ..Default::default() };
     let config = MachineConfiguration {
         speaker: true,
@@ -171,15 +192,30 @@ pub fn power_on(bios: Vec<u8>, boot: Boot) -> (Machine, ExecutionControl) {
             typematic_delay: Some(500.0),
             typematic_rate: Some(100.0),
         }),
-        video: vec![VideoCardConfig { video_type: VideoType::CGA, video_subtype: None, dip_switch: None }],
+        video: vec![VideoCardConfig { video_type, video_subtype: None, dip_switch: None }],
         fdc: Some(FloppyControllerConfig {
             fdc_type: FdcType::IbmNec,
             drive: vec![FloppyDriveConfig { fd_type, image: None }],
         }),
         hdc,
+        sound: if cards.adlib {
+            vec![SoundDeviceConfig { sound_type: SoundType::AdLib, io_base: Some(0x388), lpt_port: None }]
+        } else {
+            vec![]
+        },
+        serial: if cards.mouse {
+            let port = |io_base, irq| SerialPortConfig { io_base, irq, out2_suppresses_int: true };
+            vec![SerialControllerConfig { sc_type: SerialControllerType::IbmAsync, port: vec![port(0x3F8, 4), port(0x2F8, 3)] }]
+        } else {
+            vec![]
+        },
+        serial_mouse: cards.mouse.then_some(SerialMouseConfig { mouse_type: SerialMouseType::Microsoft, port: 0 }),
         ..Default::default()
     };
-    let mut machine = MachineBuilder::new()
+    let builder = MachineBuilder::new();
+    #[cfg(feature = "sound")]
+    let builder = builder.with_sound_config(SoundOutputConfig { sample_rate: ADLIB_RATE, ..Default::default() });
+    let mut machine = builder
         .with_core_config(Box::new(&Config))
         .with_machine_config(&config)
         .with_roms(roms)
@@ -198,14 +234,56 @@ pub fn power_on(bios: Vec<u8>, boot: Boot) -> (Machine, ExecutionControl) {
         }
     }
 
+    if cards.turbo {
+        machine.set_turbo_mode(true);
+    }
+    if let Some(mouse) = machine.mouse_mut() {
+        mouse.set_speed(1.0);
+    }
+
     let mut exec = ExecutionControl::new();
     exec.set_state(ExecutionState::Running);
     (machine, exec)
 }
 
 pub fn run(machine: &mut Machine, exec: &mut ExecutionControl, ms: u32) {
+    // the crystal of 14.318 MHz is divided by 3, or by 2 in turbo mode
+    let cycles = (machine.get_cpu_mhz() * 1000.0).round() as u32;
     for _ in 0..ms {
-        machine.run(CYCLES_PER_MS, exec);
+        machine.run(cycles, exec);
         machine.frame_update();
     }
+}
+
+#[rustfmt::skip]
+const PALETTE: [[u8; 3]; 16] = [
+    [0x00, 0x00, 0x00], [0x00, 0x00, 0xAA], [0x00, 0xAA, 0x00], [0x00, 0xAA, 0xAA],
+    [0xAA, 0x00, 0x00], [0xAA, 0x00, 0xAA], [0xAA, 0x55, 0x00], [0xAA, 0xAA, 0xAA],
+    [0x55, 0x55, 0x55], [0x55, 0x55, 0xFF], [0x55, 0xFF, 0x55], [0x55, 0xFF, 0xFF],
+    [0xFF, 0x55, 0x55], [0xFF, 0x55, 0xFF], [0xFF, 0xFF, 0x55], [0xFF, 0xFF, 0xFF],
+];
+
+/// The last complete picture: width, height, RGBA
+pub fn picture(machine: &mut Machine) -> (usize, usize, Vec<u8>) {
+    let card = machine.primary_videocard().expect("video card");
+    let vga = card.get_video_type() == VideoType::VGA;
+    let extents = card.get_display_extents();
+    // with some of the border around the CGA's 640x200 pixels
+    let a = &extents.apertures[if vga { 0 } else { 1 }];
+    let (x, y, w, h) = (a.x as usize, a.y as usize, a.w as usize, a.h as usize);
+    let buf = card.get_display_buf();
+    let mut out = Vec::with_capacity(w * h * 4);
+    let size = if vga { 4 } else { 1 };
+    for row in buf.chunks_exact(extents.row_stride * size).skip(y).take(h) {
+        let row = &row[x * size..(x + w) * size];
+        if vga {
+            out.extend_from_slice(row);
+        } else {
+            for pixel in row {
+                let [r, g, b] = PALETTE[(pixel & 15) as usize];
+                out.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+    (w, h, out)
 }

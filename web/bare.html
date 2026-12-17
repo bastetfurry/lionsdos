@@ -8,7 +8,7 @@
      elements it knows. Keep a licence note like the one at the end.  -->
 <style>
   body { margin: 0; background: #000; }
-  #screen { position: relative; width: min(100vw, 130.95vh); aspect-ratio: 1.3095; margin: auto; outline: none; }
+  #screen { position: relative; --ratio: 1.3095; width: min(100vw, calc(100vh * var(--ratio))); aspect-ratio: var(--ratio); margin: auto; outline: none; }
   canvas { display: block; width: 100%; height: 100%; }
   #power { position: absolute; inset: 0; width: 100%; }
 </style>
@@ -16,7 +16,9 @@
 {{PLAYER}}
 <!-- LionsDOS, this page and GLaBIOS (https://github.com/640-KB/GLaBIOS): GNU GPL,
 version 3. XTIDE Universal BIOS (https://www.xtideuniversalbios.org/): GNU GPL,
-version 2. Emulator core: MartyPC (https://github.com/dbalsom/martypc):
+version 2. CuteMouse (https://github.com/davidebreso/ctmouse): GNU GPL, version 2.
+VGABIOS (https://www.nongnu.org/vgabios/) and Nuked OPL3
+(https://github.com/nukeykt/Nuked-OPL3): GNU LGPL, version 2.1. Emulator core: MartyPC (https://github.com/dbalsom/martypc):
 {{MIT}}
 -->
 </html>

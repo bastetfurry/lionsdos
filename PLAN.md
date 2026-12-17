@@ -70,8 +70,22 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
   image: packing the same files again gives the same image, but with another
   game file *or another LionsDOS version* players start anew. If the game is open
   in two tabs, the second to write stops saving and says so.
-- Limits: speaker but no AdLib, CGA only (Loom runs, Monkey Island wants EGA),
-  no mouse or joystick.
+- **Cards:** the AdLib is always there. `VGA=1` puts a VGA with the free Bochs
+  BIOS in place of the CGA; it does EGA modes as well. `MOUSE=1` loads CuteMouse
+  (GPLv2; only davidebreso's version runs on an 8088) for a serial mouse: a click
+  on the screen captures it, Esc releases it. `TURBO=1` means 7.16 MHz.
+- **Speed**, times real time, in Chromium on the development PC: CGA 6, CGA turbo
+  3, VGA 4, VGA turbo 2.4. The emulator counts every cycle; a much slower PC will
+  not keep up. SIMD and other newer WebAssembly features gain nothing.
+- Seen running with VGA and turbo: Commander Keen 1 (menu), Catacomb 3-D (first
+  level, mouse and AdLib found), Loom (copy protection, AdLib, by mouse), Monkey
+  Island (first screen). Catacomb 3-D shows a line or two of rubbish at the
+  bottom edge. Not played any further.
+- Not there: joystick, Sound Blaster.
+- **Idea: PCjs as a second emulator for slower hosts.** MIT; its source has an
+  XT, EGA/VGA, OPL2, Sound Blaster and a serial mouse. Not tried, its speed not
+  measured. Open: the hard disk. Its XT controller is set up with IBM's ROM, which
+  we may not ship, and it has no XT-IDE.
 - `make test-web` needs Node, Chromium and Firefox. Safari and phones: not tested.
 
 References (local copies, not in the repository): *MS-DOS Programmer's

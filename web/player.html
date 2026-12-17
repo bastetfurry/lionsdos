@@ -10,12 +10,13 @@
   body { margin: 0; min-height: 100vh; background: #14110f; color: #c9bfb0;
          font: 15px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
          display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
-  /* 704x224 of the CGA's picture; its 640x200 pixels fill a 4:3 screen */
-  #screen { position: relative; width: min(100%, calc((100vh - 150px) * 1.3095)); aspect-ratio: 1.3095;
+  #screen { --ratio: 1.3095; position: relative; width: min(100%, calc((100vh - 150px) * var(--ratio))); aspect-ratio: var(--ratio);
             background: #000; border-radius: 10px; overflow: hidden; outline: none; }
   #screen:focus-visible { box-shadow: 0 0 0 2px #e0a030; }
-  :fullscreen#screen { border-radius: 0; width: 100%; height: 100%; }
-  canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
+  #screen:fullscreen { border-radius: 0; width: 100%; height: 100%; }
+  canvas { width: 100%; height: 100%; display: block; }
+  #screen:fullscreen canvas { width: min(100vw, calc(100vh * var(--ratio))); height: auto; aspect-ratio: var(--ratio);
+           position: absolute; inset: 0; margin: auto; }
   #power { position: absolute; inset: 0; width: 100%; border: 0; background: #000; color: #ffb000;
            font: inherit; cursor: pointer; display: grid; place-content: center; gap: 8px; text-align: center; padding: 16px; }
   #power b { font-size: clamp(22px, 5vw, 44px); font-weight: 600; }
@@ -62,12 +63,16 @@
   <button id="reset">Restart</button>
   <button id="forget">Delete saved games</button>
 </div>
+<div>{{HINT}}</div>
 <div id="saved" role="status"></div>
 <details>
-  <summary>Runs on LionsDOS, on an emulated 4.77 MHz XT</summary>
+  <summary>Runs on LionsDOS, on an emulated {{MHZ}} MHz XT</summary>
   <p>LionsDOS and this page: GNU General Public License, version 3.
   <a href="https://github.com/640-KB/GLaBIOS">GLaBIOS</a> by 640KB: GNU General Public License, version 3.
   <a href="https://www.xtideuniversalbios.org/">XTIDE Universal BIOS</a>: GNU General Public License, version 2.
+  <a href="https://github.com/davidebreso/ctmouse">CuteMouse</a>: GNU General Public License, version 2.
+  <a href="https://www.nongnu.org/vgabios/">VGABIOS</a> and <a href="https://github.com/nukeykt/Nuked-OPL3">Nuked OPL3</a>:
+  GNU Lesser General Public License, version 2.1.
   The emulator's core is <a href="https://github.com/dbalsom/martypc">MartyPC</a> by Daniel Balsom:</p>
   <pre>{{MIT}}</pre>
   <p>The game belongs to its author and is not covered by these licences.</p>

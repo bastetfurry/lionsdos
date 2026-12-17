@@ -18,7 +18,7 @@ PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com: tests/progs/t.asm | $(B)
+$(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
@@ -39,22 +39,32 @@ MARTYPC := .emu/martypc
 $(MARTYPC):
 	git -c advice.detachedHead=false clone --depth 1 --branch 0.4.1 https://github.com/dbalsom/martypc.git $@
 
-emu: $(MARTYPC)
+# Mouse driver, the version that runs on an 8088 (GPLv2, with its source)
+CTMOUSE := .emu/ctmouse/ctmouse.exe
+$(CTMOUSE):
+	git clone https://github.com/davidebreso/ctmouse.git .emu/ctmouse
+	git -C .emu/ctmouse -c advice.detachedHead=false checkout 0dd8f324bd465376ec3778c785f33398bf909619
+
+emu: $(MARTYPC) $(CTMOUSE)
 	cd tests/xt && cargo build --release --locked --target-dir $(CURDIR)/.emu/target
 
 # The same XT as WebAssembly. Needs Rust's wasm32-unknown-unknown target and
 # wasm-bindgen 0.2.100; both may be in .emu/rust.
-WASMENV := PATH="$(CURDIR)/.emu/rust/bin:$$PATH"
+# The AdLib is C: it needs clang, llvm-ar and the few headers in web/include.
+WASMENV := PATH="$(CURDIR)/.emu/rust/bin:$$PATH" \
+	CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar \
+	CFLAGS_wasm32_unknown_unknown="-isystem $(CURDIR)/web/include" \
+	BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_unknown="-isystem $(CURDIR)/web/include -fvisibility=default"
 $(B)/web/xtweb.js: web/src/lib.rs web/Cargo.toml web/Cargo.lock tests/xt/src/pc.rs | $(B) $(MARTYPC)
 	cd web && $(WASMENV) cargo build --release --locked --target wasm32-unknown-unknown --target-dir $(CURDIR)/.emu/target
 	$(WASMENV) wasm-bindgen --target no-modules --no-typescript --out-dir $(B)/web .emu/target/wasm32-unknown-unknown/release/xtweb.wasm
 
 # make web GAME=folder [RUN="GAME.EXE /x"] [TITLE="My Game"] [CREDIT="by me"]
-#          [BARE=1 | TEMPLATE=my.html]
-web: all $(B)/web/xtweb.js
-	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
+#          [BARE=1 | TEMPLATE=my.html] [VGA=1] [MOUSE=1] [TURBO=1]
+web: all $(B)/web/xtweb.js $(CTMOUSE)
+	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(TURBO),--turbo) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
 
-test-web: all $(B)/t.com $(B)/web/xtweb.js
+test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 	python3 tests/test_web.py -v
 
 clean:

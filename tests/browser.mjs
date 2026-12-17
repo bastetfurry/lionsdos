@@ -2,7 +2,8 @@
 // Plays a page made by tools/mkweb.py in headless Chromium or Firefox:
 //   node tests/browser.mjs PAGE.html OUTDIR STEP...
 // Steps: click starts the PC, 3000 waits (ms), ArrowLeft presses a key,
-// +ArrowLeft / -ArrowLeft hold and release it, @name takes a picture,
+// +ArrowLeft / -ArrowLeft hold and release it, "move 30 -10" moves the mouse,
+// "button 1" / "button 0" holds and releases it, @name takes a picture,
 // "=expression" prints a value, "?expression" waits until it is true, quit
 // ends the browser and starts it again with what it has stored.
 // BROWSER=firefox selects Firefox; CHROMIUM and FIREFOX may name the programs.
@@ -76,6 +77,9 @@ async function chromium() {
       for (const type of ["mousePressed", "mouseReleased"])
         await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     },
+    mouse: (x, y, type) => send("Input.dispatchMouseEvent", {
+      type: { move: "mouseMoved", down: "mousePressed", up: "mouseReleased" }[type], x, y,
+      button: type === "move" ? "none" : "left", buttons: type === "down" ? 1 : 0, clickCount: type === "move" ? 0 : 1 }),
     picture: async () => (await send("Page.captureScreenshot")).data,
     quit: () => raw("Browser.close"),
   };
@@ -109,6 +113,8 @@ async function fox() {
       value: special[code] ?? code.replace(/^(Key|Digit)/, "").toLowerCase() }]),
     click: (x, y) => act("pointer", "m", [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) },
       { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]),
+    mouse: (x, y, type) => act("pointer", "m", [{ move: { type: "pointerMove", x: Math.round(x), y: Math.round(y) },
+      down: { type: "pointerDown", button: 0 }, up: { type: "pointerUp", button: 0 } }[type]]),
     picture: async () => (await send("browsingContext.captureScreenshot", { context })).data,
     quit: () => send("browser.close"),
   };
@@ -129,14 +135,19 @@ async function end(b) {
   clearTimeout(timer);
 }
 
-let b;
+let b, at = [0, 0];
 try {
   b = await start();
   for (const step of steps) {
     const rest = step.slice(1);
     if (step === "click") {
-      await b.click(...await b.evaluate("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('screen').getBoundingClientRect())"));
-    } else if (step === "quit") { await end(b); b = null; b = await start(); }
+      await b.click(...at = await b.evaluate("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('screen').getBoundingClientRect())"));
+    } else if (/^move /.test(step)) {
+      const [, x, y] = step.split(" ");
+      at = [at[0] + +x, at[1] + +y];
+      await b.mouse(...at, "move");
+    } else if (/^button /.test(step)) await b.mouse(...at, step.endsWith("1") ? "down" : "up");
+    else if (step === "quit") { await end(b); b = null; b = await start(); }
     else if (/^\d+$/.test(step)) await sleep(+step);
     else if (step[0] === "@") writeFileSync(join(out, rest + ".png"), Buffer.from(await b.picture(), "base64"));
     else if (step[0] === "=") console.log(JSON.stringify(await b.evaluate(rest)));

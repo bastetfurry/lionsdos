@@ -2,11 +2,15 @@
 //! Headless XT for the test suite: an IBM 5160 with a cycle-accurate 4.77 MHz
 //! 8088, 640 KB, CGA and one floppy drive, running MartyPC's core.
 //!
-//!     xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM
+//!     xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM [VGA.ROM]
+//!
+//! With a VGA BIOS the PC has a VGA, an AdLib and a mouse instead of a CGA.
 //!
 //! Commands on stdin, one per line; each is answered on stdout:
 //!     run MS          run for MS milliseconds of emulated time -> "ok"
 //!     key CODE...     press and release keys together          -> "ok"
+//!     mouse X Y LR    move it and press (1) or release (0) left and right button
+//!     shot FILE       picture as PPM
 //!     peek ADDR LEN   read memory, hexadecimal arguments       -> hex bytes
 mod pc;
 
@@ -18,7 +22,7 @@ use std::{
 };
 
 use marty_core::{devices::keyboard::KeyboardModifiers, keys::MartyKey};
-use pc::{run, Boot, HardDisk};
+use pc::{picture, run, Boot, Cards, HardDisk};
 
 fn key(name: &str) -> Option<MartyKey> {
     use MartyKey::*;
@@ -57,8 +61,8 @@ fn key(name: &str) -> Option<MartyKey> {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    let [_, bios, image, drive] = &args[..] else {
-        eprintln!("usage: xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM");
+    let [_, bios, image, drive, vga @ ..] = &args[..] else {
+        eprintln!("usage: xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM [VGA.ROM]");
         std::process::exit(2);
     };
     // the image is copied into memory, the file is never written
@@ -70,7 +74,16 @@ fn main() {
         }
         Err(_) => Boot::Floppy(disk, drive.clone()),
     };
-    let (mut machine, mut exec) = pc::power_on(fs::read(bios).expect("BIOS image"), boot);
+    let (mut machine, mut exec) = pc::power_on(
+        fs::read(bios).expect("BIOS image"),
+        boot,
+        Cards {
+            vga: vga.first().map(|f| fs::read(f).expect("VGA BIOS image")),
+            adlib: !vga.is_empty(),
+            mouse: !vga.is_empty(),
+            turbo: false,
+        },
+    );
     for line in io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -90,6 +103,18 @@ fn main() {
                     machine.key_release(*k);
                     run(&mut machine, &mut exec, 30);
                 }
+                println!("ok");
+            }
+            ["mouse", x, y, buttons] => {
+                let mouse = machine.mouse_mut().as_mut().expect("mouse");
+                mouse.update(&buttons[..1] == "1", &buttons[1..] == "1", x.parse().expect("x"), y.parse().expect("y"));
+                println!("ok");
+            }
+            ["shot", file] => {
+                let (w, h, rgba) = picture(&mut machine);
+                let mut out = format!("P6 {w} {h} 255\n").into_bytes();
+                out.extend(rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]));
+                fs::write(file, out).expect("picture");
                 println!("ok");
             }
             ["peek", addr, len] => {

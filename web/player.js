@@ -8,9 +8,9 @@
 const $ = id => document.getElementById(id);
 const screen_ = $("screen"), canvas = document.querySelector("canvas"), power = $("power");
 const small = document.createElement("canvas");
-let xt, audio, gain, last = 0, owed = 0, playAt = 0, muted = false, rate = 0;
+let xt, audio, speaker, adlib, last = 0, owed = 0, muted = false;
 let held = new Set();
-let bios, xub, disk;                    // disk: as it was packed, plus what is saved
+let bios, xub, vga, disk;                   // disk: as it was packed, plus what is saved
 
 async function unpack(text) {
   const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
@@ -23,17 +23,13 @@ async function start() {
   power.disabled = true;
   // must be created by the click, or the browser keeps it silent
   audio = new AudioContext();
-  gain = audio.createGain();
-  gain.gain.value = 0.12;
-  const highpass = audio.createBiquadFilter();    // a speaker at rest is silent
-  highpass.type = "highpass";
-  highpass.frequency.value = 40;
-  highpass.connect(gain).connect(audio.destination);
-  audio.input = highpass;
+  speaker = voice(1, 0.12);
+  adlib = voice(2, 0.8);
   try {
     await wasm_bindgen({ module_or_path: await unpack(DATA.wasm) });
     bios = await unpack(DATA.bios);
     xub = await unpack(DATA.xub);
+    vga = DATA.vga && await unpack(DATA.vga);
     disk = await unpack(DATA.disk);
     await openStore();
     boot();
@@ -46,14 +42,12 @@ async function start() {
 function boot() {
   held.clear();
   const old = xt;
-  xt = new wasm_bindgen.Xt(bios, xub, disk);
+  xt = new wasm_bindgen.Xt(bios, xub, disk, vga, DATA.turbo);
   if (old) old.free(); else requestAnimationFrame(tick);
-  rate = xt.audio_rate();
-  small.width = xt.width();
-  small.height = xt.height();
-  // whole multiples, so that every pixel comes out the same size
-  canvas.width = small.width * 2;
-  canvas.height = small.height * 5;
+  speaker.rate = xt.speaker_rate();
+  adlib.rate = xt.adlib_rate();
+  // a CGA picture has some border around the 4:3 of the screen
+  screen_.style.setProperty("--ratio", vga ? 4 / 3 : 1.3095);
   power.hidden = true;
   power.style.display = "none";
   last = performance.now();
@@ -72,28 +66,97 @@ function tick(now) {
   if (xt.booting()) {
     // nobody wants to watch the BIOS for 20 seconds
     for (const end = performance.now() + 30; xt.booting() && performance.now() < end;) xt.run(20);
-    xt.audio();
+    xt.speaker();
+    xt.adlib();
   } else xt.run(ms);
+  moveMouse(now);
   collect(now);
   const pixels = new Uint8ClampedArray(xt.frame());
+  if (!xt.width || !xt.height) return;
+  if (small.width !== xt.width || small.height !== xt.height) {
+    small.width = xt.width;
+    small.height = xt.height;
+    // whole multiples, so that every pixel comes out the same size
+    canvas.width = small.width * Math.ceil(1280 / small.width);
+    canvas.height = small.height * Math.ceil(960 / small.height);
+  }
   small.getContext("2d").putImageData(new ImageData(pixels, small.width), 0, 0);
   const g = canvas.getContext("2d");
   g.imageSmoothingEnabled = false;
   g.drawImage(small, 0, 0, canvas.width, canvas.height);
-  play(xt.audio());
+  play(speaker, xt.speaker());
+  play(adlib, xt.adlib());
 }
 
-function play(samples) {
-  if (!samples.length || muted || audio.state !== "running") { playAt = 0; return; }
-  const buffer = audio.createBuffer(1, samples.length, rate);
-  buffer.copyToChannel(samples, 0);
+function voice(channels, volume) {
+  const gain = audio.createGain();
+  gain.gain.value = volume;
+  const input = audio.createBiquadFilter();       // a speaker at rest is silent
+  input.type = "highpass";
+  input.frequency.value = 20;
+  input.connect(gain).connect(audio.destination);
+  return { channels, input, playAt: 0, rate: 0 };
+}
+
+function play(voice, samples) {
+  const length = samples.length / voice.channels;
+  if (!length || muted || audio.state !== "running") { if (length) voice.playAt = 0; return; }
+  const buffer = audio.createBuffer(voice.channels, length, voice.rate);
+  for (let c = 0; c < voice.channels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < length; i++) data[i] = samples[i * voice.channels + c];
+  }
   const node = audio.createBufferSource();
   node.buffer = buffer;
-  node.connect(audio.input);
+  node.connect(voice.input);
   const t = audio.currentTime;
-  if (playAt < t || playAt > t + 0.25) playAt = t + 0.05;
-  node.start(playAt);
-  playAt += buffer.duration;
+  if (voice.playAt < t || voice.playAt > t + 0.25) voice.playAt = t + 0.05;
+  node.start(voice.playAt);
+  voice.playAt += buffer.duration;
+}
+
+// ---- mouse: a click on the screen captures it, Esc releases it ----
+const mouse = { captured: false, x: 0, y: 0, buttons: 0, changes: [], next: 0 };
+
+function press(buttons) {
+  if (buttons !== mouse.buttons) mouse.changes.push(mouse.buttons = buttons);
+}
+
+function moveMouse(now) {
+  // a report takes 25 ms on the serial line
+  const move = Math.abs(mouse.x) >= 1 || Math.abs(mouse.y) >= 1;
+  if (now < mouse.next || (!move && !mouse.changes.length)) return;
+  mouse.sent = mouse.changes.shift() ?? mouse.sent;
+  const step = v => Math.max(-127, Math.min(127, Math.trunc(v)));
+  const x = step(mouse.x), y = step(mouse.y);
+  mouse.x -= x;
+  mouse.y -= y;
+  xt.mouse(x, y, (mouse.sent & 1) > 0, (mouse.sent & 2) > 0);
+  mouse.next = now + 25;
+}
+
+if (DATA.mouse) {
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    screen_.focus();
+    if (mouse.captured) return press(e.buttons);
+    mouse.captured = true;
+    // without a lock (touch screens) it still follows the pointer
+    Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+  });
+  canvas.addEventListener("pointerup", e => { if (mouse.captured) press(e.buttons); });
+  canvas.addEventListener("pointermove", e => {
+    if (!mouse.captured) return;
+    // the driver counts 640 steps across the screen and 400 down
+    mouse.x += e.movementX * 640 / canvas.clientWidth;
+    mouse.y += e.movementY * 400 / canvas.clientHeight;
+    press(e.buttons);
+  });
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  canvas.style.touchAction = "none";
+  document.addEventListener("pointerlockchange", () => {
+    if (!document.pointerLockElement) { mouse.captured = false; press(0); }
+  });
 }
 
 // ---- saving: the sectors that the game has written, in IndexedDB ----
