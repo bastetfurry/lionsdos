@@ -1,0 +1,348 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Drive letters for hard disk partitions, and the LionsDOS calls on INT 2Fh
+; AX=4C44h ('LD'). Reading the partition tables is left to the start-up code
+; and to FDISK, so it costs no memory: both hand over a list of PENT entries
+; (defs.inc), in the order of the letters.
+
+; Give the partitions in the list at ES:DI (CX entries) the drive letters from
+; C: on, past those of loaded drivers. A letter whose partition changes gets
+; fresh tables. If a file is open on one of them, nothing changes: carry and
+; AX = E_ACCESS.
+setparts:
+        mov     [p_list], di
+        mov     [p_count], cx
+        mov     byte [p_apply], 0       ; first look, then do
+        call    .pass
+        jc      .ret
+        mov     byte [p_apply], 1
+        call    .pass
+        call    linkdpbs
+        clc
+.ret:   ret
+
+.pass:  mov     si, [p_list]
+        mov     dx, [p_count]           ; entries left
+        mov     al, 2                   ; drive
+        mov     bx, [units]
+        add     bx, 2 * UNIT_size
+.drive: cmp     al, [slots]
+        jae     .end
+        cmp     byte [bx + UNIT.bios], FOREIGN
+        je      .next
+        mov     cl, 0xFF                ; what it is to be
+        or      dx, dx
+        jz      .cmp
+        mov     cl, [es:si + PENT_bios]
+.cmp:   cmp     cl, [bx + UNIT.bios]
+        jne     .changed
+        cmp     cl, 0xFF
+        je      .same
+        mov     di, [es:si + PENT_hidden]
+        cmp     di, [bx + UNIT.hidden]
+        jne     .changed
+        mov     di, [es:si + PENT_hidden + 2]
+        cmp     di, [bx + UNIT.hidden + 2]
+        jne     .changed
+        mov     di, [es:si + PENT_size]
+        cmp     di, [bx + UNIT.size]
+        jne     .changed
+        mov     di, [es:si + PENT_size + 2]
+        cmp     di, [bx + UNIT.size + 2]
+        je      .same
+.changed:
+        cmp     byte [p_apply], 0
+        jne     .apply
+        cmp     byte [bx + UNIT.bios], 0xFF
+        je      .same                   ; a new drive is not in use
+        call    busy
+        jz      .same
+        mov     ax, E_ACCESS
+        stc
+        ret
+.apply: call    newunit
+.same:  or      dx, dx
+        jz      .next
+        dec     dx
+        add     si, PENT
+.next:  inc     ax
+        add     bx, UNIT_size
+        jmp     .drive
+.end:   clc
+        ret
+
+; Drive AL, unit BX, is now BIOS disk CL (FF = none), from the entry at ES:SI.
+; Keeps all but DI.
+newunit:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    es
+        mov     dl, al                  ; DL = drive
+        mov     ah, DPB_size
+        mul     ah
+        add     ax, [dpbs]
+        mov     di, ax                  ; DI = its DPB
+        cmp     byte [bx + UNIT.bios], 0xFF
+        je      .fresh
+        call    dropbufs                ; they were written before
+.fresh: mov     [di + DPB.drive], dl
+        mov     [di + DPB.unit], dl
+        mov     word [di + DPB.dev], dev_block
+        mov     [di + DPB.dev + 2], ds
+        mov     byte [di + DPB.stale], 0xFF
+        mov     [bx + UNIT.bios], cl
+        mov     ax, [es:si + PENT_hidden]
+        mov     [bx + UNIT.hidden], ax
+        mov     ax, [es:si + PENT_hidden + 2]
+        mov     [bx + UNIT.hidden + 2], ax
+        mov     ax, [es:si + PENT_size]
+        mov     [bx + UNIT.size], ax
+        mov     ax, [es:si + PENT_size + 2]
+        mov     [bx + UNIT.size + 2], ax
+        xor     ax, ax
+        mov     [bx + UNIT.serial], ax
+        mov     [bx + UNIT.serial + 2], ax
+        push    ds                      ; its current directory: the root
+        pop     es
+        mov     si, di                  ; SI = DPB
+        mov     al, dl
+        call    cdsptr
+        mov     di, bx
+        push    cx
+        push    di
+        mov     cx, CDS_size
+        xor     al, al
+        rep     stosb
+        pop     di
+        pop     cx
+        cmp     cl, 0xFF
+        je      .gone
+        mov     al, dl
+        add     al, 'A'
+        mov     [di + CDS.path], al
+        mov     word [di + CDS.path + 1], ':\'
+        mov     word [di + CDS.attr], 0x4000
+        mov     [di + CDS.dpb], si
+        mov     [di + CDS.dpb + 2], ds
+        mov     word [di + CDS.rootofs], 2
+        inc     dl
+        cmp     dl, [lastdrive]
+        jbe     .out
+        mov     [lastdrive], dl
+        jmp     short .out
+.gone:  cmp     dl, [curdrive]          ; it was the current one
+        jne     .out
+        mov     byte [curdrive], 0
+.out:   pop     es
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+
+; The parameter blocks of the drives that exist, in a chain, and the count
+linkdpbs:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        mov     si, lol_dpb
+        mov     di, [dpbs]
+        mov     bx, [units]
+        mov     cl, [slots]
+        xor     ch, ch
+        xor     dx, dx                  ; DH = drive, DL = our units
+        mov     byte [nblock], ch
+        mov     ax, 0xFFFF
+        mov     [si], ax
+        mov     [si + 2], ax
+.link:  cmp     byte [bx + UNIT.bios], 0xFF
+        je      .skip
+        inc     byte [nblock]
+        cmp     byte [bx + UNIT.bios], FOREIGN
+        je      .foreign
+        mov     dl, dh
+        inc     dx
+.foreign:
+        mov     [si], di
+        mov     [si + 2], ds
+        lea     si, [di + DPB.next]
+        mov     word [si], 0xFFFF
+        mov     word [si + 2], 0xFFFF
+.skip:  add     di, DPB_size
+        add     bx, UNIT_size
+        inc     dh
+        loop    .link
+        mov     [dev_block + 10], dl
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+
+; Is a file open on drive AL? ZF clear if so. Keeps all but BX.
+busy:   push    ax
+        push    cx
+        push    dx
+        push    si
+        push    es
+        mov     ah, DPB_size
+        mul     ah
+        add     ax, [dpbs]
+        mov     dx, ax
+        push    ds
+        pop     es
+        mov     si, sft_table
+.block: mov     cx, [es:si + 4]
+        lea     bx, [si + 6]
+        jcxz    .more
+.entry: cmp     word [es:bx + SFT.refs], 0
+        je      .next
+        test    byte [es:bx + SFT.info], 0x80
+        jnz     .next
+        cmp     [es:bx + SFT.dev], dx
+        jne     .next
+        mov     ax, ds
+        cmp     [es:bx + SFT.dev + 2], ax
+        jne     .next
+        or      sp, sp                  ; clears ZF
+        jmp     short .out
+.next:  add     bx, SFT_size
+        loop    .entry
+.more:  cmp     word [es:si], 0xFFFF
+        je      .free
+        les     si, [es:si]
+        jmp     .block
+.free:  cmp     ax, ax
+.out:   pop     es
+        pop     si
+        pop     dx
+        pop     cx
+        pop     ax
+        ret
+
+; INT 2Fh AX=4C44h ('LD'): LionsDOS's own calls. BX = function:
+;   0  installed? AX = 0, BX = version (BH major, BL minor)
+;   1  ES:DI = list of the partitions, CX = count (PENT entries, defs.inc):
+;      the drive letters from C: on. Carry and AX = 5 if a file is open on a
+;      drive that would change; then nothing changes
+;   2  DL = drive (0 = A:): forget what is known of its disk, for FORMAT.
+;      Carry and AX = 15 (no such drive) or 5 (a file is open on it)
+;   3  DL = drive: AL = BIOS disk (FF = none, FE = a loaded driver's), DX:CX
+;      = first sector, SI:DI = sectors (0 = not known, as for floppies).
+;      Carry and AX = 15 if DL is beyond the drive tables
+lionsfn:
+        cmp     bx, 3
+        ja      .iret
+        push    ds
+        push    es
+        push    bp
+        mov     ds, [cs:dosds]
+        cld
+        mov     [l_ss], ss              ; run on the disk stack, as INT 25h
+        mov     [l_sp], sp
+        cli
+        push    ds
+        pop     ss
+        mov     sp, disk_stack
+        sti
+        push    word [user_ss]          ; a critical error handler runs on
+        push    word [user_sp]          ; the caller's stack
+        mov     bp, [l_ss]
+        mov     [user_ss], bp
+        mov     bp, [l_sp]
+        mov     [user_sp], bp
+        push    bp
+        push    word [l_ss]
+        inc     byte [indos]
+        mov     bp, [l_sp]
+        shl     bx, 1
+        call    [cs:bx + .calls]
+        dec     byte [indos]            ; keeps the carry
+        pop     word [l_ss]
+        pop     word [l_sp]
+        pop     word [user_sp]
+        pop     word [user_ss]
+        cli
+        mov     ss, [l_ss]
+        mov     sp, [l_sp]
+        sti
+        mov     bp, sp
+        jc      .err
+        and     byte [bp + 10], 0xFE
+        jmp     short .out
+.err:   or      byte [bp + 10], 1
+.out:   pop     bp
+        pop     es
+        pop     ds
+.iret:  iret
+.calls: dw      .check, .rescan, .forget, .info
+
+.check: xor     ax, ax
+        mov     bx, VERSION
+        ret
+
+.rescan:
+        push    es
+        push    di
+        push    cx
+        call    flushall
+        pop     cx
+        pop     di
+        pop     es
+        jc      .ret
+        mov     es, [l_ss]              ; the caller's ES is on its stack
+        mov     bp, [l_sp]
+        mov     es, [es:bp + 2]
+        call    setparts
+        jc      .ret
+        xor     ax, ax
+.ret:   ret
+
+.forget:
+        mov     al, dl
+        call    drvexists
+        jc      .ret
+        call    busy
+        mov     ax, E_ACCESS
+        stc
+        jnz     .ret
+        call    flushall
+        jc      .ret
+        mov     al, dl
+        mov     ah, DPB_size
+        mul     ah
+        add     ax, [dpbs]
+        mov     di, ax
+        call    dropbufs
+        mov     byte [di + DPB.stale], 0xFF
+        mov     al, dl
+        call    cdsptr
+        mov     byte [bx + CDS.path + 3], 0
+        mov     word [bx + CDS.clus], 0
+        xor     ax, ax
+        ret
+
+.info:  mov     al, dl
+        mov     ax, E_DRIVE
+        cmp     dl, [slots]
+        cmc
+        jc      .ret
+        mov     al, UNIT_size
+        mul     dl
+        add     ax, [units]
+        mov     bx, ax
+        mov     al, [bx + UNIT.bios]
+        mov     cx, [bx + UNIT.hidden]
+        mov     dx, [bx + UNIT.hidden + 2]
+        mov     di, [bx + UNIT.size]
+        mov     si, [bx + UNIT.size + 2]
+        clc
+        ret

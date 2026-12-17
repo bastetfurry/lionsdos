@@ -466,48 +466,19 @@ i_drives:
         mov     es, ax
         mov     [es:0x504], al
         pop     es
-.hard:  mov     di, [units]
-        add     di, 2 * UNIT_size
-        mov     dl, 0x80
-.disk:  push    dx
-        push    di
-        mov     ah, 8
-        int     0x13
-        mov     bl, dl                  ; number of hard disks
-        pop     di
-        pop     dx
-        mov     ax, DOSSEG
-        mov     ds, ax
-        jc      .done
-        mov     al, dl
-        and     al, 0x7F
-        cmp     al, bl
-        jae     .done
-        call    i_partitions
-        inc     dl
-        cmp     dl, 0x82
-        jb      .disk
-.done:  ; link the drive parameter blocks of the drives that exist
-        mov     si, lol_dpb
-        mov     di, [dpbs]
-        mov     bx, [units]
+.hard:  push    es                      ; hard disks: as when FDISK asks
+        push    cs
+        pop     es
+        mov     di, i_plist
         mov     cl, [slots]
         xor     ch, ch
-        mov     word [si], 0xFFFF
-        mov     word [si + 2], 0xFFFF
-.link:  cmp     byte [bx + UNIT.bios], 0xFF
-        je      .skip
-        inc     byte [nblock]
-        mov     [si], di
-        mov     [si + 2], ds
-        lea     si, [di + DPB.next]
-        mov     word [si], 0xFFFF
-        mov     word [si + 2], 0xFFFF
-.skip:  add     di, DPB_size
-        add     bx, UNIT_size
-        loop    .link
-        mov     al, [nblock]
-        mov     [dev_block + 10], al
+        dec     cx
+        dec     cx
+        call    i_findparts
+        mov     di, i_plist
+        call    i_calln
+        dw      setparts
+        pop     es
         ; boot drive: A: or the first hard disk partition
         mov     al, 0
         cmp     byte [cs:i_drive], 0x80
@@ -561,21 +532,64 @@ i_cds:  push    ax
 
 ; Units for the FAT partitions of BIOS disk DL, from DI on. Sectors on the
 ; first track only are used, so plain CHS addresses from the table will do.
-i_partitions:
-        mov     word [cs:i_base], 0     ; start of the extended partition
-        mov     word [cs:i_base + 2], 0
-        mov     word [cs:i_this], 0     ; start of the current table
-        mov     word [cs:i_this + 2], 0
+; The FAT partitions of all hard disks: of each disk the primary ones, then
+; those in its extended partition. To ES:DI, at most CX entries. Returns CX =
+; number found. Destroys AX, BX, DX, SI. DS = DOS data.
+i_findparts:
+        push    di
+        mov     [cs:p_left], cx
+        mov     dl, 0x80
+.disk:  push    dx
+        push    di
+        push    es
+        mov     ah, 8
+        int     0x13
+        mov     bl, dl                  ; number of hard disks
+        pop     es
+        pop     di
+        pop     dx
+        mov     ds, [cs:i_dosds]
+        jc      .done
+        mov     al, dl
+        and     al, 0x7F
+        cmp     al, bl
+        jae     .done
+        call    i_disktables
+        inc     dl
+        cmp     dl, 0x84
+        jb      .disk
+.done:  mov     ax, di
+        pop     di
+        sub     ax, di
+        mov     bl, PENT
+        div     bl
+        mov     cl, al
+        xor     ch, ch
+        ret
+
+; The partitions of BIOS disk DL to the list at ES:DI, which moves on
+i_disktables:
+        xor     ax, ax
+        mov     [cs:p_base], ax            ; start of the extended partition
+        mov     [cs:p_base + 2], ax
+        mov     [cs:p_this], ax            ; start of the current table
+        mov     [cs:p_this + 2], ax
+        mov     byte [cs:p_tables], 64     ; a chain may go round in circles
         mov     cx, 1
         mov     dh, 0
-.table: push    ds
+.table: push    es
+        push    ds
         pop     es
         mov     bx, bounce              ; safe for DMA
+        push    dx
         mov     ax, 0x0201
         int     0x13
-        jc      .pdone
+        pop     dx
+        pop     es
+        mov     ds, [cs:i_dosds]
+        jc      .ret
         cmp     word [bounce + 510], 0xAA55
-        jne     .pdone
+        jne     .ret
         mov     si, bounce + 446
         mov     cx, 4
 .entry: mov     al, [si + 4]
@@ -584,45 +598,46 @@ i_partitions:
         cmp     al, 4
         je      .fat
         cmp     al, 6
-        jne     .nofat
-.fat:   cmp     di, [lol_cds]           ; the end of the units
-        jae     .pdone
-        mov     [di + UNIT.bios], dl
+        jne     .next
+.fat:   cmp     word [cs:p_left], 0
+        je      .ret
+        dec     word [cs:p_left]
+        mov     [es:di + PENT_bios], dl
         mov     ax, [si + 8]
-        add     ax, [cs:i_this]
-        mov     [di + UNIT.hidden], ax
-        mov     ax, [si + 10]
-        adc     ax, [cs:i_this + 2]
-        mov     [di + UNIT.hidden + 2], ax
-        mov     ax, di
-        sub     ax, [units]
-        mov     bl, UNIT_size
-        div     bl
-        call    i_dpb
-        add     di, UNIT_size
-.nofat: add     si, 16
+        mov     bx, [si + 10]
+        add     ax, [cs:p_this]
+        adc     bx, [cs:p_this + 2]
+        mov     [es:di + PENT_hidden], ax
+        mov     [es:di + PENT_hidden + 2], bx
+        mov     ax, [si + 12]
+        mov     [es:di + PENT_size], ax
+        mov     ax, [si + 14]
+        mov     [es:di + PENT_size + 2], ax
+        add     di, PENT
+.next:  add     si, 16
         loop    .entry
         ; then the extended partition, if there is one
+        dec     byte [cs:p_tables]
+        jz      .ret
         mov     si, bounce + 446
         mov     cx, 4
-.ext:   mov     al, [si + 4]
-        cmp     al, 5
+.ext:   cmp     byte [si + 4], 5
         je      .extended
         add     si, 16
         loop    .ext
-.pdone: ret
+.ret:   ret
 .extended:
         mov     ax, [si + 8]
         mov     bx, [si + 10]
-        add     ax, [cs:i_base]
-        adc     bx, [cs:i_base + 2]
-        mov     [cs:i_this], ax
-        mov     [cs:i_this + 2], bx
-        mov     cx, [cs:i_base]
-        or      cx, [cs:i_base + 2]
+        add     ax, [cs:p_base]
+        adc     bx, [cs:p_base + 2]
+        mov     [cs:p_this], ax
+        mov     [cs:p_this + 2], bx
+        mov     cx, [cs:p_base]
+        or      cx, [cs:p_base + 2]
         jnz     .inside
-        mov     [cs:i_base], ax
-        mov     [cs:i_base + 2], bx
+        mov     [cs:p_base], ax
+        mov     [cs:p_base + 2], bx
 .inside:
         mov     dh, [si + 1]
         mov     cx, [si + 2]
@@ -711,8 +726,11 @@ i_banner:
 i_drive:        db 0
 i_top:          dw 0
 i_code:         dw 0
-i_base:         dd 0
-i_this:         dd 0
+i_dosds:        dw DOSSEG
+p_base:         dd 0
+p_this:         dd 0
+p_left:         dw 0
+p_tables:       db 0
 i_tables:       dw 0                    ; segment behind the code
 i_psp:          dw 0
         %include "config.asm"
@@ -726,6 +744,7 @@ i_start:        resw 1
 i_end:          resw 1
 i_hdr:          resw 2
 i_call:         resw 2
+i_plist:        resb 26 * 10
 i_call2:        resw 2
 i_req:          resb 26
 i_path:         resb 128

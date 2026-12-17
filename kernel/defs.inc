@@ -122,10 +122,19 @@ struc UNIT                      ; block driver: one per drive
 .spt:       resw 1
 .heads:     resw 1
 .hidden:    resd 1
+.size:      resd 1              ; sectors in the partition, 0 = not known
 .serial:    resd 1
 endstruc
 
 FOREIGN equ 0xFE
+
+; A hard disk partition, as start-up and FDISK give them to the kernel
+PENT_bios       equ 0           ; BIOS disk
+PENT_hidden     equ 2           ; first sector
+PENT_size       equ 6           ; sectors
+PENT            equ 10
+
+VERSION         equ 0x0002      ; 0.2
 
 struc REQ                       ; device driver request
 .len:       resb 1

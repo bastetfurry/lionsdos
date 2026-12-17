@@ -435,7 +435,10 @@ fn_parse:
 
 ; ---- other interrupts --------------------------------------------------
 
-int2f_entry:                            ; nothing installed
+int2f_entry:                            ; only our own calls
+        cmp     ax, 0x4C44
+        jne     iret_entry
+        jmp     lionsfn
 iret_entry:
         iret
 

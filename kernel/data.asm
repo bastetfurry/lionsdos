@@ -217,5 +217,10 @@ units:          resw 1
 sft_table:      resb 6
 sfts:           resb SFT_size * NFILES
 dpt:            resb 12                 ; diskette parameters, INT 1Eh
+p_list:         resw 1                  ; drive letters: see parts.asm
+p_count:        resw 1
+l_ss:           resw 1
+l_sp:           resw 1
+p_apply:        resb 1
 bounce:         resb 512                ; below 64 KB, so always good for DMA
 bss_end:

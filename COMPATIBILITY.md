@@ -147,7 +147,7 @@ The letter in use is kept at 0000:0504, as in MS-DOS.
 | `DEVICE` | **same**: what a driver is told, several drivers in one file, replacing `CON`, RAM disks |
 | `FILES` (8-255) | **same**, but never fewer than 20 |
 | `BUFFERS` (1-99) | **same**; the read-ahead number is ignored |
-| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 136 bytes per letter |
+| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 140 bytes per letter |
 | `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
 | `BREAK` | partly: stored, no effect |
 | `DEVICEHIGH` | loads low |

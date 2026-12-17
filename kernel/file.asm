@@ -637,24 +637,10 @@ fn_ioctl:                               ; 44
 .map:   mov     cl, al                  ; 0E, 0F: which name of a drive is used
         mov     al, bl
         call    drvnum
-        mov     ah, UNIT_size
-        mul     ah
-        cmp     al, [slots]
-        mov     ax, E_DRIVE
-        jae     .mapfail
-        mov     al, bl
-        call    drvnum
-        mov     ah, UNIT_size
-        mul     ah
-        mov     si, ax
-        add     si, [units]
-        mov     ax, E_DRIVE
-        cmp     byte [si + UNIT.bios], 0xFF
-        je      .mapfail
-        mov     al, bl
-        call    drvnum
+        call    drvexists
+        jc      .mapfail
         call    shared
-        mov     byte [bp + R.ax], 0     ; only one name
+        mov     word [bp + R.ax], 0x0700 ; only one name; AH as in MS-DOS 5
         jne     .mapped
         xor     bx, bx
         mov     es, bx
