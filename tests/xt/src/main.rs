@@ -49,7 +49,21 @@ fn key(name: &str) -> Option<MartyKey> {
         "slash" => Slash,
         "backslash" => Backslash,
         "f1" => F1,
+        "f2" => F2,
         "f3" => F3,
+        "f6" => F6,
+        "f9" => F9,
+        "f10" => F10,
+        "up" => ArrowUp,
+        "down" => ArrowDown,
+        "left" => ArrowLeft,
+        "right" => ArrowRight,
+        "home" => Home,
+        "end" => End,
+        "pgup" => PageUp,
+        "pgdn" => PageDown,
+        "delete" => Delete,
+        "insert" => Insert,
         "semicolon" => Semicolon,
         _ => match name.as_bytes() {
             [c @ b'a'..=b'z'] => LETTERS[(c - b'a') as usize],
@@ -103,6 +117,16 @@ fn main() {
                     machine.key_release(*k);
                     run(&mut machine, &mut exec, 30);
                 }
+                println!("ok");
+            }
+            // a key down or up and no time passing, to measure what follows
+            ["press", name] => {
+                machine.key_press(key(name).unwrap_or_else(|| panic!("unknown key {name}")),
+                                  KeyboardModifiers::default());
+                println!("ok");
+            }
+            ["release", name] => {
+                machine.key_release(key(name).unwrap_or_else(|| panic!("unknown key {name}")));
                 println!("ok");
             }
             ["mouse", x, y, buttons] => {

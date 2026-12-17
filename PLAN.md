@@ -234,8 +234,10 @@ Later:
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.
-6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK` (*done*), `ATTRIB XCOPY MODE LOADFIX`
-   and friends. Later a full `SCANDISK`: CHKDSK's checks, a surface scan that
+6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK EDIT` (*done*), `ATTRIB XCOPY MODE LOADFIX`
+   and friends. EDIT is used like nano and draws only what a key changed; a
+   test measures it on the emulated XT. Later perhaps: undo, a mark to cut
+   more than lines, waiting for retrace on a real CGA. Later a full `SCANDISK`: CHKDSK's checks, a surface scan that
    moves data off bad sectors and marks them, perhaps undo of what it repaired.
    CHKDSK repairs as the better of MS-DOS 5 and Linux's fsck.fat would. The kernel takes new partitions without a restart: FDISK reads
    the tables with the same code as the start-up (`kernel/partscan.inc`) and
