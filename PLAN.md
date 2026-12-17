@@ -141,12 +141,12 @@ disks' and to an installation by MS-DOS 5, respectively.
 SideKick 1.56 pops up and calculates on the emulated XT; under QEMU it does not
 pop up, on MS-DOS 5 neither. Not checked: sound, the serial line, games on an XT, longer play.
 
-Known gaps:
+Known gaps (all of them: `COMPATIBILITY.md`):
 
 - `CONFIG.SYS` is not read; FILES is fixed at 20, BUFFERS at 10
 - `B:` as a second name for a single floppy drive
 - AH=6Ch ignores the flags "no critical error handler" and "commit after each
-  write"; AH=3Dh and 6Ch ignore "child programs do not inherit the handle"
+  write"
 - our sector buffers are not visible through the List of Lists
 
 Deliberate differences: the time of day is not rounded down when set; the

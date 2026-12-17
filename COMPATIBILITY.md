@@ -1,0 +1,193 @@
+# Compatibility
+
+What LionsDOS 0.2 can do, measured against MS-DOS 5. As of 2026-12-17.
+
+| Mark | Meaning |
+|---|---|
+| **same** | compared with a real MS-DOS 5.00: same result |
+| done | written, but not compared |
+| partly | works with the limits named |
+| missing | not there yet |
+
+"Same" covers the cases we tried, not every possible one. Most come from
+`make test`, which runs the same programs on both systems and compares logs,
+files and disks. The rarer calls come from a one-time probe that is not part of
+the test suite.
+
+## What needs work
+
+Ordered by how much it seems to matter for games and the programs we want to run.
+
+1. **`CONFIG.SYS` and loadable drivers.** The file is not read. No `DEVICE=`, so
+   no XMS, EMS, `ANSI.SYS` or CD-ROM. `FILES` is fixed at 20, `BUFFERS` at 10,
+   the last drive at `H:`.
+2. **`B:` with one floppy drive.** MS-DOS asks for the other disk; here `B:` does
+   not exist.
+3. **Countries and keyboards.** US only: AH=38h knows no other country, AH=65h
+   (upper case and sorting tables) and AH=66h (code pages) are missing. No `KEYB`.
+4. **`BREAK ON` and `VERIFY ON` do nothing.** The settings are stored and shown.
+   Ctrl-C is only noticed during console calls, writes are never read back.
+5. **More ports.** Only `COM1`/`AUX` and `LPT1`/`PRN` exist as devices. Programs
+   that drive the hardware themselves are not affected.
+6. **Disk calls for tools:** AH=44h AL=0Dh (parameters, format, verify), AH=69h
+   (serial number), AH=53h. `FORMAT` and friends need them.
+7. **Larger disks and more of them.** See "Disks".
+8. **Internals:** INT 2Fh AH=12h, INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
+   List of Lists.
+9. **External commands.** None exist yet: `FORMAT SYS FDISK CHKDSK MEM ATTRIB
+   XCOPY MODE LOADFIX` and the rest.
+
+## INT 21h
+
+| AH | Function | Status |
+|---|---|---|
+| 00, 4C, 4D | end program, get exit code | 4C, 4D **same**; 00 done |
+| 01, 02, 06, 08-0B | console | **same** |
+| 07, 0C | read without echo, flush and read | done |
+| 03-05 | serial port, printer | done, COM1 and LPT1 only |
+| 0D, 0E, 19 | flush, choose drive | 0D, 19 **same**; 0E done, always reports 8 drives |
+| 0F-17, 21-24, 27, 28 | FCB files | **same** |
+| 18, 1D, 1E, 20, 6B | nothing, on MS-DOS either | 18, 1D, 20, 6B **same** |
+| 1A, 2F | disk transfer area | done, used by every test |
+| 1B, 1C, 1F | drive data | done |
+| 32, 36 | drive parameters, free space | **same** |
+| 25, 35 | interrupt vectors | done |
+| 26, 50, 51, 55, 62 | program segment prefix | done |
+| 29 | parse a name into an FCB | **same** |
+| 2A-2D | date and time | **same**, except that the set time is not rounded down |
+| 2E, 54 | VERIFY | partly: stored, no effect |
+| 30 | version 5.00 | partly: with AL=0 the OEM number is 00h, MS-DOS 5.00 says FFh |
+| 31 | stay resident | done, with CuteMouse and SideKick |
+| 33 | BREAK, boot drive, version | partly: BREAK has no effect; AL=02h and 03h missing |
+| 34 | InDOS flag | done |
+| 37 | switch character | **same** |
+| 38 | country | partly: United States only |
+| 39-3B, 47 | directories | **same** |
+| 3C-42, 5B | files | **same** |
+| 43 | attributes | **same**, apart from leftovers in AX |
+| 44 | device control | partly, see below |
+| 45, 46, 67, 68 | duplicate, more handles, commit | **same**; 67 done |
+| 48-4A | memory | **same** |
+| 4B | start programs | partly: AL=00h and 03h **same**, 01h done, 05h missing |
+| 4E, 4F | find files | **same** |
+| 52 | List of Lists | partly: our sector buffers are not in it |
+| 53 | parameter block for drivers | missing, changes nothing |
+| 56, 57, 5A | rename, file date, temporary file | **same** |
+| 58 | allocation strategy | **same** for a PC without upper memory, as that is all there is |
+| 59 | extended error | **same** in the cases tested |
+| 5C | lock | **same** as MS-DOS without `SHARE`: an error |
+| 5D | internals | partly: AL=06h done, 0Ah (set extended error) and the rest missing |
+| 5E, 5F | network | missing |
+| 60 | full path name | **same** |
+| 63 | double-byte characters | **same** in the one case tried |
+| 65, 66 | country tables, code page | missing |
+| 69 | serial number | missing |
+| 6C | extended open | partly: no critical error handler off, no commit after every write |
+
+Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
+`SHARE`. "Child does not inherit the handle" works with 3Dh and 6Ch and is the
+**same** as on MS-DOS.
+
+**AH=44h**
+
+| AL | Status |
+|---|---|
+| 00 | **same** |
+| 01, 06, 07 | done |
+| 02-05 | an error for files and our own disks, **same**; devices with control data: missing |
+| 08 | **same** |
+| 09, 0A | answer "local"; the other flag bits in DX differ |
+| 0B, 0D, 0E, 0F | missing |
+| 0C | **same** as without code page drivers: an error |
+| 10, 11 | **same** for the calls tried: an error |
+
+## Other interrupts
+
+| INT | Status |
+|---|---|
+| 20, 27 | done |
+| 22, 23, 24 | partly: the answer "ignore" to INT 24h counts as "fail", though we offer it |
+| 25, 26 | 25 **same**; 26 done |
+| 28, 29 | done, SideKick uses 28 |
+| 2E | missing, does nothing |
+| 2F | nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI, CD-ROM and HMA; AH=12h (DOS internals) missing |
+| CALL 5 | done, also with A20 on |
+
+## Structures that programs look at
+
+PSP, memory control blocks, List of Lists, file table, current directories, drive
+parameters and swappable data area are laid out as in MS-DOS 5. Network and
+sharing fields are empty. The path `\DEV\NUL` does not work, `NUL` does.
+
+## Memory
+
+| | Status |
+|---|---|
+| Conventional memory, all three allocation strategies | done |
+| Free for programs on a 640 KB PC | 612 KB, nothing loaded high |
+| Upper memory, `DOS=HIGH`, XMS, EMS | missing |
+| EXEPACKed programs below 64 KB | handled without `LOADFIX` |
+
+## Disks
+
+| | Status |
+|---|---|
+| FAT12, FAT16 | done; tested from 160 KB floppies to 136 MB hard disks |
+| Floppies of DOS 1 without parameter block | done |
+| Partitions: types 1, 4, 6 and in an extended one (5) | done |
+| Partition types 0Eh, 0Fh, FAT32 | missing |
+| Drives | two floppies, two hard disks, up to `H:` |
+| Sectors | 512 bytes only |
+| BIOS calls | CHS only, no LBA |
+| Long file names | missing, as in MS-DOS 5 |
+| Booting | `LIONSDOS.SYS` anywhere in the root directory, on floppy or hard disk |
+
+A write that does not fit stores as much as does; MS-DOS 5 drops that
+whole piece. The count returned is too small on both.
+
+## COMMAND.COM
+
+| | Status |
+|---|---|
+| `CD COPY DEL ERASE MD RD REN` and their long names | **same** files on disk in the tests |
+| `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same** |
+| `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same** |
+| `TYPE` | **same** |
+| `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done |
+| `BREAK`, `VERIFY` | partly: shown and stored, no effect |
+| `DIR` | partly: `/W /P /B /A`. Missing: `/S /O /L`, `/A:` with attributes, `DIRCMD` |
+| `COPY` | `/A /B /V`, `a+b`; `/V` is ignored |
+| `DEL /P` | missing |
+| `LH`, `LOADHIGH` | just run the program |
+| `COMMAND /C`, `/P` | done; `/E:`, `/MSG` and others missing |
+| `CHCP`, `TRUENAME`, `/?` on commands | missing |
+| `IF DIREXIST` | extra, as in DR-DOS 7.03 |
+
+The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
+
+## Programs
+
+Nothing here has been played or used for long.
+
+| Program | Seen |
+|---|---|
+| Commander Keen 1 | world map of a new game |
+| Catacomb 3-D | first level |
+| Catacomb Abyss | starts |
+| Loom | up to the copy protection question; original installer works |
+| Monkey Island 1 | first screens; original installer works |
+| Paku Paku 1.6 | plays |
+| Norton Commander 4 | short sessions; its terminal opens, the serial line was not tried |
+| QBasic | short sessions |
+| Turbo Pascal 5.5 | compiles and runs a program |
+| WordStar 3.30, dBASE II 2.4 | run from their 160 KB disks and save files |
+| Norton Utilities 4.5 | starts |
+| SideKick 1.56 | pops up and calculates on the emulated XT. Not in QEMU, with MS-DOS 5 neither |
+| CuteMouse (8088 version) | loads, finds itself, unloads |
+
+Tried on QEMU and on MartyPC's XT, never on a real PC. Sound has been measured,
+but not listened to.
+
+## Not planned
+
+DR-DOS's private calls, and anything that came after MS-DOS 5.
