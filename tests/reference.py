@@ -45,10 +45,13 @@ def lionsdos(tmp, tools):
     return img
 
 
-def run(boot, disk, commands, timeout=30, explore=False):
+def run(boot, disk, commands, timeout=30, explore=False, snap=False):
     """Type each command on drive B:; returns what each printed. In
-    "cmd|a|b" the parts after "|" are typed one after the other, each once
-    the screen has settled: answers to questions."""
+    "cmd|a|b" the parts after "|" (one without blanks around it: a pipe has
+    them) are typed one after the other, each once
+    the screen has settled: answers to questions. "!x" is keys without
+    Enter: "!x" one key, "!<esc>" a key by its name. With snap, the screen
+    before each answer is part of what the command printed."""
     out = []
     with VM(boot, keep=True, b=disk) as vm:
         vm.wait_for(">")
@@ -57,11 +60,18 @@ def run(boot, disk, commands, timeout=30, explore=False):
         for command in commands:
             vm.type(keynames("cls\n"))
             time.sleep(0.3)
-            command, *answers = command.split("|")
+            command, *answers = re.split(r"(?<! )\|(?! )", command)
             vm.type(keynames(command + "\n"))
+            screens = []
             for answer in answers:          # each once the question stands
                 settle(vm)
-                vm.type(keynames(answer + "\n"))
+                if snap:
+                    screens.append("\n".join(l.rstrip() for l in
+                                              vm.screen().rstrip().splitlines()))
+                if answer.startswith("!"):  # keys without Enter
+                    vm.type(keys(answer[1:]))
+                else:
+                    vm.type(keynames(answer + "\n"))
             end = time.monotonic() + timeout
             last, stable = None, 0
             while True:                     # done: a prompt, and nothing changes
@@ -81,8 +91,16 @@ def run(boot, disk, commands, timeout=30, explore=False):
             lines = screen.splitlines()
             start = max((i for i, l in enumerate(lines) if l.endswith(">" + command)),
                         default=-1)
-            out.append("\n".join(l.rstrip() for l in lines[start + 1:-1]).strip("\n"))
+            out.append("\n=====\n".join(screens + [
+                "\n".join(l.rstrip() for l in lines[start + 1:-1]).strip("\n")]))
     return out
+
+
+def keys(text):
+    """"q" or "<space>": keys for VM.type"""
+    if text.startswith("<") and text.endswith(">"):
+        return text[1:-1]
+    return keynames(text)
 
 
 def settle(vm, quiet=0.6):
@@ -113,7 +131,8 @@ def attributes(disk):
     return sorted(line.rstrip() for line in text.splitlines() if line.strip())
 
 
-def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes):
+def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
+            snap=False):
     """Both systems, the same commands on the same disk: the same output for
     each command, and the same disk afterwards."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -121,8 +140,8 @@ def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes):
         theirs, ours = tmp / "theirs.img", tmp / "ours.img"
         make_disk(theirs)
         shutil.copyfile(theirs, ours)
-        want = run(msdos(tmp, ms_tools), theirs, commands)
-        got = run(lionsdos(tmp, our_tools), ours, commands)
+        want = run(msdos(tmp, ms_tools), theirs, commands, snap=snap)
+        got = run(lionsdos(tmp, our_tools), ours, commands, snap=snap)
         for command, w, g in zip(commands, want, got):
             with test.subTest(command=command):
                 test.assertEqual(g, w)
