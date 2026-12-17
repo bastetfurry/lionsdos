@@ -24,7 +24,8 @@ class Boot(unittest.TestCase):
             return vm.wait_for(expect)
 
     def test_dist(self):
-        """The distribution disks start, and their tools run."""
+        """The distribution disks start, and their tools run: MEM, and CHKDSK on
+        the disk itself."""
         from mkdist import make
         with tempfile.TemporaryDirectory() as out:
             for disk in make(out):
@@ -35,6 +36,9 @@ class Boot(unittest.TestCase):
                             vm.wait_for("A:\\>")
                             vm.type(keynames("mem\n"))
                             vm.wait_for("largest program")
+                            vm.type(keynames("cls\nchkdsk\n"))
+                            screen = vm.wait_for("available allocation units", 120)
+                            self.assertNotIn("Errors", screen)
 
     def test_payload(self):
         for fmt in "360", "720", "1200", "1440", "hd":

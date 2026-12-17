@@ -236,18 +236,20 @@ gethex: xor     ah, ah
         ret
 
 ; Y or N from the keyboard, with echo. ZF if Y.
-yesno:  mov     ah, 1
-        int     0x21
+; Y or N and Enter, as MS-DOS asks: ZF set for yes. Input that has ended
+; (a file) is no.
+yesno:  push    si
+.ask:   call    getline
+        mov     al, [si]
         call    upper
         cmp     al, 'Y'
-        je      .yes
+        je      .done
         cmp     al, 'N'
-        jne     yesno
-        call    nl
-        or      al, al
-        ret
-.yes:   call    nl
-        cmp     al, al
+        je      .no
+        cmp     al, 'Q'                 ; getline's word for the end of input
+        jne     .ask
+.no:    or      al, al                  ; ZF clear
+.done:  pop     si
         ret
 
 ; ---- sectors -------------------------------------------------------------

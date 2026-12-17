@@ -13,7 +13,8 @@ B = ROOT / "build"
 FORMATS = {"360": "360k 5.25in DD", "1200": "1200k 5.25in HD",
            "720": "720k 3.5in DD", "1440": "1440k 3.5in HD"}
 FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
-         "fdisk.com", "format.com", "sys.com"]
+         "fdisk.com", "format.com", "sys.com", "chkdsk.com"]
+SOURCE = "https://github.com/bastetfurry/lionsdos"
 
 README = """LionsDOS {version} (build {build})
 
@@ -25,6 +26,7 @@ On this disk
   ANSI.SYS      ANSI escape codes   MEM.COM      how memory is used
   FDISK.COM     partitions          FORMAT.COM   new file systems
   SYS.COM       make a disk start LionsDOS
+  CHKDSK.COM    check a disk, /F repairs
 
 To put LionsDOS on a hard disk, start from this disk and type
   FDISK         then n, Enter four times, a, 1, w
@@ -52,7 +54,7 @@ def dos_text(text):
     return text.encode("cp437")
 
 
-def make(out_dir, source=None, formats=FORMATS):
+def make(out_dir, source=SOURCE, formats=FORMATS):
     """Write the disks to out_dir; returns their paths."""
     out_dir = pathlib.Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -84,7 +86,7 @@ def make(out_dir, source=None, formats=FORMATS):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("-o", "--out", default=str(B / "dist"), help="folder for the disks")
-    p.add_argument("--source", help="where the source code is, for README.TXT")
+    p.add_argument("--source", default=SOURCE, help="where the source code is, for README.TXT")
     a = p.parse_args()
     for disk in make(a.out, a.source):
         listing = subprocess.run(["mdir", "-i", str(disk), "::"], check=True,

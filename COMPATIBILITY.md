@@ -34,8 +34,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Larger disks and more of them.** See "Disks".
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** `MEM FDISK FORMAT SYS` exist. Missing: `CHKDSK ATTRIB
-   XCOPY MODE LOADFIX` and the rest.
+9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK` exist. Missing: `ATTRIB
+   XCOPY MODE LOADFIX`, a full `SCANDISK` (surface scan) and the rest.
 
 ## INT 21h
 
@@ -182,6 +182,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `FDISK` | a prompt in the manner of Linux's fdisk (`p n d t a o w q`), not MS-DOS's menus. Primary, extended and logical partitions: **same** tables, byte for byte, as MS-DOS 5's FDISK writes. FAT partitions end at 2 GB. The new drive letters are there at once, no restart |
 | `FORMAT` | `/S /Q /V /F /U`. Hard disk partitions: **same** parameters, FATs and root directory as MS-DOS 5's FORMAT, from 1 MB to 256 MB; 2 GB with 32 KB clusters works. Diskettes: 1.44 MB **same**; 160 KB to 1.2 MB by the usual tables. Marks bad clusters. Needs LionsDOS |
 | `SYS` | `SYS d:`: the two files and our boot sector, keeping the disk's parameters |
+| `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
 four times, `a`, `1`, `w`), `FORMAT C: /S`, copy what else is wanted. No restart

@@ -185,7 +185,7 @@ class Tools(unittest.TestCase):
                 start = partition(theirs, cyls)
                 partition(ours, cyls)
                 self.format_hd(msdos, theirs, "y|")
-                screen = self.format_hd(lions, ours, "y")
+                screen = self.format_hd(lions, ours, "y|")
                 self.assertEqual(filesystem(theirs, start), filesystem(ours, start))
                 self.assertIn("Format complete.", screen)
                 fsck(self, ours, start)
@@ -244,7 +244,7 @@ class Tools(unittest.TestCase):
             self.dialog(vm, ["fdisk|", ("help):",), "n|", ("default p",), "|", ("First",), "|",
                              ("Last",), "|", ("help):",), "a|", ("number",), "1|",
                              ("help):",), "w|", ("C: disk",), "format c: /s /v:lionsdos|",
-                             ("(Y/N)?",), "y", ("Serial",), "cls|copy format.com c:\\|",
+                             ("(Y/N)?",), "y|", ("Serial",), "cls|copy format.com c:\\|",
                              ("copied",), "dir c:|", ("free",)])
             screen = vm.screen()
         self.assertIn("Volume in drive C is LIONSDOS", screen)
@@ -260,7 +260,7 @@ class Tools(unittest.TestCase):
             vm.wait_for(">")
             self.dialog(vm, ["fdisk|", ("help):",), "n|", ("default p",), "|", ("First",), "|",
                              ("Last",), "|", ("help):",), "w|", ("C: disk",),
-                             "format c: /v:x|", ("(Y/N)?",), "y", ("Serial",),
+                             "format c: /v:x|", ("(Y/N)?",), "y|", ("Serial",),
                              "cls|fdisk >c:\\out.txt|"])
             for keys in "d|", "1|", "w|":
                 time.sleep(1)
@@ -281,7 +281,7 @@ class Tools(unittest.TestCase):
             screen = self.dialog(vm, ["fdisk|", ("help):",), "n|", ("default p",), "|",
                                       ("First",), "|", ("Last",), "|", ("help):",),
                                       "a|", ("number",), "1|", ("help):",), "w|", ("C: disk",),
-                                      "cls|format c: /s /v:big|", ("(Y/N)?",), "y",
+                                      "cls|format c: /s /v:big|", ("(Y/N)?",), "y|",
                                       ("Serial",)])
             self.assertIn("32768 bytes in each allocation unit.", screen)
             self.dialog(vm, ["cls|copy format.com c:\\|", ("copied",)])

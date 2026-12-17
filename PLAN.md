@@ -115,8 +115,9 @@ Reference* (Microsoft, 1991) and *Undocumented DOS*.
 `make dist` (or `tools/mkdist.py`) writes `build/dist/lionsdos-0.2-360k.img`,
 `-720k`, `-1200k` and `-1440k`: each the whole system, starting by itself, with
 `README.TXT` and the licence as `COPYING.TXT`. Everything fits on 360 KB with
-about 270 KB to spare. GPLv3 wants the source offered with the binaries:
-`make dist SOURCE=<where>` names the place in `README.TXT`.
+about 260 KB to spare. GPLv3 wants the source offered with the binaries:
+`README.TXT` names https://github.com/bastetfurry/lionsdos, where it will be
+published; `make dist SOURCE=<where>` names another place.
 
 ## Boot contract
 
@@ -233,8 +234,10 @@ Later:
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.
-6. **Tools.** `MEM FDISK FORMAT SYS` (*done*), `CHKDSK ATTRIB XCOPY MODE LOADFIX`
-   and friends. The kernel takes new partitions without a restart: FDISK reads
+6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK` (*done*), `ATTRIB XCOPY MODE LOADFIX`
+   and friends. Later a full `SCANDISK`: CHKDSK's checks, a surface scan that
+   moves data off bad sectors and marks them, perhaps undo of what it repaired.
+   CHKDSK repairs as the better of MS-DOS 5 and Linux's fsck.fat would. The kernel takes new partitions without a restart: FDISK reads
    the tables with the same code as the start-up (`kernel/partscan.inc`) and
    hands over a list, so the kernel keeps no partition code in memory.
 7. **Bonus.** ROM version, EMS.
