@@ -91,6 +91,7 @@ commands:
         command 'MKDIR', cmd_md
         command 'RD', cmd_rd
         command 'RMDIR', cmd_rd
+files_end:                              ; those before take file names
         command 'IF', cmd_if
         command 'GOTO', cmd_goto
         command 'CALL', cmd_call

@@ -34,8 +34,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Larger disks and more of them.** See "Disks".
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** Only `MEM` exists. Missing: `FORMAT SYS FDISK CHKDSK
-   ATTRIB XCOPY MODE LOADFIX` and the rest.
+9. **External commands.** `MEM FDISK FORMAT SYS` exist. Missing: `CHKDSK ATTRIB
+   XCOPY MODE LOADFIX` and the rest.
 
 ## INT 21h
 
@@ -179,16 +179,32 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | | Status |
 |---|---|
 | `MEM` | own output: totals, XMS, EMS; `/V` lists everything in memory and what each setting of `CONFIG.SYS` costs. Not `/C`, `/P`, `/D`. Runs on MS-DOS, too, and agrees with its `MEM` |
+| `FDISK` | a prompt in the manner of Linux's fdisk (`p n d t a o w q`), not MS-DOS's menus. Primary, extended and logical partitions: **same** tables, byte for byte, as MS-DOS 5's FDISK writes. FAT partitions end at 2 GB. The new drive letters are there at once, no restart |
+| `FORMAT` | `/S /Q /V /F /U`. Hard disk partitions: **same** parameters, FATs and root directory as MS-DOS 5's FORMAT, from 1 MB to 256 MB; 2 GB with 32 KB clusters works. Diskettes: 1.44 MB **same**; 160 KB to 1.2 MB by the usual tables. Marks bad clusters. Needs LionsDOS |
+| `SYS` | `SYS d:`: the two files and our boot sector, keeping the disk's parameters |
+
+To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
+four times, `a`, `1`, `w`), `FORMAT C: /S`, copy what else is wanted. No restart
+in between; the next start can be from the hard disk.
+
+LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
+
+| BX | |
+|---|---|
+| 0 | installed? AX = 0, BX = version |
+| 1 | new drive letters for hard disk partitions: ES:DI = list, CX = count (10 bytes each: BIOS disk, pad, first sector, sectors). Carry and AX = 5 if a file is open on a letter that would change; then nothing changes |
+| 2 | DL = drive: forget what is known of its disk (after formatting) |
+| 3 | DL = drive: AL = BIOS disk (FF none, FE a loaded driver's), DX:CX = first sector, SI:DI = sectors |
 
 ## Disks
 
 | | Status |
 |---|---|
-| FAT12, FAT16 | done; tested from 160 KB floppies to 136 MB hard disks |
+| FAT12, FAT16 | done; tested from 160 KB floppies to a 2 GB partition |
 | Floppies of DOS 1 without parameter block | done |
 | Partitions: types 1, 4, 6 and in an extended one (5) | done |
 | Partition types 0Eh, 0Fh, FAT32 | missing |
-| Drives | two floppies, two hard disks, up to `LASTDRIVE` |
+| Drives | two floppies, up to four hard disks (tried: one), up to `LASTDRIVE`. Partitions change without a restart (`FDISK`) |
 | Sectors | 512 bytes only |
 | BIOS calls | CHS only, no LBA |
 | Long file names | missing, as in MS-DOS 5 |
@@ -214,6 +230,7 @@ whole piece. The count returned is too small on both.
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03 |
+| A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |
 
 The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
 

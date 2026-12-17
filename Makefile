@@ -1,7 +1,8 @@
 NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
-	$(B)/ansi.sys $(B)/mem.com
+	$(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com \
+	$(B)/format.com $(B)/sys.com
 
 .DELETE_ON_ERROR:
 
@@ -14,8 +15,11 @@ $(B)/command.com: command/command.asm $(wildcard command/*)
 $(B)/bootpay.bin: tests/bootpay.asm
 $(B)/ansi.sys: drivers/ansi.asm
 $(B)/mem.com: utils/mem.asm
+$(B)/fdisk.com: utils/fdisk.asm utils/lib.inc kernel/partscan.inc $(B)/mbr.bin
+$(B)/format.com: utils/format.asm utils/lib.inc utils/system.inc $(B)/boot.bin
+$(B)/sys.com: utils/sys.asm utils/lib.inc utils/system.inc $(B)/boot.bin
 $(BINS): | $(B)
-	$(NASM) -f bin -I kernel/ -I command/ -Wall -w-reloc-abs-word -o $@ $<
+	$(NASM) -f bin -I kernel/ -I command/ -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 
 PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
@@ -30,7 +34,7 @@ $(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com
 
 $(B):
 	mkdir -p $@
@@ -38,6 +42,7 @@ $(B):
 test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys
 	python3 tests/test_boot.py -v
 	python3 tests/test_dos.py -v
+	python3 tests/test_tools.py -v
 
 run: all
 	qemu-system-i386 -m 4 -drive file=$(B)/lionsdos.img,format=raw,if=floppy

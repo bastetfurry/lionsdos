@@ -79,7 +79,8 @@ class XT:
     def __exit__(self, *_): self.close()
 
 class VM:
-    def __init__(self, image, hd=False, keep=False, b=None):
+    def __init__(self, image, hd=False, keep=False, b=None, disks=()):
+        """disks: hard disks next to a floppy to start from, always kept."""
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         name = str(image).replace(",", ",,")
@@ -89,6 +90,8 @@ class VM:
              "-drive", f"file={name},format=raw,snapshot={'off' if keep else 'on'},if={'ide' if hd else 'floppy'}",
              *(["-drive", f"file={str(b).replace(',', ',,')},format=raw,if=floppy,index=1,"
                 f"snapshot={'off' if keep else 'on'}"] if b else []),
+             *[arg for i, d in enumerate(disks) for arg in (
+                 "-drive", f"file={str(d).replace(',', ',,')},format=raw,if=ide,index={i}")],
              "-debugcon", f"file:{self.dir}/log",
              "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
         try:

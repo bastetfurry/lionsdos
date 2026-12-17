@@ -347,7 +347,15 @@ dispatch:
 .found: cmp     byte [di], 0
         lea     di, [di + 1]
         jne     .found
-        jmp     [di]
+        cmp     di, files_end           ; the drives they name must exist,
+        jb      .files                  ; as MS-DOS checks first
+        cmp     word [di], cmd_vol
+        jne     .go
+.files: call    drives
+        jnc     .go
+        mov     si, m_baddrive          ; to standard error, as MS-DOS does
+        jmp     errputs
+.go:    jmp     [di]
 .external:
         mov     si, bx
 

@@ -225,7 +225,10 @@ Later:
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.
-6. **Tools.** `FORMAT SYS FDISK CHKDSK MEM ATTRIB XCOPY MODE LOADFIX` and friends.
+6. **Tools.** `MEM FDISK FORMAT SYS` (*done*), `CHKDSK ATTRIB XCOPY MODE LOADFIX`
+   and friends. The kernel takes new partitions without a restart: FDISK reads
+   the tables with the same code as the start-up (`kernel/partscan.inc`) and
+   hands over a list, so the kernel keeps no partition code in memory.
 7. **Bonus.** ROM version, EMS.
 
 GPLv3 and games: shipping a separate game next to LionsDOS on one image should

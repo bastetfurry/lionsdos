@@ -15,17 +15,24 @@ crlf:   mov     al, 13
         mov     al, 10
         jmp     putc
 ; String DS:SI to standard output
+errputs:                                ; the same to standard error
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        mov     bx, 2
+        jmp     short puts.go
 puts:   push    ax
         push    bx
         push    cx
         push    dx
-        mov     dx, si
+        mov     bx, 1
+.go:    mov     dx, si
         mov     cx, -1
 .len:   inc     cx
         cmp     byte [si], 0
         lea     si, [si + 1]
         jne     .len
-        mov     bx, 1
         jcxz    .empty
         mov     ah, 0x40
         int     0x21
@@ -132,6 +139,42 @@ isblank:
         je      .ret
         cmp     al, 9
 .ret:   ret
+; Does every drive named in the words at SI exist? Carry if not. Keeps SI, DI.
+drives: push    si
+        mov     ah, ' '                 ; the character before
+.next:  lodsb
+        or      al, al
+        jz      .ok
+        cmp     al, 13
+        je      .ok
+        xchg    al, ah
+        cmp     al, '+'
+        je      .word
+        call    isdelim
+        xchg    al, ah
+        jne     .next
+        jmp     short .word2
+.word:  xchg    al, ah
+.word2: cmp     byte [si], ':'
+        jne     .next
+        call    upper
+        sub     al, 'A'
+        cmp     al, 'Z' - 'A'
+        ja      .next
+        push    si
+        mov     dl, al
+        inc     dl
+        mov     si, temp
+        mov     ah, 0x47                ; asks the tables only
+        int     0x21
+        pop     si
+        jc      .bad
+        mov     ah, ':'
+        jmp     .next
+.ok:    clc
+.bad:   pop     si
+        ret
+
 isdelim:                                ; ZF set for blanks , ; = and the end
         or      al, al
         je      .ret

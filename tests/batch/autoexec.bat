@@ -5,6 +5,7 @@ call flow one two,three;four=five /six "se ven"
 call names
 call redir
 call vars
+call drives
 set o=\out\echo
 call echo1
 echo>>%o%
