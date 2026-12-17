@@ -61,6 +61,7 @@ m_nopath:       db 'No Path', 13, 10, 13, 10, 0
 m_volume:       db ' Volume in drive ', 0
 m_is:           db ' is ', 0
 m_nolabelled:   db ' has no label', 0
+m_serial:       db ' Volume Serial Number is ', 0
 m_dirof:        db ' Directory of ', 0
 m_files:        db ' file(s) ', 0
 m_bytes:        db ' bytes', 13, 10, 0

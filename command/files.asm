@@ -1067,7 +1067,40 @@ showlabel:
         call    strcpy
         pop     si
 .say:   call    puts
+        call    crlf
+        mov     bl, dl                  ; the serial number, if the disk has one
+        sub     bl, '@'
+        mov     dx, temp
+        mov     ax, 0x6900
+        int     0x21
+        jc      .ret
+        mov     si, m_serial
+        call    puts
+        mov     ax, [temp + 4]
+        call    hexword
+        mov     al, '-'
+        call    putc
+        mov     ax, [temp + 2]
+        call    hexword
         jmp     crlf
+.ret:   ret
+
+hexword:                                ; AX as four hex digits
+        mov     cx, 4
+.digit: push    cx
+        mov     cl, 4
+        rol     ax, cl
+        push    ax
+        and     al, 15
+        add     al, '0'
+        cmp     al, '9'
+        jbe     .put
+        add     al, 7
+.put:   call    putc
+        pop     ax
+        pop     cx
+        loop    .digit
+        ret
 
 ; ---- environment -------------------------------------------------------
 cmd_set:

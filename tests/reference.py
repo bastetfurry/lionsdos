@@ -45,8 +45,10 @@ def lionsdos(tmp, tools):
     return img
 
 
-def run(boot, disk, commands, timeout=30):
-    """Type each command on drive B:; returns what each printed."""
+def run(boot, disk, commands, timeout=30, explore=False):
+    """Type each command on drive B:; returns what each printed. In
+    "cmd|a|b" the parts after "|" are typed one after the other, each once
+    the screen has settled: answers to questions."""
     out = []
     with VM(boot, keep=True, b=disk) as vm:
         vm.wait_for(">")
@@ -55,7 +57,11 @@ def run(boot, disk, commands, timeout=30):
         for command in commands:
             vm.type(keynames("cls\n"))
             time.sleep(0.3)
+            command, *answers = command.split("|")
             vm.type(keynames(command + "\n"))
+            for answer in answers:          # each once the question stands
+                settle(vm)
+                vm.type(keynames(answer + "\n"))
             end = time.monotonic() + timeout
             last, stable = None, 0
             while True:                     # done: a prompt, and nothing changes
@@ -68,12 +74,36 @@ def run(boot, disk, commands, timeout=30):
                         break
                 last = screen
                 if time.monotonic() > end:
-                    raise AssertionError(f"{command!r} did not end:\n{screen}")
+                    if not explore:
+                        raise AssertionError(f"{command!r} did not end:\n{screen}")
+                    vm.type(keynames("q\n"))    # exploring: answer, look again
+                    end = time.monotonic() + timeout
             lines = screen.splitlines()
             start = max((i for i, l in enumerate(lines) if l.endswith(">" + command)),
                         default=-1)
             out.append("\n".join(l.rstrip() for l in lines[start + 1:-1]).strip("\n"))
     return out
+
+
+def settle(vm, quiet=0.6):
+    """Until the screen has not changed for a while."""
+    last, since = None, time.monotonic()
+    while True:
+        time.sleep(0.1)
+        screen = vm.screen()
+        if screen != last:
+            last, since = screen, time.monotonic()
+        elif time.monotonic() - since >= quiet:
+            return
+
+
+def labels(disk):
+    """The label in the root directory and the one in the boot sector."""
+    data = pathlib.Path(disk).read_bytes()
+    boot = data[43:54] if data[38] == 0x29 else None
+    text = subprocess.run(["mdir", "-a", "-i", str(disk), "::"], check=True,
+                          capture_output=True, text=True).stdout
+    return text.splitlines()[0].strip(), boot
 
 
 def attributes(disk):

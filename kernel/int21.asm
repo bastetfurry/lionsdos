@@ -213,7 +213,7 @@ functions:
         dw fn_invalid,  fn_sda,     fn_invalid, fn_invalid
         dw fn_truename, fn_none,    fn_none,    fn_none         ; 60
         dw fn_none,     fn_invalid, fn_invalid, fn_sethandles
-        dw fn_commit,   fn_invalid, fn_invalid, fn_none
+        dw fn_commit,   fn_media,   fn_invalid, fn_none
         dw fn_extopen
 %if $ - functions != 0x6D * 2
 %error INT 21h table has the wrong length

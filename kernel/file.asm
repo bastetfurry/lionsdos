@@ -1018,6 +1018,48 @@ fn_getdrv:                              ; 19
 fn_reset:                               ; 0D
         jmp     flushall
 
+; 69: AL = 0 gets, 1 sets serial number, label and file system name of drive
+; BL (0 = current) from or to DS:DX (a word 0, then 4 + 11 + 8 bytes, as in
+; the boot sector). Only for a boot sector that has them.
+fn_media:
+        cmp     al, 1
+        ja      .func
+        xchg    ax, bx
+        call    drvnum
+        call    select
+        jc      .fail
+        xor     ax, ax
+        cwd
+        call    getbuf                  ; ES:0 = the boot sector
+        jc      .fail
+        mov     ax, E_ACCESS
+        cmp     byte [es:0x26], 0x29
+        jne     .fail
+        mov     cx, 23
+        mov     si, 0x27
+        mov     di, [bp + R.dx]
+        push    ds
+        or      bl, bl
+        jnz     .set
+        push    es                      ; boot sector to the caller
+        pop     ds
+        mov     es, [bp + R.ds]
+        xor     ax, ax
+        stosw
+        rep     movsb
+        pop     ds
+        jmp     ok
+.set:   xchg    si, di                  ; the caller's to the boot sector
+        inc     si
+        inc     si
+        mov     ds, [bp + R.ds]
+        rep     movsb
+        pop     ds
+        call    dirty
+        jmp     okflush
+.func:  mov     ax, E_FUNC
+.fail:  jmp     fail
+
 ; 36: AX = sectors per cluster, BX = free clusters, CX = bytes per sector,
 ; DX = clusters
 fn_free:

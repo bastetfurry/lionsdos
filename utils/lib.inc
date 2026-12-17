@@ -130,9 +130,12 @@ puthex: push    ax                      ; AL as two digits
 
 ; A line from standard input. SI = its first character that is not blank,
 ; ends with 0. ZF if the line is empty. A closed input reads as "q".
+%ifndef LINEMAX
+%define LINEMAX 78                      ; (a tool may want shorter lines)
+%endif
 getline:
         mov     dx, linebuf
-        mov     byte [linebuf], 78
+        mov     byte [linebuf], LINEMAX
         mov     byte [linebuf + 1], 0
         mov     ah, 0x0A
         int     0x21
