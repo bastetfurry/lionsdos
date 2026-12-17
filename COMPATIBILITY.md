@@ -34,8 +34,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Larger disks and more of them.** See "Disks".
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE`
-   exist, and `LESS`, an **extension** of ours. Missing: `FIND SORT TREE COMP FC XCOPY REPLACE`, `DISKCOPY DISKCOMP SUBST`,
+9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND`
+   exist, and `LESS`, an **extension** of ours. Missing: `SORT TREE COMP FC XCOPY REPLACE`, `DISKCOPY DISKCOMP SUBST`,
    `MODE LOADFIX DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
    is in PLAN.md.
 
@@ -189,6 +189,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `LABEL` | `[d:][label]`. **Same** as MS-DOS 5's LABEL, tested side by side: questions, messages, which characters are allowed, the label in the root directory and in the boot sector. One difference: an answer that begins with blanks. MS-DOS deletes the old label, fails to make the new one and leaves none; LionsDOS leaves the blanks out |
 | `MORE` | **same** as MS-DOS 5's MORE, tested side by side screen by screen: rows counted as the BIOS fills them (long lines, lines of exactly the width), `-- More --` after all rows but two, any key goes on, ^C stops, tabs, ^Z |
 | `LESS` | an **extension** of ours, not in MS-DOS: `LESS file` or `command \| LESS`. Up and down by row, screen, half screen, to start and end (arrows, PgUp/PgDn, Home/End and less's `j k space b d u g G`), `/` and `?` search either way without regard to capitals, `n` `N` again, found text highlighted, `h` help, `q` brings the screen back. The whole text in memory, as much as fits (tested with 105 KB); long lines wrap. On a 4.77 MHz 8088 a row down or up takes 20 ms, a screen 190 ms |
+| `FIND` | **same** as MS-DOS 5's FIND, tested side by side, screens and what it writes byte for byte: `/V /C /N /I` anywhere and together (`/C/N`), the string in quotes with `""` for a quote, files apart by blanks, `,` or `;`, standard input without files. Lines go out as they are (CR LF added where the text has none), a line longer than 4096 characters counts as several, ^Z ends a text, `/I` follows the country's case map (`ü` finds `Ü`). Errors to standard error; errorlevel 1 for wrong parameters, else 0. No wildcards, as in MS-DOS 5 |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
