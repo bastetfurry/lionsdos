@@ -1,6 +1,7 @@
 NASM ?= nasm
 B := build
-BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin
+BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
+	$(B)/ansi.sys $(B)/mem.com
 
 .DELETE_ON_ERROR:
 
@@ -11,6 +12,8 @@ $(B)/mbr.bin: boot/mbr.asm
 $(B)/lionsdos.sys: kernel/lionsdos.asm $(wildcard kernel/*)
 $(B)/command.com: command/command.asm $(wildcard command/*)
 $(B)/bootpay.bin: tests/bootpay.asm
+$(B)/ansi.sys: drivers/ansi.asm
+$(B)/mem.com: utils/mem.asm
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -Wall -w-reloc-abs-word -o $@ $<
 
@@ -18,7 +21,7 @@ PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/config.com: tests/progs/config.asm tests/progs/log.inc | $(B)
+$(B)/config.com $(B)/ansi.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
@@ -27,12 +30,12 @@ $(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com
 
 $(B):
 	mkdir -p $@
 
-test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/testdrv.sys
+test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys
 	python3 tests/test_boot.py -v
 	python3 tests/test_dos.py -v
 
@@ -65,9 +68,9 @@ $(B)/web/xtweb.js: web/src/lib.rs web/Cargo.toml web/Cargo.lock tests/xt/src/pc.
 	$(WASMENV) wasm-bindgen --target no-modules --no-typescript --out-dir $(B)/web .emu/target/wasm32-unknown-unknown/release/xtweb.wasm
 
 # make web GAME=folder [RUN="GAME.EXE /x"] [TITLE="My Game"] [CREDIT="by me"]
-#          [BARE=1 | TEMPLATE=my.html] [VGA=1] [MOUSE=1] [TURBO=1]
+#          [BARE=1 | TEMPLATE=my.html] [VGA=1] [MOUSE=1] [ANSI=1] [TURBO=1]
 web: all $(B)/web/xtweb.js $(CTMOUSE)
-	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(TURBO),--turbo) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
+	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(ANSI),--ansi) $(if $(TURBO),--turbo) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
 
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 	python3 tests/test_web.py -v

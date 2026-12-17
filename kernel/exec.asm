@@ -274,6 +274,8 @@ fn_exec:                                ; 4B
         mov     byte [ex_isexe], 0
         push    ds
         pop     es
+        mov     ax, E_FORMAT            ; nothing to run
+        jcxz    .undo
         cmp     cx, 28
         jb      .typed
         mov     ax, [exehdr]
@@ -777,11 +779,12 @@ ex_start:
         push    es
         dec     al
         mov     bl, UNIT_size
-        cmp     al, NDRIVES
+        cmp     al, [slots]
         jae     .bad
         mul     bl
         mov     bx, ax
-        cmp     byte [units + bx + UNIT.bios], 0xFF
+        add     bx, [units]
+        cmp     byte [bx + UNIT.bios], 0xFF
         je      .bad
         pop     es
         pop     bx

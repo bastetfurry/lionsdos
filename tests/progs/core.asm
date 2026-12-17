@@ -481,6 +481,12 @@ start:  mov     sp, stack_top
         mov     bx, parm
         DOS     0x4B00
         SHOW    'exec missing', ax, cf
+        mov     dx, f_empty
+        mov     bx, parm
+        DOS     0x4B00
+        SHOW    'exec empty', ax, cf
+        push    cs
+        pop     ds
         mov     dx, f_child
         mov     bx, parm
         DOS     0x4B00
@@ -704,6 +710,7 @@ f_child: db     'CHILD.EXE', 0
 f_child2: db    '\sub\..\child.exe', 0
 f_comexe: db    '\SUB\SMALL.EXE', 0
 f_missing: db   'NOPE.EXE', 0
+f_empty: db     '\SUB\FEMPTY', 0
 p_all:  db      'SUB\*.*', 0
 p_some: db      '\SUB\F*.?A?', 0
 p_none: db      'SUB\Q*.*', 0

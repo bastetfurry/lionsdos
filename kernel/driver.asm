@@ -309,7 +309,7 @@ drv_clock:
 drv_block:
         mov     al, UNIT_size
         mul     byte [bx + REQ.unit]
-        add     ax, units
+        add     ax, [es:units]
         mov     si, ax                  ; ES:SI = unit
         mov     ah, [bx + REQ.cmd]
         cmp     ah, 1

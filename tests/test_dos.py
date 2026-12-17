@@ -311,6 +311,54 @@ class Dos(unittest.TestCase):
         screen = self.config_screen("shell=a:\\sub\\sh.com /e:2000 /p", batch, "V8=")
         self.assertIn("COMSPEC=A:\\SUB\\SH.COM", screen)
 
+    def run_ansi(self, img, driver, options=""):
+        files = [self.tmp / "ANSI.SYS", B / "ansi.com"]
+        shutil.copyfile(driver, files[0])
+        img = self.config_disk(str(img), f"DEVICE=ANSI.SYS {options}\nSHELL=\\ANSI.COM\n", files)
+        with VM(img) as vm:
+            vm.wait_log("KEYS\n", 60)
+            for key in ("shift+a shift+b f1 f2 c d e x up home delete ctrl+up alt+a "
+                        "shift+tab f11 kp_enter q").split():
+                vm.key(*key.split("+"))
+                time.sleep(0.12)
+            return vm.wait_log("END\n")
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    @unittest.skipUnless((DRIVERS / "ANSI.SYS").exists(), f"no ANSI.SYS in {DRIVERS}")
+    def test_ansi(self):
+        """Our ANSI.SYS does to screen and keys what Microsoft's does."""
+        for options in "", "/X":
+            with self.subTest(options=options):
+                want = self.run_ansi(self.msdos(prog="ansi.com", data=False),
+                                     DRIVERS / "ANSI.SYS", options)
+                got = self.run_ansi(self.lionsdos(prog="ansi.com", data=False),
+                                    B / "ansi.sys", options)
+                self.same(["log"], [want], [got])
+
+    def test_mem(self):
+        """MEM /V: nothing is missing, unused drive letters have their price."""
+        img = self.config_disk(str(self.lionsdos(prog="command.com")),
+                               "DEVICE=ANSI.SYS\nDEVICE=TESTDRV.SYS\nLASTDRIVE=Z\nFILES=30\n",
+                               [B / "ansi.sys", B / "testdrv.sys", B / "mem.com"], "@mem /v\n")
+        with VM(img) as vm:
+            screen = vm.wait_for("for the largest program")
+        parts, totals = screen.split("Bytes\n")[1].split("\n\n")[:2]
+        sizes = [int(line.split()[0]) for line in parts.splitlines()]
+        self.assertEqual(sum(sizes), int(totals.split()[0]), screen)
+        self.assertIn("LASTDRIVE=Z, 136 each; unused: 23 = 3128 bytes wasted", screen)
+        self.assertIn("FILES=30, 59 each", screen)
+        self.assertIn("TESTDRV   driver", parts)
+
+    def test_lastdrive(self):
+        """Loaded disks go on behind H: if LASTDRIVE allows it."""
+        for last, want in ("", "no drive letter left"), ("LASTDRIVE=J\n", "Directory of J:\\"):
+            with self.subTest(last=last):
+                img = self.config_disk(str(self.lionsdos(prog="command.com")),
+                                       "DEVICE=TESTDRV.SYS\n" * 4 + last,
+                                       [B / "testdrv.sys"], "copy t.com j:\ndir j:\n")
+                with VM(img) as vm:
+                    vm.wait_for(want)
+
     def test_config_hd(self):
         """On a hard disk the first loaded drive is D:."""
         img = self.tmp / "hd.img"
@@ -326,11 +374,10 @@ class Dos(unittest.TestCase):
             vm.wait_for(f"{(37 - -(-size // 512)) * 512} bytes free")
 
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
-    @unittest.skipUnless((DRIVERS / "ANSI.SYS").exists(), f"no ANSI.SYS in {DRIVERS}")
     def test_config_xt(self):
         img = self.config_disk(str(self.lionsdos(prog="command.com")),
                                "DEVICE=ANSI.SYS\nDEVICE=TESTDRV.SYS\n",
-                               [DRIVERS / "ANSI.SYS", B / "testdrv.sys"],
+                               [B / "ansi.sys", B / "testdrv.sys"],
                                "@echo off\ncopy t.com d:\necho \x1b[2J\x1b[3;5Hover here\ndir d:\n")
         with XT(img, "720k") as vm:
             screen = vm.wait_for("bytes free")

@@ -9,17 +9,18 @@ select: push    bx
         push    di
         push    es
         mov     ah, 0
-        cmp     al, NDRIVES
+        cmp     al, [slots]
         jae     .none
         mov     bl, DPB_size
         mov     bh, al
         mul     bl
-        add     ax, dpbs
+        add     ax, [dpbs]
         mov     di, ax
         mov     al, UNIT_size
         mul     bh
         mov     bx, ax
-        cmp     byte [units + bx + UNIT.bios], 0xFF
+        add     bx, [units]
+        cmp     byte [bx + UNIT.bios], 0xFF
         je      .none
         mov     [dpb], di
         cmp     byte [di + DPB.stale], 0
@@ -100,7 +101,7 @@ mount:
 .read:  mov     al, UNIT_size           ; same serial, same disk
         mul     byte [di + DPB.drive]
         xchg    ax, bx
-        add     bx, units
+        add     bx, [units]
         cmp     byte [bx + UNIT.bios], FOREIGN
         jne     .ours
         push    ds                      ; loaded drivers return a pointer to

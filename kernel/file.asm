@@ -623,9 +623,10 @@ fn_ioctl:                               ; 44
         mul     byte [bx + DPB.drive]
         mov     bx, ax
         xor     ax, ax
-        cmp     byte [units + bx + UNIT.bios], FOREIGN
+        add     bx, [units]
+        cmp     byte [bx + UNIT.bios], FOREIGN
         je      .askdisk
-        cmp     byte [units + bx + UNIT.bios], 0x80
+        cmp     byte [bx + UNIT.bios], 0x80
         jb      .fixed
         inc     ax
 .fixed: jmp     ok_ax
@@ -966,12 +967,13 @@ fn_truename:                            ; 60
 .fail:  jmp     fail
 
 fn_setdrv:                              ; 0E
-        cmp     dl, NDRIVES
+        cmp     dl, [slots]
         jae     .count
         mov     al, UNIT_size
         mul     dl
         mov     bx, ax
-        cmp     byte [units + bx + UNIT.bios], 0xFF
+        add     bx, [units]
+        cmp     byte [bx + UNIT.bios], 0xFF
         je      .count
         mov     [curdrive], dl
 .count: mov     al, [lastdrive]

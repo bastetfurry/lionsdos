@@ -93,6 +93,12 @@ class Browser:
         self.assertGreater(after[1], before[1])
         self.assertEqual((before[2], after[2], down[2], up[2], rate), (0, 0, 1, 0, 48000))
 
+    def test_ansi(self):
+        (self.game / "go.bat").write_bytes(
+            b"@echo off\r\necho \x1b[2J\x1b[3;5H\x1b[1;32mANSI is there\x1b[0m\r\n")
+        self.assertEqual(self.pack("--run", "go.bat", "--ansi").returncode, 0)
+        self.play("click", shows("    ANSI is there"))
+
 class Chromium(Browser, Game):
     browser = "chromium"
 

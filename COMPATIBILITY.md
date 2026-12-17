@@ -18,8 +18,8 @@ the test suite.
 
 Ordered by how much it seems to matter for games and the programs we want to run.
 
-1. **Our own drivers.** `DEVICE=` works with Microsoft's, but we cannot ship
-   those. Missing: `ANSI.SYS`, XMS, EMS, a RAM disk. Also missing in the kernel:
+1. **More drivers of our own.** `ANSI.SYS` exists. Microsoft's `HIMEM`, `EMM386`
+   and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
    `DOS=HIGH`, upper memory, `COUNTRY=`.
 2. **`B:` with one floppy drive.** MS-DOS asks for the other disk; here `B:` does
    not exist.
@@ -34,8 +34,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Larger disks and more of them.** See "Disks".
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** None exist yet: `FORMAT SYS FDISK CHKDSK MEM ATTRIB
-   XCOPY MODE LOADFIX` and the rest.
+9. **External commands.** Only `MEM` exists. Missing: `FORMAT SYS FDISK CHKDSK
+   ATTRIB XCOPY MODE LOADFIX` and the rest.
 
 ## INT 21h
 
@@ -138,7 +138,7 @@ sharing fields are empty. The path `\DEV\NUL` does not work, `NUL` does.
 | `DEVICE` | **same**: what a driver is told, several drivers in one file, replacing `CON`, RAM disks |
 | `FILES` (8-255) | **same**, but never fewer than 20 |
 | `BUFFERS` (1-99) | **same**; the read-ahead number is ignored |
-| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:` |
+| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 136 bytes per letter |
 | `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
 | `BREAK` | partly: stored, no effect |
 | `DEVICEHIGH` | loads low |
@@ -146,7 +146,8 @@ sharing fields are empty. The path `\DEV\NUL` does not work, `NUL` does.
 | `DOS`, `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
 | `COUNTRY`, `DRIVPARM` | missing, says so |
 
-Loaded disks share the drive letters up to `H:` and need 512-byte sectors.
+Loaded disks need 512-byte sectors, and beyond `H:` a higher `LASTDRIVE`; MS-DOS
+raises it by itself.
 
 Drivers of MS-DOS 5.00 tried in QEMU, with the same `CONFIG.SYS` on MS-DOS:
 
@@ -159,6 +160,17 @@ Drivers of MS-DOS 5.00 tried in QEMU, with the same `CONFIG.SYS` on MS-DOS:
 | `SETVER.EXE`, `PRINTER.SYS`, `DISPLAY.SYS` | load; what they do was not tried |
 | `SMARTDRV.SYS` | starts, but had no hard disk to work with |
 
+Our own driver, `ANSI.SYS` (2.8 KB, Microsoft's takes 4.2): **same** screen, cursor,
+keys and answers for the 83 cases in `tests/progs/ansi.asm`, also with
+`/X`. `/K` and `/L` are accepted; `/L` does nothing. Not compared: screens of 43
+and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
+
+## External commands
+
+| | Status |
+|---|---|
+| `MEM` | own output: totals, XMS, EMS; `/V` lists everything in memory and what each setting of `CONFIG.SYS` costs. Not `/C`, `/P`, `/D`. Runs on MS-DOS, too, and agrees with its `MEM` |
+
 ## Disks
 
 | | Status |
@@ -167,7 +179,7 @@ Drivers of MS-DOS 5.00 tried in QEMU, with the same `CONFIG.SYS` on MS-DOS:
 | Floppies of DOS 1 without parameter block | done |
 | Partitions: types 1, 4, 6 and in an extended one (5) | done |
 | Partition types 0Eh, 0Fh, FAT32 | missing |
-| Drives | two floppies, two hard disks, up to `H:` |
+| Drives | two floppies, two hard disks, up to `LASTDRIVE` |
 | Sectors | 512 bytes only |
 | BIOS calls | CHS only, no LBA |
 | Long file names | missing, as in MS-DOS 5 |

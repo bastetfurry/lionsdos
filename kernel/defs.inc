@@ -4,7 +4,7 @@
 DOSSEG  equ 0x0060              ; DOS data segment, right above the BIOS data
 NBUFS   equ 10                  ; sector buffers without BUFFERS=
 NFILES  equ 20                  ; system file table entries without FILES=
-NDRIVES equ 8                   ; DPB/unit slots; LASTDRIVE without LASTDRIVE=
+NDRIVES equ 8                   ; drive letters without LASTDRIVE=
 
 ; caller's registers as copied to the DOS stack, addressed through BP
 struc R

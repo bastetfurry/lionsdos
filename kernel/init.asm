@@ -123,7 +123,6 @@ init:
         mov     word [es:0x1E * 4], dpt
         mov     [es:0x1E * 4 + 2], ds
 
-        call    i_drives
         call    i_clock
         mov     ah, 0x88                ; an XT does not know this call
         stc
@@ -230,17 +229,35 @@ i_layout:
         mov     al, [cs:i_lastdrive]
         mov     [lastdrive], al
         cmp     al, NDRIVES
-        jae     .cds
-        mov     al, NDRIVES
-.cds:   mov     ah, CDS_size
+        jae     .slots
+        mov     al, NDRIVES             ; room for drivers with disks
+.slots: mov     [slots], al
+        mov     [dpbs], di
+        mov     ah, DPB_size
         mul     ah
+        add     ax, di
+        mov     [units], ax
+        mov     bx, ax
+        mov     al, UNIT_size
+        mul     byte [slots]
+        add     ax, bx
+        mov     [lol_cds], ax
+        mov     bx, ax
+        mov     al, CDS_size
+        mul     byte [slots]
+        add     ax, bx                  ; = end of all three
         mov     cx, ax
-        mov     [lol_cds], di
+        sub     cx, di
         xor     al, al
         rep     stosb
         push    di
+        call    i_drives
+        pop     di
+        push    ds
+        pop     es
+        push    di
         xor     dl, dl
-        mov     bx, units
+        mov     bx, [units]
 .drive: cmp     byte [bx + UNIT.bios], 0xFF
         je      .nodrive
         mov     al, dl
@@ -252,7 +269,7 @@ i_layout:
 .nodrive:
         add     bx, UNIT_size
         inc     dl
-        cmp     dl, NDRIVES
+        cmp     dl, [slots]
         jb      .drive
         mov     di, sft_table
         mov     cx, 6 + SFT_size * NFILES
@@ -397,8 +414,10 @@ i_target: dw    0
 
 ; ---- drives ------------------------------------------------------------
 i_drives:
-        mov     di, units
-        mov     cx, NDRIVES
+        mov     byte [nblock], 0
+        mov     di, [units]
+        mov     cl, [slots]
+        xor     ch, ch
 .none:  mov     byte [di + UNIT.bios], 0xFF
         add     di, UNIT_size
         loop    .none
@@ -416,7 +435,7 @@ i_drives:
         mov     cl, al
         xor     ch, ch
         xor     dl, dl
-        mov     di, units
+        mov     di, [units]
 .floppy:
         mov     [di + UNIT.bios], dl
         mov     al, dl
@@ -424,7 +443,8 @@ i_drives:
         inc     dl
         add     di, UNIT_size
         loop    .floppy
-.hard:  mov     di, units + 2 * UNIT_size
+.hard:  mov     di, [units]
+        add     di, 2 * UNIT_size
         mov     dl, 0x80
 .disk:  push    dx
         push    di
@@ -446,9 +466,10 @@ i_drives:
         jb      .disk
 .done:  ; link the drive parameter blocks of the drives that exist
         mov     si, lol_dpb
-        mov     di, dpbs
-        mov     bx, units
-        mov     cx, NDRIVES
+        mov     di, [dpbs]
+        mov     bx, [units]
+        mov     cl, [slots]
+        xor     ch, ch
         mov     word [si], 0xFFFF
         mov     word [si + 2], 0xFFFF
 .link:  cmp     byte [bx + UNIT.bios], 0xFF
@@ -481,7 +502,7 @@ i_dpb:  push    ax
         mov     ah, DPB_size
         mul     ah
         mov     bx, ax
-        add     bx, dpbs
+        add     bx, [dpbs]
         mov     [bx + DPB.drive], dl
         mov     [bx + DPB.unit], dl
         mov     word [bx + DPB.dev], dev_block
@@ -502,7 +523,7 @@ i_cds:  push    ax
         add     bx, [lol_cds]
         mov     al, DPB_size
         mul     dl
-        add     ax, dpbs
+        add     ax, [dpbs]
         mov     [bx + CDS.dpb], ax
         mov     [bx + CDS.dpb + 2], ds
         add     dl, 'A'
@@ -541,7 +562,7 @@ i_partitions:
         je      .fat
         cmp     al, 6
         jne     .nofat
-.fat:   cmp     di, units + NDRIVES * UNIT_size
+.fat:   cmp     di, [lol_cds]           ; the end of the units
         jae     .pdone
         mov     [di + UNIT.bios], dl
         mov     ax, [si + 8]
@@ -551,7 +572,7 @@ i_partitions:
         adc     ax, [cs:i_this + 2]
         mov     [di + UNIT.hidden + 2], ax
         mov     ax, di
-        sub     ax, units
+        sub     ax, [units]
         mov     bl, UNIT_size
         div     bl
         call    i_dpb

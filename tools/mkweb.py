@@ -57,13 +57,17 @@ def start_command(files, run):
     return programs[0].rsplit(".", 1)[0]
 
 def page(folder, title, run=None, credit="", template=ROOT / "web/player.html",
-         vga=False, mouse=False, turbo=False):
+         vga=False, mouse=False, turbo=False, ansi=False):
     files = collect(folder)
     command = start_command(files, run)
     if mouse:                                   # with an own AUTOEXEC.BAT: up to that
         files.setdefault("CTMOUSE.EXE", MOUSE)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
+        if ansi:                                # likewise with an own CONFIG.SYS
+            files.setdefault("ANSI.SYS", ROOT / "build/ansi.sys")
+            (tmp / "config.sys").write_bytes(b"DEVICE=ANSI.SYS\r\n")
+            files.setdefault("CONFIG.SYS", tmp / "config.sys")
         if command:
             files["AUTOEXEC.BAT"] = tmp / "autoexec.bat"
             lines = ["@ECHO OFF"] + ["CTMOUSE>NUL"] * mouse
@@ -120,6 +124,7 @@ if __name__ == "__main__":
     p.add_argument("--credit", default="", help="line under the screen: who made the game")
     p.add_argument("--vga", action="store_true", help="VGA, which also does EGA, instead of CGA")
     p.add_argument("--mouse", action="store_true", help="load the mouse driver CuteMouse")
+    p.add_argument("--ansi", action="store_true", help="load ANSI.SYS for colours in texts and batch files")
     p.add_argument("--turbo", action="store_true", help="7.16 MHz instead of 4.77")
     look = p.add_mutually_exclusive_group()
     look.add_argument("--bare", dest="template", action="store_const", const=ROOT / "web/bare.html",
@@ -131,5 +136,5 @@ if __name__ == "__main__":
     if not a.folder.is_dir():
         sys.exit(f"{a.folder} is not a folder")
     a.out.write_text(page(a.folder, a.title or a.folder.resolve().name, a.run, a.credit, a.template,
-                          a.vga, a.mouse, a.turbo))
+                          a.vga, a.mouse, a.turbo, a.ansi))
     print(f"{a.out}: {a.out.stat().st_size // 1024} KB")

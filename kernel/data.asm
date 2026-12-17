@@ -18,10 +18,16 @@ data_begin:
         jmp     drv_common
 %endmacro
 
+        pad_to 0x08                     ; for MEM: what settings cost
+                db 'LIONSDOS'
+                dw SFT_size             ; bytes per file, buffer and drive letter
+                dw 512 + 8
+                dw CDS_size + DPB_size + UNIT_size
+slots:          db 0                    ; letters there is room for
         pad_to 0x24
 first_mcb:      dw 0
 lol:                                    ; List of Lists, INT 21h AH=52h
-lol_dpb:        dw dpbs, DOSSEG
+lol_dpb:        dw 0, DOSSEG
 lol_sft:        dw sft_table, DOSSEG
 lol_clock:      dw dev_clock, DOSSEG
 lol_con:        dw dev_con, DOSSEG
@@ -204,8 +210,8 @@ nfiles:         resb 1
                 alignb 2
 sft2:           resw 1                  ; where file table entry 0 would be, for
                                         ; those from NFILES on
-dpbs:           resb DPB_size * NDRIVES
-units:          resb UNIT_size * NDRIVES
+dpbs:           resw 1                  ; tables with an entry for each of [slots]
+units:          resw 1
 sft_table:      resb 6
 sfts:           resb SFT_size * NFILES
 dpt:            resb 12                 ; diskette parameters, INT 1Eh

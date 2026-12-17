@@ -550,8 +550,14 @@ i_freeslot:
         push    ds
         mov     ax, DOSSEG
         mov     ds, ax
-        mov     di, units + (NDRIVES - 1) * UNIT_size
-        mov     al, NDRIVES
+        mov     al, [slots]
+        mov     cx, ax
+        mov     ah, UNIT_size
+        mul     ah
+        mov     di, ax
+        add     di, [units]
+        sub     di, UNIT_size
+        mov     al, cl
 .next:  cmp     byte [di + UNIT.bios], 0xFF
         jne     .found
         sub     di, UNIT_size
@@ -596,7 +602,7 @@ i_linkdrv:
 .unit:  push    cx
         call    i_freeslot
         mov     dx, i_mletters
-        cmp     al, NDRIVES
+        cmp     al, [slots]
         jae     .error
         les     si, [cs:i_req + 18]     ; table of pointers to the parameters
         add     si, bx
@@ -609,7 +615,8 @@ i_linkdrv:
         mov     ah, UNIT_size
         mul     ah
         mov     di, ax
-        mov     byte [di + units + UNIT.bios], FOREIGN
+        add     di, [units]
+        mov     byte [di + UNIT.bios], FOREIGN
         mov     al, dl
         push    bx
         call    i_dpb                   ; BX = DPB

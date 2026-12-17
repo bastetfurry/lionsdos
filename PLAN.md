@@ -71,7 +71,8 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
   game file *or another LionsDOS version* players start anew. If the game is open
   in two tabs, the second to write stops saving and says so.
 - **Cards:** the AdLib is always there. `VGA=1` puts a VGA with the free Bochs
-  BIOS in place of the CGA; it does EGA modes as well. `MOUSE=1` loads CuteMouse
+  BIOS in place of the CGA; it does EGA modes as well. `ANSI=1` loads our
+  `ANSI.SYS`. `MOUSE=1` loads CuteMouse
   (GPLv2; only davidebreso's version runs on an 8088) for a serial mouse: a click
   on the screen captures it, Esc releases it. `TURBO=1` means 7.16 MHz.
 - **Speed**, times real time, in Chromium on the development PC: CGA 6, CGA turbo
@@ -146,7 +147,8 @@ pop up, on MS-DOS 5 neither. Not checked: sound, the serial line, games on an XT
 64 KB of the data segment, below the drivers. The start-up code sits in a memory
 block of its own at the top meanwhile. Microsoft's `ANSI.SYS` and friends are
 only for testing (`testprograms/dos5drv`, unpacked from the MS-DOS 5.00 disks);
-our own are to follow.
+our own `ANSI.SYS` (`drivers/`) was
+written from the documentation and compared from the outside.
 
 Known gaps (all of them: `COMPATIBILITY.md`):
 

@@ -40,7 +40,7 @@ flushbuf:
         mov     byte [bx + 1], 0
         mov     al, DPB_size
         mul     byte [bx]
-        add     ax, dpbs
+        add     ax, [dpbs]
         mov     [dpb], ax
         mov     si, ax
         mov     ax, bx
