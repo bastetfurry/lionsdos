@@ -252,6 +252,25 @@ class Tools(unittest.TestCase):
         with VM(disk, hd=True) as vm:
             vm.wait_for("C:\\>")
 
+    def test_fdisk_busy(self):
+        """No new drive letters while a file is open on one that would change:
+        here FDISK's own output, going to a file on the drive it deletes."""
+        disk = self.blank("disk.img")
+        with VM(self.lionsdos("fdisk", "format"), disks=[disk]) as vm:
+            vm.wait_for(">")
+            self.dialog(vm, ["fdisk|", ("help):",), "n|", ("default p",), "|", ("First",), "|",
+                             ("Last",), "|", ("help):",), "w|", ("C: disk",),
+                             "format c: /v:x|", ("(Y/N)?",), "y", ("Serial",),
+                             "cls|fdisk >c:\\out.txt|"])
+            for keys in "d|", "1|", "w|":
+                time.sleep(1)
+                vm.type(keynames(keys.replace("|", "\n")))
+            time.sleep(1)
+            screen = self.dialog(vm, ["cls|type c:\\out.txt|", ("A:\\>",)])
+        self.assertIn("The partition table has been written.", screen)
+        self.assertIn("A file is open on a drive that changes.", screen)
+        self.assertIn("Restart the computer", screen)
+
     def test_largest(self):
         """The largest FAT16 partition: 2 GB, with clusters of 32 KB."""
         disk = self.tmp / "big.img"
