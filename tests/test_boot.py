@@ -3,7 +3,7 @@ import pathlib, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build
-from vm import VM, XT, XT_BIN
+from vm import VM, XT, XT_BIN, keynames
 B = ROOT / "build"
 
 XT_DRIVES = {"360": "360k", "720": "720k"}
@@ -22,6 +22,19 @@ class Boot(unittest.TestCase):
             self.assertGreater(out.count("<"), 5, out)
         with XT(self.img, XT_DRIVES[fmt]) if xt else VM(self.img, fmt == "hd") as vm:
             return vm.wait_for(expect)
+
+    def test_dist(self):
+        """The distribution disks start, and their tools run."""
+        from mkdist import make
+        with tempfile.TemporaryDirectory() as out:
+            for disk in make(out):
+                fmt = disk.stem.rsplit("-", 1)[1][:-1]
+                for xt in (False, True) if fmt in XT_DRIVES else (False,):
+                    with self.subTest(fmt=fmt, xt=xt):
+                        with XT(disk, XT_DRIVES[fmt]) if xt else VM(disk) as vm:
+                            vm.wait_for("A:\\>")
+                            vm.type(keynames("mem\n"))
+                            vm.wait_for("largest program")
 
     def test_payload(self):
         for fmt in "360", "720", "1200", "1440", "hd":

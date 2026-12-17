@@ -77,10 +77,14 @@ $(B)/web/xtweb.js: web/src/lib.rs web/Cargo.toml web/Cargo.lock tests/xt/src/pc.
 web: all $(B)/web/xtweb.js $(CTMOUSE)
 	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(ANSI),--ansi) $(if $(TURBO),--turbo) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
 
+# Distribution disks: 360k, 720k, 1200k, 1440k [SOURCE=where the source is]
+dist: $(BINS)
+	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
+
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 	python3 tests/test_web.py -v
 
 clean:
 	rm -rf $(B)
 
-.PHONY: all test run emu web test-web clean
+.PHONY: all test run emu web dist test-web clean

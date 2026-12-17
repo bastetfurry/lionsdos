@@ -110,6 +110,14 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
 References (local copies, not in the repository): *MS-DOS Programmer's
 Reference* (Microsoft, 1991) and *Undocumented DOS*.
 
+## Distribution disks
+
+`make dist` (or `tools/mkdist.py`) writes `build/dist/lionsdos-0.2-360k.img`,
+`-720k`, `-1200k` and `-1440k`: each the whole system, starting by itself, with
+`README.TXT` and the licence as `COPYING.TXT`. Everything fits on 360 KB with
+about 270 KB to spare. GPLv3 wants the source offered with the binaries:
+`make dist SOURCE=<where>` names the place in `README.TXT`.
+
 ## Boot contract
 
 The boot sector finds `LIONSDOS.SYS` by name in the root directory, anywhere on

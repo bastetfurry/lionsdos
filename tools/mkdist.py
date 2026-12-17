@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Distribution disks: LionsDOS on 360 KB, 720 KB, 1.2 MB and 1.44 MB diskettes.
+
+Each disk holds everything and starts by itself. Run "make" first.
+"""
+import argparse, pathlib, subprocess, sys
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from mkimage import build, mt
+
+B = ROOT / "build"
+FORMATS = {"360": "360k 5.25in DD", "1200": "1200k 5.25in HD",
+           "720": "720k 3.5in DD", "1440": "1440k 3.5in HD"}
+FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
+         "fdisk.com", "format.com", "sys.com"]
+
+README = """LionsDOS {version} (build {build})
+
+A DOS for the PC, from the 8088 on, written from scratch. Free software
+under the GNU General Public License, version 3: see COPYING.TXT.{source}
+
+On this disk
+  LIONSDOS.SYS  the system          COMMAND.COM  the shell
+  ANSI.SYS      ANSI escape codes   MEM.COM      how memory is used
+  FDISK.COM     partitions          FORMAT.COM   new file systems
+  SYS.COM       make a disk start LionsDOS
+
+To put LionsDOS on a hard disk, start from this disk and type
+  FDISK         then n, Enter four times, a, 1, w
+  FORMAT C: /S
+No restart is needed in between. Then copy what else you want to C:.
+"""
+
+
+def version():
+    """The kernel's, as its banner says, and the build: (0.2, 5aa8301)"""
+    import re
+    number = re.search(r"'LionsDOS ([0-9.]+)'", (ROOT / "kernel/init.asm").read_text())[1]
+    try:
+        build = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty"],
+                               check=True, capture_output=True, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        build = "unknown"
+    return number, build
+
+
+def dos_text(text):
+    for fancy, plain in ("\u00a9", "(C)"), ("\u201c", '"'), ("\u201d", '"'):
+        text = text.replace(fancy, plain)
+    text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    return text.encode("cp437")
+
+
+def make(out_dir, source=None, formats=FORMATS):
+    """Write the disks to out_dir; returns their paths."""
+    out_dir = pathlib.Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ver, build_id = version()
+    texts = out_dir / ".texts"
+    texts.mkdir(exist_ok=True)
+    readme = texts / "README.TXT"
+    readme.write_bytes(dos_text(README.format(
+        version=ver, build=build_id, source=f"\nIts source code: {source}" if source else "")))
+    copying = texts / "COPYING.TXT"
+    copying.write_bytes(dos_text((ROOT / "LICENSE").read_text()))
+    missing = [f for f in FILES if not (B / f).exists()]
+    if missing:
+        raise SystemExit(f"not built: {', '.join(missing)} (run make)")
+    files = [(B / f, f.upper()) for f in FILES] + [(readme, "README.TXT"), (copying, "COPYING.TXT")]
+    disks = []
+    for fmt in formats:
+        img = out_dir / f"lionsdos-{ver}-{fmt}k.img"
+        img.unlink(missing_ok=True)
+        vol = build(img, fmt, B / "boot.bin", B / "mbr.bin", files)
+        mt("mlabel", vol, "::LIONSDOS")
+        disks.append(img)
+    for path in texts.iterdir():
+        path.unlink()
+    texts.rmdir()
+    return disks
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("-o", "--out", default=str(B / "dist"), help="folder for the disks")
+    p.add_argument("--source", help="where the source code is, for README.TXT")
+    a = p.parse_args()
+    for disk in make(a.out, a.source):
+        listing = subprocess.run(["mdir", "-i", str(disk), "::"], check=True,
+                                 capture_output=True, text=True).stdout
+        free = listing.strip().splitlines()[-1].strip()
+        print(f"{disk}  ({FORMATS[disk.stem.rsplit('-', 1)[1][:-1]]}, {free})")
