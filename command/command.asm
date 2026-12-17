@@ -274,7 +274,9 @@ negate:         resb 1
 wild:           resb 1
 concat:         resb 1
 mode:           resb 1                  ; COPY: A = text, B = binary
-destmode:       resb 1
+destmode:       resb 2                  ; and the source's device bit
+                alignb 2
+got:            resw 1
 appending:      resb 1
 sw:             resb 1                  ; DIR switches
 cols:           resb 1

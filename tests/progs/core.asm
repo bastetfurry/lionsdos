@@ -436,6 +436,24 @@ start:  mov     sp, stack_top
         int     0x21
         SHOW    'space bad drive', ax
         mov     bx, 0
+        mov     si, maps                ; which name the floppy drive has
+.map:   lodsw
+        or      ax, ax
+        jz      .mapped
+        mov     bl, ah
+        mov     ah, 0x44
+        push    si
+        int     0x21
+        pop     si
+        push    ds
+        xor     dx, dx
+        mov     ds, dx
+        mov     dl, [0x504]
+        pop     ds
+        SHOW    'drive map', ax, bx, cf, dx
+        jmp     .map
+.mapped:
+        xor     bx, bx
         DOS     0x4408
         SHOW    'removable', ax, cf
         mov     dl, 1
@@ -710,6 +728,7 @@ f_child: db     'CHILD.EXE', 0
 f_child2: db    '\sub\..\child.exe', 0
 f_comexe: db    '\SUB\SMALL.EXE', 0
 f_missing: db   'NOPE.EXE', 0
+maps:   dw      0x020E, 0x020F, 0x010E, 0x000E, 0x010F, 0x000E, 0x030E, 0x090E, 0
 f_empty: db     '\SUB\FEMPTY', 0
 p_all:  db      'SUB\*.*', 0
 p_some: db      '\SUB\F*.?A?', 0

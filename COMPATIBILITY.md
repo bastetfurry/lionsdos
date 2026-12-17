@@ -21,8 +21,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 1. **More drivers of our own.** `ANSI.SYS` exists. Microsoft's `HIMEM`, `EMM386`
    and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
    `DOS=HIGH`, upper memory, `COUNTRY=`.
-2. **`B:` with one floppy drive.** MS-DOS asks for the other disk; here `B:` does
-   not exist.
+2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
+   such drive. It is to hook INT 13h for drive 1 only, see `PLAN.md`.
 3. **Countries and keyboards.** US only: AH=38h knows no other country, AH=65h
    (upper case and sorting tables) and AH=66h (code pages) are missing. No `KEYB`.
 4. **`BREAK ON` and `VERIFY ON` do nothing.** The settings are stored and shown.
@@ -98,7 +98,8 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 04, 05 | an error for our own disks, **same**; loaded disk drivers: missing |
 | 08 | **same**, loaded drivers are asked |
 | 09, 0A | answer "local"; the other flag bits in DX differ |
-| 0B, 0D, 0E, 0F | missing |
+| 0B, 0D | missing |
+| 0E, 0F | **same**: which name a single floppy drive has now |
 | 0C | **same**, e.g. the screen size from `ANSI.SYS` |
 | 10 | done for devices |
 | 11 | **same** for the calls tried: an error |
@@ -130,6 +131,14 @@ sharing fields are empty. The path `\DEV\NUL` does not work, `NUL` does.
 | XMS, EMS | with a loaded driver |
 | Upper memory, `DOS=HIGH` | missing; `DEVICEHIGH` loads low |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
+
+## Floppy drives
+
+With one drive, `A:` and `B:` are the same drive. Before the other name is used,
+DOS writes what belongs to the diskette in the drive and asks for the other one;
+INT 2Fh AX=4A00h can answer instead. The prompts come in the same order as on
+MS-DOS 5, and both diskettes end up the same, for `COPY`, `TYPE`, `REN` and `DIR`.
+The letter in use is kept at 0000:0504, as in MS-DOS.
 
 ## CONFIG.SYS
 

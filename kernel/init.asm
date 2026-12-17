@@ -147,6 +147,19 @@ init:
         call    i_layout
         mov     al, 2
         call    i_parse
+        ; a driver may have taught INT 13h to use a second floppy drive
+        int     0x11
+        test    al, 0x40
+        jz      .onedrive
+        mov     ax, DOSSEG
+        mov     es, ax
+        mov     bx, [es:units]
+        cmp     byte [es:bx + UNIT_size + UNIT.bios], 0
+        jne     .onedrive
+        mov     byte [es:bx + UNIT_size + UNIT.bios], 1
+.onedrive:
+        push    cs
+        pop     es
         mov     bx, 4                   ; there may be a new CON
 .close: mov     ah, 0x3E
         int     0x21
@@ -443,6 +456,16 @@ i_drives:
         inc     dl
         add     di, UNIT_size
         loop    .floppy
+        cmp     dl, 1                   ; just one: it is B:, too
+        jne     .hard
+        mov     byte [di + UNIT.bios], 0
+        mov     al, dl
+        call    i_dpb
+        push    es
+        xor     ax, ax
+        mov     es, ax
+        mov     [es:0x504], al
+        pop     es
 .hard:  mov     di, [units]
         add     di, 2 * UNIT_size
         mov     dl, 0x80

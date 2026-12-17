@@ -433,13 +433,19 @@ copyone:
         mov     si, m_itself
         jmp     short .say
 .device:
+        call    copyfirst               ; with one floppy drive for both,
+        pushf                           ; read before the diskettes change
+        push    ax
         mov     dx, iobuf
         xor     cx, cx
         mov     ah, 0x3C
         int     0x21
-        jc      .cannot
+        pop     cx
+        jc      .cannotpop
         mov     [hout], ax
-        call    copydata
+        mov     ax, cx
+        popf
+        call    copydata.have
         pushf
         jc      .nodate
         mov     bx, [hin]               ; a copy keeps the date
@@ -469,6 +475,8 @@ copyone:
         int     0x21
         mov     si, m_full
         jmp     short .say
+.cannotpop:
+        popf
 .cannot:
         mov     bx, [hin]
         mov     ah, 0x3E
@@ -527,27 +535,35 @@ makedest:
         jmp     merge
 .ret:   ret
 
-; All of [hin] to [hout]. Carry if the disk is full.
-copydata:
+; First part of [hin] to the buffer, before the destination is made
+copyfirst:
         mov     bx, [hin]
         mov     ax, 0x4400
         int     0x21
+        mov     [destmode + 1], dl      ; bit 7: a device
         and     dl, 0x80
         cmp     byte [mode], 'A'
         jne     .mode
         or      dl, 0x80
 .mode:  mov     [cols], dl
-.next:  mov     bx, [hin]
-        mov     cx, [bufsize]
-        push    ds
-        mov     ds, [bufseg]
-        xor     dx, dx
-        mov     ah, 0x3F
-        int     0x21
-        pop     ds
+        jmp     short copydata.read
+
+; All of [hin] to [hout]. Carry if the disk is full.
+copydata:
+        call    copyfirst
+.have:  jc      .end
+        or      ax, ax
+        jz      .end
+        jmp     short .got
+.next:  test    byte [destmode + 1], 0x80
+        jnz     .more                   ; a short part ends a file
+        cmp     ax, [bufsize]
+        jb      .end
+.more:  call    .read
         jc      .end
         or      ax, ax
         jz      .end
+.got:   mov     [got], ax
         mov     cx, ax
         mov     dx, ax
         mov     ah, 0                   ; AH = 1: this was the last part
@@ -577,8 +593,18 @@ copydata:
         jb      .short
 .wrote: pop     ax
         or      ah, ah
+        mov     ax, [got]               ; how much was read
         jz      .next
 .end:   clc
+        ret
+.read:  mov     bx, [hin]               ; AX = bytes read to the buffer
+        mov     cx, [bufsize]
+        push    ds
+        mov     ds, [bufseg]
+        xor     dx, dx
+        mov     ah, 0x3F
+        int     0x21
+        pop     ds
         ret
 .short: mov     bx, [hout]              ; devices may take less
         mov     ax, 0x4400

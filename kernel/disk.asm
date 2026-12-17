@@ -50,12 +50,33 @@ select: push    bx
         pop     bx
         ret
 
+; Carry and AX = E_DRIVE if there is no drive AL (0 = A:). Keeps all else.
+drvexists:
+        cmp     al, [slots]
+        jae     .none
+        push    ax
+        push    bx
+        mov     ah, UNIT_size
+        mul     ah
+        mov     bx, ax
+        add     bx, [units]
+        cmp     byte [bx + UNIT.bios], 0xFF
+        pop     bx
+        pop     ax
+        je      .none
+        clc
+        ret
+.none:  mov     ax, E_DRIVE
+        stc
+        ret
+
 ; Send ioreq to the driver of [dpb]. AX = status, carry on error.
 diskreq:
         push    bx
         push    dx
         push    si
         mov     si, [dpb]
+        call    swapdisk
         mov     al, [si + DPB.unit]
         mov     [ioreq + REQ.unit], al
         cmp     byte [ioreq + REQ.cmd], 2
@@ -77,6 +98,94 @@ diskreq:
         jz      .ok
         stc
 .ok:    ret
+
+; Is drive AL (0 = A:) one of two names for the only floppy drive? ZF if so.
+; Keeps all but BX.
+shared: cmp     al, 1
+        ja      .no
+        mov     bx, [units]
+        cmp     byte [bx + UNIT.bios], 0
+        jne     .ret
+        cmp     byte [bx + UNIT_size + UNIT.bios], 0
+.ret:   ret
+.no:    or      al, al                  ; not 0 here: clears ZF
+        ret
+
+; With one floppy drive for A: and B:, the right diskette must be in before
+; the drive of DPB SI is used: write what belongs to the other one, then ask.
+; The drive that is in is noted at 0000:0504, as in MS-DOS. Keeps all but AX.
+swapdisk:
+        mov     al, [si + DPB.drive]
+        push    bx
+        call    shared
+        jne     .ret
+        push    cx
+        push    si
+        push    es
+        xor     bx, bx
+        mov     es, bx
+        cmp     al, [es:0x504]
+        je      .out
+        push    word [dpb]              ; we are in the middle of a request
+        mov     si, ioreq
+        mov     cx, REQ_size / 2
+.save:  push    word [si]
+        inc     si
+        inc     si
+        loop    .save
+        xor     al, 1                   ; what belongs to the other diskette
+        mov     bx, [bufs]
+.flush: cmp     [bx], al
+        jne     .clean
+        call    flushbuf
+.clean: add     bx, 8
+        cmp     bx, [bufs_end]
+        jb      .flush
+        xor     al, 1
+        push    ax                      ; may a shell ask instead?
+        xor     cx, cx
+        mov     dh, 0
+        mov     dl, al
+        mov     ax, 0x4A00
+        int     0x2F
+        pop     ax
+        inc     cx
+        jz      .asked
+        add     al, 'A'
+        mov     [msg_swapletter], al
+        sub     al, 'A'
+        mov     si, msg_swap
+.say:   push    ax
+        lodsb
+        or      al, al
+        jz      .said
+        int     0x29
+        pop     ax
+        jmp     .say
+.said:  xor     ah, ah
+        int     0x16
+        pop     ax
+.asked: mov     [es:0x504], al
+        mov     ah, UNIT_size           ; let the media check doubt
+        mul     ah
+        mov     bx, ax
+        add     bx, [units]
+        call    disk_clock
+        sub     ax, 1000
+        mov     [bx + UNIT.ticks], ax
+        mov     si, ioreq + REQ_size
+        mov     cx, REQ_size / 2
+.restore:
+        dec     si
+        dec     si
+        pop     word [si]
+        loop    .restore
+        pop     word [dpb]
+.out:   pop     es
+        pop     si
+        pop     cx
+.ret:   pop     bx
+        ret
 
 ; Read the boot sector of [dpb]. If it is another disk than before, forget
 ; the buffers and fill in the DPB.

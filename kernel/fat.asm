@@ -272,13 +272,11 @@ canon:  mov     byte [pathbuf], 0
         call    toupper
         sub     al, 'A'
         add     si, 2
-.drive: mov     ah, al
-        push    ax
-        call    select
+.drive: mov     ah, al                  ; only the tables are needed here, as
+        push    ax                      ; in MS-DOS; walk reads the disk
+        call    drvexists
         pop     bx
         jnc     .selected
-        cmp     ax, E_DRIVE
-        jne     .fail
 .nopath:
         mov     ax, E_NOPATH
 .fail:  stc
@@ -449,7 +447,11 @@ part11: push    ds
 
 ; Walk pathbuf to the directory that holds its last part: opens that and
 ; leaves the last part in name11, or sets [isroot]. Carry and AX on failure.
-walk:   mov     byte [isroot], 0
+walk:   mov     al, [pathbuf]
+        sub     al, 'A'
+        call    select
+        jc      .ret
+        mov     byte [isroot], 0
         xor     ax, ax
         call    dir_open
         mov     si, pathbuf + 3
@@ -488,7 +490,19 @@ lookup: mov     word [found_dev], 0
         mov     byte [canbenew], 0
         call    canon
         jc      .ret
-        call    walk
+        mov     si, pathbuf + 3         ; a device in the root needs no disk:
+        cmp     byte [si], 0            ; "B:NUL" must not ask for a diskette
+        je      .walk
+.slash: lodsb
+        cmp     al, '\'
+        je      .walk
+        or      al, al
+        jnz     .slash
+        mov     si, pathbuf + 3
+        call    part11
+        call    finddev
+        jnc     .ret
+.walk:  call    walk
         jc      .ret
         cmp     byte [isroot], 0
         jne     .ok

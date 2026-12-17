@@ -150,9 +150,15 @@ only for testing (`testprograms/dos5drv`, unpacked from the MS-DOS 5.00 disks);
 our own `ANSI.SYS` (`drivers/`) was
 written from the documentation and compared from the outside.
 
+Floppies always go through INT 13h. A driver that teaches INT 13h a drive
+the BIOS cannot handle, such as a high-density drive as `B:` on an XT, only has
+to hook INT 13h for that drive number and set the drive count in the BIOS data
+(0040:0010); after the `DEVICE=` lines the kernel looks at the count again, and
+`B:` is a drive of its own. Programs that use INT 13h themselves find it, too.
+86Box can emulate the controllers for testing it; MartyPC has only one.
+
 Known gaps (all of them: `COMPATIBILITY.md`):
 
-- `B:` as a second name for a single floppy drive
 - AH=6Ch ignores the flags "no critical error handler" and "commit after each
   write"
 - our sector buffers are not visible through the List of Lists

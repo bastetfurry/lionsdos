@@ -206,10 +206,8 @@ class Dos(unittest.TestCase):
             vm.cmd("eject", device="floppy0", force=True)
             time.sleep(3)
             run("dir\n", "Abort, Retry, Fail?")
-            vm.type("a")                    # the prompt needs the disk as well,
-            vm.wait_for("Fail? A\n\nA:\\\nDisk error")  # so it asks again
-            vm.type("f")
-            vm.wait_for("Fail? F\n>")
+            vm.type("a")                    # as in MS-DOS, the prompt does not
+            vm.wait_for("Fail? A\n\nA:\\>")  # need the disk
 
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
@@ -345,7 +343,7 @@ class Dos(unittest.TestCase):
         parts, totals = screen.split("Bytes\n")[1].split("\n\n")[:2]
         sizes = [int(line.split()[0]) for line in parts.splitlines()]
         self.assertEqual(sum(sizes), int(totals.split()[0]), screen)
-        self.assertIn("LASTDRIVE=Z, 136 each; unused: 23 = 3128 bytes wasted", screen)
+        self.assertIn("LASTDRIVE=Z, 136 each; unused: 22 = 2992 bytes wasted", screen)
         self.assertIn("FILES=30, 59 each", screen)
         self.assertIn("TESTDRV   driver", parts)
 
@@ -358,6 +356,47 @@ class Dos(unittest.TestCase):
                                        [B / "testdrv.sys"], "copy t.com j:\ndir j:\n")
                 with VM(img) as vm:
                     vm.wait_for(want)
+
+    def run_swap(self, img):
+        """Copy to B: and back with one drive, changing diskettes when asked."""
+        other = self.tmp / "other.img"
+        build(other, "720", B / "boot.bin", B / "mbr.bin", [])
+        path = self.tmp / "t.txt"
+        path.write_bytes(b"to the other diskette\r\n")
+        mt("mcopy", str(img), "-o", path, "::T.TXT")
+        path.write_bytes(b"@echo off\r\n")       # no questions for date and time
+        mt("mcopy", str(img), "-o", path, "::AUTOEXEC.BAT")
+        disks = {"A": str(img), "B": str(other)}
+        asked = []
+        with VM(img, keep=True) as vm:
+            vm.wait_for(">")
+            for line in ("copy t.txt b:", "type b:t.txt", "ren t.txt a.txt", "dir b:"):
+                vm.type(keynames("cls\n"))
+                time.sleep(1)
+                vm.type(keynames(line + "\n"))
+                asked.append(line)
+                seen = 0
+                for _ in range(40):         # every new question is answered
+                    time.sleep(0.25)
+                    found = re.findall("Insert diskette for drive (.):", vm.screen())
+                    if len(found) > seen:
+                        seen = len(found)
+                        asked.append(found[-1])
+                        vm.cmd("blockdev-change-medium", device="floppy0",
+                               filename=disks[found[-1]], format="raw")
+                        time.sleep(0.5)
+                        vm.type("spc")
+            vm.cmd("quit")
+            vm.proc.wait()
+        return asked, self.disk(img), self.disk(other)
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_swap(self):
+        """One floppy drive is A: and B:, with a prompt to change diskettes."""
+        want = self.run_swap(self.msdos(prog=None))
+        got = self.run_swap(self.lionsdos(prog="command.com"))
+        self.assertEqual(want[0], ["copy t.txt b:", "B", "type b:t.txt", "ren t.txt a.txt", "A", "dir b:", "B"])
+        self.same(("asked", "A:", "B:"), [str(w) for w in want], [str(g) for g in got])
 
     def test_config_hd(self):
         """On a hard disk the first loaded drive is D:."""

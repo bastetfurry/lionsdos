@@ -90,6 +90,8 @@ upcase_seg:     dw 0
                 times 10 db 0
 
 shellparm:      dw 0, PSP.tail, 0, PSP.fcb1, 0, PSP.fcb2, 0     ; segments: init
+msg_swap:       db 13, 10, 'Insert diskette for drive '
+msg_swapletter: db 'A: and press any key when ready', 13, 10, 0
 msg_noshell:    db 'Bad or missing $'
 msg_ended:      db ' has ended, press a key to restart it', 13, 10, '$'
 msg_crlf:       equ $ - 3

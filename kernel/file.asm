@@ -603,7 +603,11 @@ fn_ioctl:                               ; 44
         mov     al, 0xFF
 .stat:  mov     [bp + R.ax], al
         jmp     ok
-.drive: cmp     al, 0x0C
+.drive: cmp     al, 0x0E
+        je      .map
+        cmp     al, 0x0F
+        je      .map
+        cmp     al, 0x0C
         je      .generic
         cmp     al, 0x10
         je      .generic
@@ -630,6 +634,43 @@ fn_ioctl:                               ; 44
         jb      .fixed
         inc     ax
 .fixed: jmp     ok_ax
+.map:   mov     cl, al                  ; 0E, 0F: which name of a drive is used
+        mov     al, bl
+        call    drvnum
+        mov     ah, UNIT_size
+        mul     ah
+        cmp     al, [slots]
+        mov     ax, E_DRIVE
+        jae     .mapfail
+        mov     al, bl
+        call    drvnum
+        mov     ah, UNIT_size
+        mul     ah
+        mov     si, ax
+        add     si, [units]
+        mov     ax, E_DRIVE
+        cmp     byte [si + UNIT.bios], 0xFF
+        je      .mapfail
+        mov     al, bl
+        call    drvnum
+        call    shared
+        mov     byte [bp + R.ax], 0     ; only one name
+        jne     .mapped
+        xor     bx, bx
+        mov     es, bx
+        cmp     cl, 0x0F
+        jne     .mapget
+        push    ax
+        call    flushall
+        pop     ax
+        mov     [es:0x504], al
+.mapget: mov    al, [es:0x504]
+        inc     ax
+        mov     [bp + R.ax], al
+.mapped:
+        jmp     ok
+.mapfail:
+        jmp     fail
 .askdisk:
         mov     bx, [dpb]
         les     si, [bx + DPB.dev]
@@ -935,13 +976,11 @@ drvnum: or      al, al
 .given: dec     al
         ret
 
-fn_getcwd:                              ; 47
+fn_getcwd:                              ; 47: from the table, not the disk
         mov     al, dl
         call    drvnum
-        call    select
+        call    drvexists
         jc      .fail
-        mov     bx, [dpb]
-        mov     al, [bx + DPB.drive]
         call    cdsptr
         mov     di, [bp + R.si]
         lea     si, [bx + 3]
