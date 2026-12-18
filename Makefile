@@ -49,6 +49,11 @@ $(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
 	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com
 
+# A debugging TSR that logs INT 21h calls; not on the disks.
+trace: $(B)/trace.com
+$(B)/trace.com: tools/trace.asm | $(B)
+	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
+
 $(B):
 	mkdir -p $@
 
@@ -120,4 +125,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: all test run emu web dist test-web clean
+.PHONY: all test run emu web dist test-web clean trace
