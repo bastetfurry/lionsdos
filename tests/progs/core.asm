@@ -57,6 +57,7 @@ start:  mov     sp, stack_top
         SHOW    'true version', bx
         DOS     0x3700
         SHOW    'switchar', ax, dx
+        call    nls
         DOS     0x1900
         SHOW    'drive', al
         mov     ah, 0x62
@@ -723,6 +724,108 @@ dates:  dw      1980, 0x0101, 1999, 0x0C1F, 2000, 0x021D, 2000, 0x0301
 clocks: dw      0x0000, 0x0000, 0x0C22, 0x3800, 0x173B, 0x0100
         dw      0x1800, 0x0000, 0x0A1E, 0x0F32, -1
 f_big:  db      'BIG.DAT', 0
+; ---- country tables: AH=65h, 66h
+%macro NLSTAB 2                         ; label, AL
+        mov     di, buf
+        mov     cx, 5
+        mov     bx, 0xFFFF
+        mov     dx, bx
+        mov     ax, 0x6500 + %2
+        int     0x21
+        mov     al, [buf]
+        SHOW    %1, al, cx, cf
+        call    tabsum
+        SHOW    '  table', ax, bx, dx
+%endmacro
+nls:    mov     di, buf
+        mov     cx, 64
+        mov     bx, 0xFFFF
+        mov     dx, bx
+        DOS     0x6501
+        SHOW    'ext info', cx, cf
+        mov     ax, [buf]
+        mov     bx, [buf + 3]
+        mov     dx, [buf + 5]
+        mov     si, [buf + 7]
+        SHOW    '  head', ax, bx, dx, si
+        mov     di, buf
+        mov     cx, 64
+        mov     bx, 437
+        mov     dx, 1
+        DOS     0x6501
+        SHOW    'ext info 437', cx, cf
+        NLSTAB  'upper', 2
+        NLSTAB  'file upper', 4
+        NLSTAB  'terminators', 5
+        NLSTAB  'collate', 6
+        NLSTAB  'dbcs', 7
+        mov     di, buf
+        mov     cx, 5
+        mov     bx, 0xFFFF
+        mov     dx, bx
+        DOS     0x6503
+        SHOW    'nls 3', ax, cf
+        mov     di, buf
+        mov     cx, 5
+        mov     bx, 850
+        mov     dx, 0xFFFF
+        DOS     0x6502
+        SHOW    'nls cp 850', ax, cf
+        mov     dl, 'a'
+        DOS     0x6520
+        SHOW    'upper a', dx, cf
+        mov     dl, 0x84
+        DOS     0x6520
+        SHOW    'upper 84', dx, cf
+        mov     dx, nlsstr
+        mov     cx, 4
+        DOS     0x6521
+        mov     ax, [nlsstr]
+        mov     bx, [nlsstr + 2]
+        mov     dx, [nlsstr + 4]
+        SHOW    'upper string', ax, bx, dx, cf
+        mov     dx, nlsstr + 4
+        DOS     0x6522
+        mov     ax, [nlsstr + 4]
+        mov     bx, [nlsstr + 6]
+        SHOW    'upper asciiz', ax, bx, cf
+        mov     dl, 'y'
+        DOS     0x6523
+        SHOW    'yes', ax, cf
+        mov     dl, 'N'
+        DOS     0x6523
+        SHOW    'no', ax, cf
+        mov     dl, 'x'
+        DOS     0x6523
+        SHOW    'neither', ax, cf
+        DOS     0x6601
+        SHOW    'code page', bx, dx, cf
+        mov     bx, 437
+        DOS     0x6602
+        SHOW    'set 437', cf
+        mov     bx, 850
+        DOS     0x6602
+        SHOW    'set 850', ax, cf
+        ret
+; The table buf points to: AX its size, BX and DX sums of its bytes
+tabsum: push    ds
+        lds     si, [buf + 1]
+        lodsw
+        push    ax
+        mov     cx, ax
+        xor     bx, bx
+        xor     dx, dx
+        jcxz    .done
+.byte:  lodsb
+        xor     ah, ah
+        add     bx, ax
+        add     dx, bx
+        loop    .byte
+.done:  pop     ax
+        pop     ds
+        ret
+nlsstr: db      'ab', 0x84, 'z', 'q', 0x94, 'x', 0
+
 f_ro:   db      'SUB\RO.DAT', 0
 f_child: db     'CHILD.EXE', 0
 f_child2: db    '\sub\..\child.exe', 0

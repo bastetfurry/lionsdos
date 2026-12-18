@@ -2,7 +2,7 @@ NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
 	$(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com \
-	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com
+	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com
 
 .DELETE_ON_ERROR:
 
@@ -24,6 +24,7 @@ $(B)/label.com: utils/label.asm utils/lib.inc
 $(B)/more.com: utils/more.asm
 $(B)/less.com: utils/less.asm
 $(B)/find.com: utils/find.asm utils/lib.inc utils/lines.inc
+$(B)/sort.com: utils/sort.asm
 $(B)/sys.com: utils/sys.asm utils/lib.inc utils/system.inc $(B)/boot.bin
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -I utils/ -Wall -w-reloc-abs-word -o $@ $<
@@ -41,12 +42,18 @@ $(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com
 
 $(B):
 	mkdir -p $@
 
+# Where the tests make their disk images and QEMU its files. Not /tmp: that
+# is often a small tmpfs in RAM. make test TESTTMP=/elsewhere to choose.
+TESTTMP ?= $(HOME)/.tmp
+test test-web: export TMPDIR = $(TESTTMP)
+
 test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys
+	mkdir -p $(TESTTMP)
 	python3 tests/test_boot.py -v
 	python3 tests/test_dos.py -v
 	python3 tests/test_tools.py -v
@@ -57,6 +64,7 @@ test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys
 	python3 tests/test_more.py -v
 	python3 tests/test_less.py -v
 	python3 tests/test_find.py -v
+	python3 tests/test_sort.py -v
 
 run: all
 	qemu-system-i386 -m 4 -drive file=$(B)/lionsdos.img,format=raw,if=floppy
@@ -96,6 +104,7 @@ dist: $(BINS)
 	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
 
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
+	mkdir -p $(TESTTMP)
 	python3 tests/test_web.py -v
 
 clean:

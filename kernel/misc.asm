@@ -121,6 +121,97 @@ fn_country:                             ; 38
 .bad:   mov     ax, E_NOFILE
         jmp     fail
 
+; AH=65h: country tables. The United States, code page 437 only.
+fn_nls: cmp     al, 0x20
+        jae     .char
+        cmp     bx, 0xFFFF              ; code page
+        je      .country
+        cmp     bx, 437
+        jne     .func
+.country:
+        cmp     dx, 0xFFFF
+        je      .which
+        cmp     dx, 1
+        jne     .func
+.which: cmp     cx, 5
+        jb      .func
+        mov     es, [bp + R.es]
+        cmp     al, 1
+        je      .info
+        mov     bl, al                  ; 2..7: where a table is
+        xor     bh, bh
+        sub     bx, 2
+        jb      .func
+        cmp     bx, 5
+        ja      .func
+        shl     bx, 1
+        mov     dx, [cs:nlstabs + bx]
+        or      dx, dx
+        jz      .func
+        stosb
+        xchg    ax, dx
+        stosw
+        mov     ax, cs
+        stosw
+        mov     word [bp + R.cx], 5
+        jmp     ok
+.info:  mov     ax, 41                  ; as much of it as fits
+        cmp     cx, ax
+        jbe     .copy
+        mov     cx, ax
+.copy:  mov     [bp + R.cx], cx
+        mov     si, nlsinfo
+        rep     movsb
+        jmp     ok
+.func:  jmp     fn_invalid
+.char:  mov     ah, al                  ; 20..23: in upper case
+        mov     al, dl
+        call    toupper
+        cmp     ah, 0x20
+        je      .one
+        cmp     ah, 0x23
+        je      .yesno
+        ja      .func
+        mov     si, dx
+.next:  cmp     ah, 0x21                ; a string with CX characters
+        jne     .asciiz
+        jcxz    .done
+        dec     cx
+        jmp     short .up
+.asciiz:
+        cmp     byte [es:si], 0
+        je      .done
+.up:    mov     al, [es:si]
+        call    toupper
+        mov     [es:si], al
+        inc     si
+        jmp     .next
+.done:  jmp     ok
+.one:   mov     [bp + R.dx], al
+        jmp     ok
+.yesno: xor     bx, bx
+        cmp     al, 'N'
+        je      .answer
+        inc     bx
+        cmp     al, 'Y'
+        je      .answer
+        inc     bx
+.answer:
+        xchg    ax, bx
+        jmp     ok_ax
+
+nlstabs:        dw upper_tab, 0, upper_tab, fileterm, collate, dbcs   ; AL = 2..7
+
+; AH=66h: the code page is 437. Setting it fails, as on MS-DOS without
+; NLSFUNC.
+fn_codepage:
+        cmp     al, 1
+        jne     fn_nls.func
+        mov     ax, 437
+        mov     [bp + R.bx], ax
+        mov     [bp + R.dx], ax
+        jmp     ok
+
 fn_exterr:                              ; 59
         mov     ax, [errcode]
         mov     [bp + R.ax], ax

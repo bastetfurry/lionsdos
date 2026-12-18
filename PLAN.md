@@ -124,6 +124,10 @@ first disk keeps the system and what MS-DOS has, a disk of additional tools
 takes our own extensions. For that disk so far: `LESS`.
 Ports of Unix tools would go there too; a `GREP` can build on FIND's line
 reader and search (`utils/lines.inc`).
+Also planned there: `DD` (its syntax still to be agreed on).
+To explore with GREP: how big the regex engine gets, and whether tools
+that share it (GREP, SED, ...) should load it as an overlay instead of
+each carrying a copy.
 
 ## Boot contract
 
@@ -245,11 +249,11 @@ Later:
    *Done when* batch files behave as on MS-DOS 5 and Keen plays.
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.
-6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND` (*done*), and
+6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT` (*done*), and
    `LESS` of our own (for the additional tools disk). The rest of
    what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
    (`tests/reference.py` runs the same commands on both), in this order:
-   - files and text: `SORT TREE COMP FC XCOPY REPLACE`
+   - files and text: `TREE COMP FC XCOPY REPLACE`
    - disks and drives: `DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND`
    - the machine: `MODE LOADFIX DOSKEY PRINT SHARE`
    - for programmers: `DEBUG EXE2BIN`

@@ -212,7 +212,7 @@ functions:
         dw fn_strategy, fn_exterr,  fn_temp,    fn_mknew
         dw fn_invalid,  fn_sda,     fn_invalid, fn_invalid
         dw fn_truename, fn_none,    fn_none,    fn_none         ; 60
-        dw fn_none,     fn_invalid, fn_invalid, fn_sethandles
+        dw fn_none,     fn_nls,     fn_codepage, fn_sethandles
         dw fn_commit,   fn_media,   fn_invalid, fn_none
         dw fn_extopen
 %if $ - functions != 0x6D * 2

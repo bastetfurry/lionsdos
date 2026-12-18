@@ -34,14 +34,15 @@ def msdos(tmp, tools):
 
 
 def lionsdos(tmp, tools):
-    """Our diskette with tools (names like "attrib") on it."""
+    """Our diskette with tools (names like "attrib", or paths) on it."""
     img = pathlib.Path(tmp) / "lions.img"
     bat = pathlib.Path(tmp) / "autoexec.bat"
     bat.write_bytes(AUTOEXEC)
     build(img, "720", B / "boot.bin", B / "mbr.bin",
           [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
            (bat, "AUTOEXEC.BAT")]
-          + [(B / f"{t}.com", f"{t.upper()}.COM") for t in tools])
+          + [(t, t.name) if isinstance(t, pathlib.Path) else (B / f"{t}.com", f"{t.upper()}.COM")
+             for t in tools])
     return img
 
 

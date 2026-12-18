@@ -579,7 +579,7 @@ device_write:
         mov     al, [si + SFT.info]
         mov     dx, [si + SFT.dev + 2]
         mov     si, [si + SFT.dev]
-        test    al, 0x20
+        test    al, 0x2C                ; raw, or NUL or CLOCK$: all at once
         jnz     .raw
         xor     bx, bx
 .next:  mov     al, [es:di + bx]

@@ -23,8 +23,9 @@ Ordered by how much it seems to matter for games and the programs we want to run
    `DOS=HIGH`, upper memory, `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
    such drive. It is to hook INT 13h for drive 1 only, see `PLAN.md`.
-3. **Countries and keyboards.** US only: AH=38h knows no other country, AH=65h
-   (upper case and sorting tables) and AH=66h (code pages) are missing. No `KEYB`.
+3. **Countries and keyboards.** US only, code page 437: AH=38h and AH=65h know
+   no other country, AH=66h cannot change the code page (as MS-DOS without
+   `NLSFUNC`). No `KEYB`.
 4. **`BREAK ON` and `VERIFY ON` do nothing.** The settings are stored and shown.
    Ctrl-C is only noticed during console calls, writes are never read back.
 5. **More ports.** Only `COM1`/`AUX` and `LPT1`/`PRN` exist as devices. Programs
@@ -34,8 +35,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Larger disks and more of them.** See "Disks".
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND`
-   exist, and `LESS`, an **extension** of ours. Missing: `SORT TREE COMP FC XCOPY REPLACE`, `DISKCOPY DISKCOMP SUBST`,
+9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT`
+   exist, and `LESS`, an **extension** of ours. Missing: `TREE COMP FC XCOPY REPLACE`, `DISKCOPY DISKCOMP SUBST`,
    `MODE LOADFIX DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
    is in PLAN.md.
 
@@ -82,7 +83,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 5E, 5F | network | missing |
 | 60 | full path name | **same** |
 | 63 | double-byte characters | **same** in the one case tried |
-| 65, 66 | country tables, code page | missing |
+| 65, 66 | country tables, code page | **same** for the United States and code page 437: the upper case, file name, terminator, collating and DBCS tables are MS-DOS 5's, byte for byte; 6520h-6523h upper case and yes/no. Setting a code page fails, as on MS-DOS without `NLSFUNC`. MS-DOS 5's `SORT.EXE` needs them |
 | 69 | serial number | done: get and set serial number, label and file system name in the boot sector, if it has them |
 | 6C | extended open | partly: no critical error handler off, no commit after every write |
 
@@ -190,6 +191,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `MORE` | **same** as MS-DOS 5's MORE, tested side by side screen by screen: rows counted as the BIOS fills them (long lines, lines of exactly the width), `-- More --` after all rows but two, any key goes on, ^C stops, tabs, ^Z |
 | `LESS` | an **extension** of ours, not in MS-DOS: `LESS file` or `command \| LESS`. Up and down by row, screen, half screen, to start and end (arrows, PgUp/PgDn, Home/End and less's `j k space b d u g G`), `/` and `?` search either way without regard to capitals, `n` `N` again, found text highlighted, `h` help, `q` brings the screen back. The whole text in memory, as much as fits (tested with 105 KB); long lines wrap. On a 4.77 MHz 8088 a row down or up takes 20 ms, a screen 190 ms |
 | `FIND` | **same** as MS-DOS 5's FIND, tested side by side, screens and what it writes byte for byte: `/V /C /N /I` anywhere and together (`/C/N`), the string in quotes with `""` for a quote, files apart by blanks, `,` or `;`, standard input without files. Lines go out as they are (CR LF added where the text has none), a line longer than 4096 characters counts as several, ^Z ends a text, `/I` follows the country's case map (`ü` finds `Ü`). Errors to standard error; errorlevel 1 for wrong parameters, else 0. No wildcards, as in MS-DOS 5 |
+| `SORT` | **same** as MS-DOS 5's SORT, tested side by side, screens and what it writes byte for byte: `/R`, `/+n`, the country's collating table (AH=6506h), alike lines in the order they came, ^Z, errors and errorlevels. It sorts as much as fits in memory (MS-DOS's stops at about 63 KB: an **extension**). A last line without CR LF ends like the others (MS-DOS adds a LF to it, or after a lone LF sorts a line that was never in the text) |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter

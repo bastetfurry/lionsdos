@@ -79,6 +79,8 @@ idle_ptr:       dw idle, DOSSEG
 
 bufinfo:        dw 0, 0, 0, 0, 0, 0
 fcb_table:      dw 0xFFFF, 0xFFFF, 0
+nlsinfo:        db 1                    ; AH=65h AL=01: what follows,
+                dw 38, 1, 437           ; country, code page, then AH=38h's
 curinfo:        ; AH=38h, United States
                 dw 0
                 db '$', 0, 0, 0, 0
