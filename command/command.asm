@@ -23,6 +23,7 @@ C_SIZE  equ     320
 
 F_PERM  equ     1                       ; started with /P: cannot EXIT
 F_ONCE  equ     2                       ; started with /C: one command
+F_EMPTY equ     4                       ; the line typed last was empty
 
         section RES start=0 vstart=0x100
         jmp     r_init

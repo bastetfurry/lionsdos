@@ -35,8 +35,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Larger disks and more of them.** See "Disks".
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE`
-   exist, and `LESS`, an **extension** of ours. Missing: `COMP FC XCOPY REPLACE`, `DISKCOPY DISKCOMP SUBST`,
+9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
+   exist, and `LESS`, an **extension** of ours. Missing: `XCOPY REPLACE`, `DISKCOPY DISKCOMP SUBST`,
    `MODE LOADFIX DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
    is in PLAN.md.
 
@@ -193,6 +193,8 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `FIND` | **same** as MS-DOS 5's FIND, tested side by side, screens and what it writes byte for byte: `/V /C /N /I` anywhere and together (`/C/N`), the string in quotes with `""` for a quote, files apart by blanks, `,` or `;`, standard input without files. Lines go out as they are (CR LF added where the text has none), a line longer than 4096 characters counts as several, ^Z ends a text, `/I` follows the country's case map (`ü` finds `Ü`). Errors to standard error; errorlevel 1 for wrong parameters, else 0. No wildcards, as in MS-DOS 5 |
 | `SORT` | **same** as MS-DOS 5's SORT, tested side by side, screens and what it writes byte for byte: `/R`, `/+n`, the country's collating table (AH=6506h), alike lines in the order they came, ^Z, errors and errorlevels. It sorts as much as fits in memory (MS-DOS's stops at about 63 KB: an **extension**). A last line without CR LF ends like the others (MS-DOS adds a LF to it, or after a lone LF sorts a line that was never in the text) |
 | `TREE` | **same** as MS-DOS 5's TREE, tested side by side, screens and what it writes byte for byte: `/F`, `/A`, label and serial number (or not), directory order, hidden and system entries left out, deep trees, invalid paths and drives, errors and errorlevels |
+| `COMP` | **same** as MS-DOS 5's COMP, tested side by side, screens and what it writes byte for byte: `/D /A /L /N=n /C`, wildcards in the first name, a directory or a pattern like `*.BAK` as the second, the questions for missing names and options, `Compare more files (Y/N)?` (a key and Enter), at most 10 differences, sizes that differ, errors and errorlevels |
+| `FC` | **same** as MS-DOS 5's FC, tested side by side, screens and what it writes byte for byte: text and binary (`/B`, or by the extensions `.EXE .COM .SYS .OBJ .LIB .BIN`), `/A /C /L /LBn /N /T /W /nnnn`, how it finds where the files match again, `Resync failed`, lines cut at 127 characters, wildcards in the first name and a pattern as the second, errors and errorlevels. Not copied: MS-DOS 5's FC leaves files open when comparing many and fails with too many open files |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter

@@ -70,11 +70,16 @@ mainloop:
         jmp     leave
 .keyboard:
         mov     byte [es:r_pipe], 0
+        mov     al, [es:r_flags]
+        and     byte [es:r_flags], ~F_EMPTY
         cmp     byte [es:r_echo], 0
         push    cs
         pop     es
         je      .read                   ; ECHO OFF hides the prompt, too
+        test    al, F_EMPTY             ; after an empty line no blank one
+        jnz     .prompt
         call    crlf
+.prompt:
         call    prompt
 .read:
         mov     byte [inbuf], 128
@@ -85,7 +90,13 @@ mainloop:
         mov     si, inbuf + 2
         mov     bl, [inbuf + 1]
         xor     bh, bh
-        mov     byte [si + bx], 0
+        or      bl, bl
+        jnz     .some
+        mov     es, [rseg]
+        or      byte [es:r_flags], F_EMPTY
+        push    cs
+        pop     es
+.some:  mov     byte [si + bx], 0
         mov     di, line
         call    strcpy
         jmp     short .run
