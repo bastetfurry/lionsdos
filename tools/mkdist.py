@@ -14,7 +14,7 @@ FORMATS = {"360": "360k 5.25in DD", "1200": "1200k 5.25in HD",
            "720": "720k 3.5in DD", "1440": "1440k 3.5in HD"}
 FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com",
-         "attrib.com", "label.com", "more.com", "find.com", "sort.com",
+         "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "less.com"]       # LESS: on the extra tools disk, once there are several
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
@@ -35,6 +35,7 @@ On this disk
   MORE.COM      a screen at a time: TYPE FILE | MORE
   FIND.COM      lines with a string: FIND "WORD" FILE
   SORT.COM      lines in order: SORT < FILE, DIR | SORT
+  TREE.COM      the directories as a tree, /F with files
   LESS.COM      look through a text, / searches (ours, not in MS-DOS)
 
 To put LionsDOS on a hard disk, start from this disk and type

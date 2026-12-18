@@ -491,6 +491,11 @@ walk:   mov     al, [pathbuf]
 .next:  call    part11
         cmp     byte [si], 0
         je      .last
+        mov     di, name11              ; no wildcards on the way
+        mov     cx, 11
+        mov     al, '?'
+        repne   scasb
+        je      .nopath
         push    si
         mov     byte [srchattr], 0x16
         call    dir_find

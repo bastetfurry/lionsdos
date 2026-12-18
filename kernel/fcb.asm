@@ -59,6 +59,11 @@ fcb_dir:
         push    ds
         pop     es
         mov     di, pathbuf
+        cmp     byte [fcbattr], 8       ; the label: always in the root
+        jne     .path
+        movsw
+        movsb
+        jmp     short .slash
 .path:  lodsb
         stosb
         or      al, al
