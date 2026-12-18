@@ -212,6 +212,24 @@ fn_codepage:
         mov     [bp + R.dx], ax
         jmp     ok
 
+; AH=63h: AL = 0 the lead byte table of double-byte characters (DS:SI, empty
+; here); 1 sets the interim console flag, 2 gets it (DL, always 0). Carry
+; clear, as MS-DOS has it: MS-DOS 5's XCOPY takes the table only then
+fn_dbcs:
+        cmp     al, 2
+        ja      fn_nls.func
+        mov     byte [bp + R.ax], 0
+        or      al, al
+        jnz     .interim
+        mov     word [bp + R.si], dbcs + 2  ; (after its length)
+        mov     [bp + R.ds], cs
+        jmp     ok
+.interim:
+        cmp     al, 1
+        je      .set
+        mov     byte [bp + R.dx], 0
+.set:   jmp     ok
+
 fn_exterr:                              ; 59
         mov     ax, [errcode]
         mov     [bp + R.ax], ax

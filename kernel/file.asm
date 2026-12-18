@@ -480,13 +480,17 @@ fn_attr:                                ; 43
         mov     ax, E_NOFILE
         jne     .fail
         cmp     byte [isroot], 0
-        jne     .fail
+        jne     .root
         or      bl, bl
         jz      .get
         mov     cx, [bp + R.cx]
         jmp     setattr
+.root:  or      bl, bl                  ; the root: a directory, as MS-DOS
+        jnz     .fail                   ; says, but not to be changed
+        mov     al, 0x10
+        jmp     short .attr
 .get:   mov     al, [dentry + 11]
-        xor     ah, ah
+.attr:  xor     ah, ah
         mov     [bp + R.cx], ax
         jmp     ok_ax
 .func:  mov     ax, E_FUNC
@@ -984,8 +988,35 @@ fn_getcwd:                              ; 47: from the table, not the disk
         jmp     ok_ax
 .fail:  jmp     fail
 
-fn_truename:                            ; 60
+; 60: a \ at the end stays, as in MS-DOS ("Z\" is B:\Z\), though no other
+; call takes such a name: XCOPY knows a directory by it
+fn_truename:
+        mov     di, si                  ; (ES:SI: the name)
+        xor     al, al
+        mov     cx, -1
+        repne   scasb
+        dec     di
+        dec     di                      ; DI: its last character
+        xor     bx, bx
+        cmp     di, si
+        jbe     .canon                  ; "" or "X": as they are
+        mov     al, [es:di]
+        call    isslash
+        jne     .canon
+        cmp     byte [es:di - 1], ':'   ; "X:\": the root
+        je      .canon
+        mov     bx, di                  ; for now without it
+        mov     byte [es:di], 0
+.canon: push    bx
+        push    es
         call    canon
+        pop     es
+        pop     bx
+        pushf
+        or      bx, bx
+        jz      .put
+        mov     byte [es:bx], '\'
+.put:   popf
         jc      .fail
         mov     es, [bp + R.es]
         mov     di, [bp + R.di]
@@ -994,7 +1025,12 @@ fn_truename:                            ; 60
         stosb
         or      al, al
         jnz     .copy
-        jmp     ok
+        or      bx, bx                  ; the \ again, unless it is the root
+        jz      .ok
+        cmp     byte [es:di - 2], '\'
+        je      .ok
+        mov     word [es:di - 1], '\'
+.ok:    jmp     ok
 .fail:  jmp     fail
 
 fn_setdrv:                              ; 0E
