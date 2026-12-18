@@ -29,7 +29,8 @@ def msdos(tmp, tools):
     mt("mcopy", str(img), "-o", bat, "::AUTOEXEC.BAT")
     mt("mdel", str(img), "::CONFIG.SYS")
     for tool in tools:
-        mt("mcopy", str(img), "-o", MSTOOLS / tool, "::" + tool)
+        path = tool if isinstance(tool, pathlib.Path) else MSTOOLS / tool
+        mt("mcopy", str(img), "-o", path, "::" + path.name)
     return img
 
 
@@ -46,13 +47,18 @@ def lionsdos(tmp, tools):
     return img
 
 
-def run(boot, disk, commands, timeout=30, explore=False, snap=False):
+def run(boot, disk, commands, timeout=30, explore=False, snap=False, media=None,
+        ready=None):
     """Type each command on drive B:; returns what each printed. In
     "cmd|a|b" the parts after "|" (one without blanks around it: a pipe has
     them) are typed one after the other, each once
     the screen has settled: answers to questions. "!x" is keys without
-    Enter: "!x" one key, "!<esc>" a key by its name. With snap, the screen
-    before each answer is part of what the command printed."""
+    Enter: "!x" one key, "!<esc>" a key by its name. "@B=name" puts another
+    diskette into B: (or A:): one of media (a dict of paths), "boot" the
+    one started from, "-" none; "name:ro" write-protected. ready: a pattern
+    the screen must end with before an answer (and after a key, a screen
+    that has changed), for programs that are quiet a while before they ask. With snap, the screen before each
+    answer is part of what the command printed."""
     out = []
     with VM(boot, keep=True, b=disk) as vm:
         vm.wait_for(">")
@@ -64,12 +70,23 @@ def run(boot, disk, commands, timeout=30, explore=False, snap=False):
             command, *answers = re.split(r"(?<! )\|(?! )", command)
             vm.type(keynames(command + "\n"))
             screens = []
+            asked = None                    # the screen a key last answered
             for answer in answers:          # each once the question stands
                 settle(vm)
+                end = time.monotonic() + timeout
+                while ready and (vm.screen() == asked or
+                                 not re.search(ready, vm.screen().rstrip())):
+                    if time.monotonic() > end:
+                        raise AssertionError(f"{command!r} did not ask:\n{vm.screen()}")
+                    settle(vm)
+                if not answer.startswith("@"):
+                    asked = vm.screen()
                 if snap:
                     screens.append("\n".join(l.rstrip() for l in
                                               vm.screen().rstrip().splitlines()))
-                if answer.startswith("!"):  # keys without Enter
+                if answer.startswith("@"):  # another diskette
+                    swap(vm, answer[1:], dict(media or {}, boot=boot))
+                elif answer.startswith("!"):  # keys without Enter
                     vm.type(keys(answer[1:]))
                 else:
                     vm.type(keynames(answer + "\n"))
@@ -95,6 +112,19 @@ def run(boot, disk, commands, timeout=30, explore=False, snap=False):
             out.append("\n=====\n".join(screens + [
                 "\n".join(l.rstrip() for l in lines[start + 1:-1]).strip("\n")]))
     return out
+
+
+def swap(vm, what, media):
+    """"B=name" or "A=name:ro" or "B=-": see run"""
+    drive, name = what.split("=")
+    device = "floppy0" if drive == "A" else "floppy1"
+    if name == "-":
+        vm.cmd("eject", device=device, force=True)
+        return
+    ro = name.endswith(":ro")
+    vm.cmd("blockdev-change-medium", device=device,
+           filename=str(media[name.removesuffix(":ro")]), format="raw",
+           **{"read-only-mode": "read-only" if ro else "read-write"})
 
 
 def keys(text):

@@ -16,6 +16,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
+         "diskcopy.com", "diskcomp.com",
          "less.com"]       # LESS: on the extra tools disk, once there are several
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
@@ -41,6 +42,8 @@ On this disk
   FC.COM        compare files: lines that differ, /B bytes
   XCOPY.COM     copy files and directory trees
   REPLACE.COM   replace or add files in a directory
+  DISKCOPY.COM  copy a whole diskette; also to and from an image file (ours)
+  DISKCOMP.COM  compare two diskettes, or with an image file (ours)
   LESS.COM      look through a text, / searches (ours, not in MS-DOS)
 
 To put LionsDOS on a hard disk, start from this disk and type

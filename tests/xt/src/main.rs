@@ -12,11 +12,16 @@
 //!     mouse X Y LR    move it and press (1) or release (0) left and right button
 //!     shot FILE       picture as PPM
 //!     peek ADDR LEN   read memory, hexadecimal arguments       -> hex bytes
+//!     disk FILE [ro]  another diskette into the drive, write-protected with
+//!                     ro. Read from FILE once, never written: one taken out
+//!                     and put in again comes back as it was left.
+//!     eject           none
 mod pc;
 
 use std::{
     cell::RefCell,
     env, fs,
+    collections::HashMap,
     io::{self, BufRead, Write},
     rc::Rc,
 };
@@ -98,6 +103,8 @@ fn main() {
             turbo: false,
         },
     );
+    let mut shelf = HashMap::new(); // diskettes taken out, by name
+    let mut inside: Option<String> = None;
     for line in io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -139,6 +146,29 @@ fn main() {
                 let mut out = format!("P6 {w} {h} 255\n").into_bytes();
                 out.extend(rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]));
                 fs::write(file, out).expect("picture");
+                println!("ok");
+            }
+            ["disk", file, ref ro @ ..] => {
+                let fdc = machine.fdc().as_mut().expect("floppy controller");
+                if let (Some(name), (Some(image), _)) = (inside.take(), fdc.get_image(0)) {
+                    shelf.insert(name, image);
+                }
+                fdc.unload_image(0);
+                match shelf.get(file) {
+                    Some(image) => fdc.attach_image(0, image.read().unwrap().clone(), None, false),
+                    None => fdc.load_image_from(0, fs::read(file).expect("disk image"), None, false),
+                }
+                .expect("usable disk image");
+                fdc.write_protect(0, ro == ["ro"]);
+                inside = Some(file.to_string());
+                println!("ok");
+            }
+            ["eject"] => {
+                let fdc = machine.fdc().as_mut().expect("floppy controller");
+                if let (Some(name), (Some(image), _)) = (inside.take(), fdc.get_image(0)) {
+                    shelf.insert(name, image);
+                }
+                fdc.unload_image(0);
                 println!("ok");
             }
             ["peek", addr, len] => {

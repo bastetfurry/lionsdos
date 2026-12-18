@@ -124,10 +124,15 @@ first disk keeps the system and what MS-DOS has, a disk of additional tools
 takes our own extensions. For that disk so far: `LESS`.
 Ports of Unix tools would go there too; a `GREP` can build on FIND's line
 reader and search (`utils/lines.inc`).
-Also planned there: `DD` (its syntax still to be agreed on).
+Also planned there: `DD` (its syntax still to be agreed on), perhaps no
+longer needed: `DISKCOPY` reads and writes disk image files.
 To explore with GREP: how big the regex engine gets, and whether tools
 that share it (GREP, SED, ...) should load it as an overlay instead of
-each carrying a copy.
+each carrying a copy. The same question for whole-track diskette access
+(`utils/floppy.inc`, now in `DISKCOPY` and `DISKCOMP`, also wanted by
+`FORMAT` and a `DD`): one overlay loader could serve both. For now it is
+shared as source: a few hundred bytes a tool, less than an extra file
+costs on a diskette.
 
 ## Boot contract
 
@@ -250,11 +255,11 @@ Later:
 5. **Classics.** TSRs, undocumented calls, XMS, mouse.
    *Done when* everything under "Must run" runs.
 6. **Tools.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE
-   COMP FC XCOPY REPLACE` (*done*), and
+   COMP FC XCOPY REPLACE DISKCOPY DISKCOMP` (*done*), and
    `LESS` of our own (for the additional tools disk). The rest of
    what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
    (`tests/reference.py` runs the same commands on both), in this order:
-   - disks and drives: `DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND`
+   - disks and drives: `SUBST JOIN ASSIGN APPEND`
    - the machine: `MODE LOADFIX DOSKEY PRINT SHARE`
    - for programmers: `DEBUG EXE2BIN`
    - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own
