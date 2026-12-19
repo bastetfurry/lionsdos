@@ -183,8 +183,14 @@ r_int24:
         add     dl, 'A'
         mov     ah, 2
         int     0x21
-.ask:   mov     dx, r_arf
+.ask:   mov     dx, r_ar
         mov     ah, 9
+        int     0x21
+        test    bh, 0x20                ; may it be ignored?
+        jz      .nign
+        mov     dx, r_ign
+        int     0x21
+.nign:  mov     dx, r_fail
         int     0x21
 .key:   mov     ah, 8
         int     0x21
@@ -195,7 +201,12 @@ r_int24:
         mov     ch, 1
         cmp     al, 'R'
         je      .done
-        mov     ch, 3
+        mov     ch, 0
+        test    bh, 0x20
+        jz      .noi
+        cmp     al, 'I'
+        je      .done
+.noi:   mov     ch, 3
         cmp     al, 'F'
         jne     .key
 .done:  mov     dl, al
@@ -217,7 +228,9 @@ r_errwp:        db 13, 10, 'Write protected$'
 r_errnr:        db 13, 10, 'Not ready$'
 r_errany:       db 13, 10, 'Disk error$'
 r_drive:        db ', drive $'
-r_arf:          db 13, 10, 'Abort, Retry, Fail? $'
+r_ar:           db 13, 10, 'Abort, Retry, $'
+r_ign:          db 'Ignore, $'
+r_fail:         db 'Fail? $'
 r_crlf:         db 13, 10, '$'
                 align 2, db 0
                 times 192 db 0

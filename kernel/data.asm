@@ -140,6 +140,7 @@ dentidx:        resb 1
 found_dev:      resw 1                  ; segment of the device the path names, or 0
 found_ofs:      resw 1                  ; and offset of its header
 sp24:           resw 1                  ; DOS stack during INT 24h
+critok:         resb 1                  ; what INT 24h may answer (its AH)
 canbenew:       resb 1                  ; lookup: only the last part is missing
 newonly:        resb 1
 extend:         resb 1                  ; locate may add clusters

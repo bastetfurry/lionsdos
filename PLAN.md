@@ -275,6 +275,10 @@ Later:
 
    Later a full `SCANDISK`: CHKDSK's checks, a surface scan that
    moves data off bad sectors and marks them, perhaps undo of what it repaired.
+   To test it: `tests/progs/badsec.asm` makes sectors fail (for good or a few
+   times) under any DOS, `tests/imd.py` makes diskette images with CRC errors
+   for the XT. "Sector not found" waits for MartyPC, which reads a sector
+   missing from its track as if it were there.
    CHKDSK repairs as the better of MS-DOS 5 and Linux's fsck.fat would.
 
    The kernel takes new partitions without a restart: FDISK reads

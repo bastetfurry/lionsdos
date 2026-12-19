@@ -18,9 +18,9 @@
 ; DISKCOPY A: GAME.IMG, then DISKCOPY GAME.IMG A:. The file must not be on
 ; the diskette drive.
 ;
-; Errorlevel: DISKCOPY 0 copied, 1 with read or write errors, 3 the source
-; could not be read; DISKCOMP 0 the same, 1 different, 3 could not compare;
-; both 2 after Ctrl-C, 4 when they cannot start.
+; Errorlevel: DISKCOPY 0 copied, 1 with write errors, 3 with read errors
+; or when the source could not be read; DISKCOMP 0 the same, 1 different,
+; 3 could not compare; both 2 after Ctrl-C, 4 when they cannot start.
         cpu     8086
         org     0x100
 
@@ -173,7 +173,7 @@ pass:   mov     ax, [total]             ; the tracks of this pass
         call    where
         call    gettrack
         jnc     .rnext
-        mov     byte [level], 1
+        mov     byte [level], 3
         call    readerr
 .rnext: call    nexttrack
         jb      .rtrack
@@ -213,8 +213,13 @@ pass:   mov     ax, [total]             ; the tracks of this pass
         call    say
         db      13, 10, 'Compare OK', 13, 10, 0
 %else
+        cmp     byte [level], 0
+        je      .serial
+        call    say
+        db      13, 10, 'Target diskette may be unusable', 13, 10, 0
+.serial:
         cmp     byte [newser], 0
-        je      .unusable
+        je      another
         call    say
         db      13, 10, 'Volume Serial Number is ', 0
         mov     ax, [serial + 2]
@@ -224,11 +229,6 @@ pass:   mov     ax, [total]             ; the tracks of this pass
         mov     ax, [serial]
         call    puthex
         call    nl
-.unusable:
-        cmp     byte [level], 0
-        je      another
-        call    say
-        db      13, 10, 'Target diskette may be unusable', 13, 10, 0
 %endif
         jmp     short another
 
@@ -643,16 +643,17 @@ fault:  push    ax
         call    putc
         mov     al, ':'
         call    putc
-        call    nl
-        call    say
-        db      'Side ', 0
         jmp     short .side
 .file:  mov     si, [bx + D_NAME]
         call    puts
-        call    nl
+.side:  call    nl
         call    say
+%ifdef COMP
+        db      'side ', 0              ; (so in MS-DOS's DISKCOMP)
+%else
         db      'Side ', 0
-.side:  mov     al, [head]
+%endif
+        mov     al, [head]
         cbw
         call    putdec
         call    say
@@ -703,7 +704,7 @@ comparetrack:
         pop     ax
         pop     es
         jnc     .cmp
-        mov     byte [level], 1
+        mov     byte [level], 3
         jmp     readerr
 .cmp:   push    ds
         push    ax
@@ -729,7 +730,7 @@ comparetrack:
         pop     ax
         pop     ds
         je      .ret
-        mov     byte [level], 1
+        or      byte [level], 1         ; (a read error's 3 stays)
         call    say
         db      13, 10, 'Compare error on', 13, 10, 'side ', 0
         push    ax
@@ -858,7 +859,7 @@ puttrack:
         cmp     byte [fmt], 0
         jne     .format
         jmp     .write
-.bad:   mov     byte [level], 1
+.bad:   or      byte [level], 1
         pop     ax
         jmp     writeerr
 

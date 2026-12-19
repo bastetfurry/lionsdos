@@ -399,13 +399,31 @@ diskio: push    ax
         mov     [ioreq + REQ.buf + 2], es
         call    diskreq
         jc      .err
-        pop     ax
+.done:  pop     ax
         ret
-.err:   push    cx
-        mov     cx, [ioreq + REQ.bigsec]
-        call    critical
-        pop     cx
+.err:   cmp     byte [ioreq + REQ.cmd], 4
+        jne     .ask
+        cmp     cx, 1
+        ja      .split
+        or      dx, dx                  ; a sector of a FAT but the last:
+        jnz     .ask                    ; the same one of the next FAT
+        push    si
+        push    ax
+        mov     si, [dpb]
+        mov     ax, [ioreq + REQ.bigsec]
+        cmp     ax, [si + DPB.reserved]
+        jb      .nofat
+        add     ax, [si + DPB.spf]
+        cmp     ax, [si + DPB.root]
+        jae     .nofat
+        pop     si                      ; (the error)
+        pop     si
+        jmp     .again
+.nofat: pop     ax
+        pop     si
+.ask:   call    critical
         jc      .fail
+        jnz     .done                   ; ignored
         pop     ax                      ; try the same again
         push    ax
         jmp     .again
@@ -413,6 +431,32 @@ diskio: push    ax
         inc     sp
         stc
         ret
+.split: ; LionsDOS: a read of several sectors that fails is done again one
+        ; sector at a time, so a bad sector costs no more than itself
+        pop     ax
+        push    ax
+        push    cx
+        push    dx
+        push    es
+.each:  push    cx
+        mov     cx, 1
+        call    diskread
+        pop     cx
+        jc      .lost
+        add     ax, 1
+        adc     dx, 0
+        push    ax
+        mov     ax, es
+        add     ax, 512 / 16
+        mov     es, ax
+        pop     ax
+        loop    .each
+        clc
+.lost:  pop     es
+        pop     dx
+        pop     cx
+        jc      .fail
+        jmp     .done
 
 ; Drivers without the "not IBM format" bit may look at the first sector of the
 ; FAT to tell the kind of disk. For ours it is the boot sector anyway.
@@ -457,8 +501,9 @@ setsector:
         pop     es
         ret
 
-; Disk error AL on [dpb]: ask INT 24h. Carry clear = retry; carry set and
-; AX = E_FAIL24 = fail. Does not return if the program is to be ended.
+; Disk error AL on [dpb] with [ioreq]: ask INT 24h. Carry clear: zero =
+; retry, else ignore; carry set and AX = E_FAIL24 = fail. Does not return if
+; the program is to be ended.
 critical:
         cmp     byte [criterr], 0       ; already inside a handler
         jne     .fail
@@ -477,11 +522,27 @@ critical:
         mov     si, [dpb]
         mov     al, [si + DPB.drive]
         mov     [errdrive], al
-        mov     ah, 0x38                ; may ignore, retry or fail
-        cmp     byte [ioreq + REQ.cmd], 8
+        mov     ah, 0x18                ; may retry or fail
+        mov     cl, [ioreq + REQ.cmd]
+        cmp     cl, 4
+        jb      .area                   ; the boot sector, to mount
+        cmp     cl, 8
         jb      .reading
-        inc     ah
+        inc     ah                      ; writing
 .reading:
+        mov     dx, [ioreq + REQ.bigsec]
+        cmp     word [ioreq + REQ.bigsec + 2], 0
+        jne     .data
+        cmp     dx, [si + DPB.reserved]
+        jb      .area
+        add     ah, 2                   ; a FAT
+        cmp     dx, [si + DPB.root]
+        jb      .area
+        add     ah, 2                   ; the root directory
+        cmp     dx, [si + DPB.data]
+        jb      .area
+.data:  or      ah, 0x26                ; file data: may be ignored too
+.area:  mov     [critok], ah
         mov     bp, [si + DPB.dev + 2]
         mov     si, [si + DPB.dev]
         ; the handler runs on the caller's stack, below the saved registers
@@ -518,10 +579,16 @@ critical:
         cmp     al, 1
         je      .retry
         cmp     al, 2
-        jne     .fail
-        mov     byte [retcode + 1], 2
+        je      .abort
+        or      al, al
+        jnz     .fail
+        test    byte [critok], 0x20
+        jz      .fail                   ; may not be ignored: fail
+        or      sp, sp                  ; ignore: not zero, no carry
+        ret
+.abort: mov     byte [retcode + 1], 2
         jmp     terminate
-.retry: clc
+.retry: cmp     al, al                  ; zero, no carry
         ret
 .fail:  mov     ax, E_FAIL24
         stc

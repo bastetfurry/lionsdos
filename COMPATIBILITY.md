@@ -112,7 +112,8 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | INT | Status |
 |---|---|
 | 20, 27 | done |
-| 22, 23, 24 | partly: the answer "ignore" to INT 24h counts as "fail", though we offer it |
+| 22, 23 | done |
+| 24 | **same** for disk errors, tested side by side with sectors made to fail: the areas in AH, Ignore offered for file data only (not for the boot sector, a FAT or the root directory), an Ignore that is not offered counts as Fail |
 | 25, 26 | 25 **same**; 26 done |
 | 28, 29 | done, SideKick uses 28 |
 | 2E | missing, does nothing |
@@ -196,8 +197,8 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `COMP` | **same** as MS-DOS 5's COMP, tested side by side, screens and what it writes byte for byte: `/D /A /L /N=n /C`, wildcards in the first name, a directory or a pattern like `*.BAK` as the second, the questions for missing names and options, `Compare more files (Y/N)?` (a key and Enter), at most 10 differences, sizes that differ, errors and errorlevels |
 | `FC` | **same** as MS-DOS 5's FC, tested side by side, screens and what it writes byte for byte: text and binary (`/B`, or by the extensions `.EXE .COM .SYS .OBJ .LIB .BIN`), `/A /C /L /LBn /N /T /W /nnnn`, how it finds where the files match again, `Resync failed`, lines cut at 127 characters, wildcards in the first name and a pattern as the second, errors and errorlevels. Not copied: MS-DOS 5's FC leaves files open when comparing many and fails with too many open files |
 | `XCOPY` | **same** as MS-DOS 5's XCOPY, tested side by side, screens, files, attributes and dates: `/A /M /D:date /P /S /E /V /W`, switches written onto names, the question file or directory, directories made as needed, hidden and system files left out, copies with the archive bit and the source's date and time, names read ahead per directory (a file it makes is not copied again), `Cannot perform a cyclic copy`, `File cannot be copied onto itself`, `Access denied` stopping, `File not found - ????????.TXT`, the errorlevels |
-| `DISKCOPY` | **same** as MS-DOS 5's DISKCOPY, tested side by side with diskettes swapped, screens, errorlevels and the copies: one drive or two, `/1 /V`, the prompts, a target formatted while copying when it has no format DOS knows or other sectors per track or tracks (other sides do not count, as in MS-DOS), a new serial number, write protection, an empty drive, `Target diskette may be unusable`, copying another. Reads as much as memory holds at once (360 KB: one swap). Drives through the BIOS (INT 13h), not AH=44h AL=0Dh; also tried on the IBM XT's BIOS (formatting while copying, then `DISKCOMP`). **Extension:** either side can be a disk image file (`DISKCOPY A: GAME.IMG`, `DISKCOPY GAME.IMG A:`), copied exactly, without a new serial number; not on the diskette drive itself |
-| `DISKCOMP` | **same** as MS-DOS 5's DISKCOMP, tested side by side: `/1 /8`, one drive or two, `Compare error on side 0, track 7`, the serial number not compared, `Drive types or diskette types not compatible`, the errorlevels. **Extension:** disk image files, as `DISKCOPY` |
+| `DISKCOPY` | **same** as MS-DOS 5's DISKCOPY, tested side by side with diskettes swapped, screens, errorlevels and the copies: one drive or two, `/1 /V`, the prompts, a target formatted while copying when it has no format DOS knows or other sectors per track or tracks (other sides do not count, as in MS-DOS), a new serial number, write protection, an empty drive, `Target diskette may be unusable`, copying another. Reads as much as memory holds at once (360 KB: one swap). Drives through the BIOS (INT 13h), not AH=44h AL=0Dh; also tried on the IBM XT's BIOS (formatting while copying, then `DISKCOMP`). Bad sectors: 5 tries a track, as MS-DOS; then `Unrecoverable read error`, `Target diskette may be unusable`, errorlevel 3; tested side by side and on the XT with a CRC error. **Extension:** a track that cannot be read is read again a sector at a time, so only its bad sectors are lost (MS-DOS 5 loses the rest of the track). **Extension:** either side can be a disk image file (`DISKCOPY A: GAME.IMG`, `DISKCOPY GAME.IMG A:`), copied exactly, without a new serial number; not on the diskette drive itself |
+| `DISKCOMP` | **same** as MS-DOS 5's DISKCOMP, tested side by side: `/1 /8`, one drive or two, `Compare error on side 0, track 7`, the serial number not compared, `Drive types or diskette types not compatible`, the errorlevels, read errors (errorlevel 3, `side` in lower case as in MS-DOS). **Extension:** disk image files, as `DISKCOPY` |
 | `REPLACE` | **same** as MS-DOS 5's REPLACE, tested side by side, screens, files, attributes and dates: `/A /P /R /S /U /W`, `/S` deepest directories first, hidden targets left alone, read-only ones only with `/R` (and read-only after), what goes to standard output and what to standard error, the messages and errorlevels 2, 3, 5 and 11 |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
@@ -227,6 +228,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | BIOS calls | CHS only, no LBA |
 | Long file names | missing, as in MS-DOS 5 |
 | Booting | `LIONSDOS.SYS` anywhere in the root directory, on floppy or hard disk |
+| Bad sectors | **same**: 5 tries, then INT 24h; Retry tries 5 times more. A sector of the first FAT that cannot be read is read from the second, without asking. Tested side by side with sectors that fail for good or a few times, and on the XT with a diskette image whose sector has a CRC error. **Extension:** a read of several sectors that fails is done again a sector at a time, so a sector that needs 6 to 9 tries is still read without asking, and Ignore loses only the bad sector (MS-DOS 5: the rest of that read, too) |
 
 A write that does not fit stores as much as does; MS-DOS 5 drops that
 whole piece. The count returned is too small on both.
@@ -249,6 +251,7 @@ whole piece. The count returned is too small on both.
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
 | A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |
+| Critical errors | **same** answers: `Abort, Retry, Ignore, Fail?`, Ignore only when DOS allows it. Worded more shortly: `Write protected`, `Not ready`, else `Disk error, drive B` (MS-DOS: `Data error reading drive B` and the like) |
 
 The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
 

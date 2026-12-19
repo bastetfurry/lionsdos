@@ -45,8 +45,8 @@ $(B)/config.com $(B)/ansi.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc
 $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com $(B)/mouse.com: $(B)/%.com: tests/progs/%.asm | $(B)
-	$(NASM) -f bin -Wall -o $@ $<
+$(B)/t.com $(B)/mouse.com $(B)/badsec.com: $(B)/%.com: tests/progs/%.asm | $(B)
+	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
 	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com
@@ -64,7 +64,7 @@ $(B):
 TESTTMP ?= $(HOME)/.tmp
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys
+test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/test_boot.py -v
 	python3 tests/test_dos.py -v
@@ -83,6 +83,7 @@ test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys
 	python3 tests/test_xcopy.py -v
 	python3 tests/test_replace.py -v
 	python3 tests/test_diskcopy.py -v
+	python3 tests/test_badsec.py -v
 
 run: all
 	qemu-system-i386 -m 4 -drive file=$(B)/lionsdos.img,format=raw,if=floppy

@@ -7,10 +7,10 @@
 ; D_UNIT. Buffers are at ES:0 and start on 512 bytes, so a 64 KB line
 ; never cuts through a sector.
 
-; INT 13h [op] for AL sectors from sector CL of [cyl], [head], ES:0. Three
-; tries, but not when the diskette is write-protected. Carry and [status]
-; on failure. Keeps BX, ES.
-bios:   mov     si, 3
+; INT 13h [op] for AL sectors from sector CL of [cyl], [head], ES:0. Five
+; tries, as MS-DOS makes, but not when the diskette is write-protected.
+; Carry and [status] on failure. Keeps BX, CX, DI, ES.
+bios:   mov     si, 5
 .try:   push    ax
         push    cx
         mov     ah, [op]
@@ -37,8 +37,33 @@ bios:   mov     si, 3
         ret
 
 ; [op] for the [tsec] sectors of the track at ES:0: in two calls when DMA
-; would cross a 64 KB line. Carry on failure. Keeps BX, ES.
-track:  push    es
+; would cross a 64 KB line. A read that fails is done again a sector at a
+; time, so only the bad sectors are lost (what the controller read of them
+; stays). Carry on failure. Keeps BX, ES.
+track:  call    .all
+        jnc     .ret
+        cmp     byte [op], 2
+        stc
+        jne     .ret
+        push    es
+        push    di
+        xor     di, di                  ; sectors that failed
+        mov     cl, 1
+.one:   mov     al, 1
+        call    bios
+        adc     di, 0
+        mov     ax, es
+        add     ax, 32
+        mov     es, ax
+        inc     cx
+        cmp     cl, [tsec]
+        jbe     .one
+        neg     di                      ; carry if any
+        pop     di
+        pop     es
+.ret:   ret
+
+.all:   push    es
         mov     ax, es
         mov     cl, 4
         shl     ax, cl
