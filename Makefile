@@ -2,7 +2,7 @@ NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
 	$(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com \
-	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com
+	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com
 
 .DELETE_ON_ERROR:
 
@@ -32,6 +32,10 @@ $(B)/xcopy.com: utils/xcopy.asm utils/pairs.inc utils/copy.inc
 $(B)/replace.com: utils/replace.asm utils/pairs.inc utils/copy.inc
 $(B)/diskcopy.com: utils/diskcopy.asm utils/floppy.inc
 $(B)/diskcomp.com: utils/diskcomp.asm utils/diskcopy.asm utils/floppy.inc
+$(B)/subst.com: utils/subst.asm
+$(B)/join.com: utils/join.asm utils/subst.asm
+$(B)/assign.com: utils/assign.asm
+$(B)/append.com: utils/append.asm
 $(B)/sys.com: utils/sys.asm utils/lib.inc utils/system.inc $(B)/boot.bin
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -I utils/ -Wall -w-reloc-abs-word -o $@ $<
@@ -49,7 +53,7 @@ $(B)/t.com $(B)/mouse.com $(B)/badsec.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com
 
 # A debugging TSR that logs INT 21h calls; not on the disks.
 trace: $(B)/trace.com
@@ -84,6 +88,7 @@ test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys $(B
 	python3 tests/test_replace.py -v
 	python3 tests/test_diskcopy.py -v
 	python3 tests/test_badsec.py -v
+	python3 tests/test_drives.py -v
 
 run: all
 	qemu-system-i386 -m 4 -drive file=$(B)/lionsdos.img,format=raw,if=floppy

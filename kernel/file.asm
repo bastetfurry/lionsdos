@@ -679,7 +679,15 @@ fn_ioctl:                               ; 44
         and     ax, 1
         jmp     ok_ax
 .remote:
-        mov     word [bp + R.dx], 0x0800        ; a local disk
+        mov     al, ah
+        call    cdsptr
+        mov     ah, [bx + CDS.attr + 1] ; a local disk, perhaps a SUBST
+        and     ah, 0x10
+        mov     cl, 3
+        shl     ah, cl
+        or      ah, 0x08
+        mov     al, 0
+        mov     [bp + R.dx], ax
         jmp     ok
 .remotefile:
         call    getsft
@@ -941,8 +949,7 @@ fn_chdir:                               ; 3B
         jne     .nopath
         test    byte [dentry + 11], 0x10
         jz      .nopath
-.set:   mov     bx, [dpb]
-        mov     al, [bx + DPB.drive]
+.set:   mov     al, [cdsdrv]            ; the letter named, after ASSIGN
         call    cdsptr
         mov     di, bx
         push    ds
@@ -964,22 +971,34 @@ fn_chdir:                               ; 3B
         mov     ax, E_NOPATH
 .fail:  jmp     fail
 
-; Drive number AL as used by many calls (0 = current, 1 = A:) to 0 = A:
+; Drive number AL as used by many calls (0 = current, 1 = A:) to 0 = A:,
+; through ASSIGN and SUBST as logdrv, AH too; AL = FF if there is no such
+; drive, for drvexists or select to fail
 drvnum: or      al, al
         jnz     .given
         mov     al, [curdrive]
         inc     ax
 .given: dec     al
-        ret
+        push    bx
+        call    logdrv
+        pop     bx
+        jnc     .ret
+        mov     al, 0xFF
+.ret:   ret
 
 fn_getcwd:                              ; 47: from the table, not the disk
         mov     al, dl
         call    drvnum
         call    drvexists
         jc      .fail
-        call    cdsptr
-        mov     di, [bp + R.si]
-        lea     si, [bx + 3]
+        mov     al, ah
+        call    cdsptr                  ; the path below its root, which
+        mov     di, [bp + R.si]         ; for a SUBST is a directory
+        mov     si, [bx + CDS.rootofs]
+        lea     si, [bx + si]
+        cmp     byte [si], '\'
+        jne     .copy
+        inc     si
 .copy:  lodsb
         stosb
         or      al, al
@@ -1018,9 +1037,13 @@ fn_truename:
         mov     byte [es:bx], '\'
 .put:   popf
         jc      .fail
+        call    joined                  ; what it really is
         mov     es, [bp + R.es]
         mov     di, [bp + R.di]
-        mov     si, pathbuf
+        add     al, 'A'
+        stosb
+        mov     ax, ':\'
+        stosw
 .copy:  lodsb
         stosb
         or      al, al
@@ -1034,14 +1057,9 @@ fn_truename:
 .fail:  jmp     fail
 
 fn_setdrv:                              ; 0E
-        cmp     dl, [slots]
-        jae     .count
-        mov     al, UNIT_size
-        mul     dl
-        mov     bx, ax
-        add     bx, [units]
-        cmp     byte [bx + UNIT.bios], 0xFF
-        je      .count
+        mov     al, dl
+        call    logdrv
+        jc      .count
         mov     [curdrive], dl
 .count: mov     al, [lastdrive]
         mov     [bp + R.ax], al
@@ -1221,7 +1239,12 @@ absdisk:
         push    bx
         push    bp
         mov     bl, ah
-        call    select
+        push    bx
+        call    logdrv                  ; ASSIGN and SUBST as for files
+        pop     bx
+        jnc     .drive
+        mov     al, 0xFF
+.drive: call    select
         jc      .err
         call    flushall
         mov     [ioreq + REQ.cmd], bl

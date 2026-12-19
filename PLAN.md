@@ -259,7 +259,7 @@ Later:
    `LESS` of our own (for the additional tools disk). The rest of
    what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
    (`tests/reference.py` runs the same commands on both), in this order:
-   - disks and drives: `SUBST JOIN ASSIGN APPEND`
+   - disks and drives: `SUBST JOIN ASSIGN APPEND` (*done*)
    - the machine: `MODE LOADFIX DOSKEY PRINT SHARE`
    - for programmers: `DEBUG EXE2BIN`
    - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own

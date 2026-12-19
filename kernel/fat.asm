@@ -289,8 +289,10 @@ isslash:
         cmp     al, '/'
 .ret:   ret
 
-; Turn the path at ES:SI into "X:\DIR\NAME" in pathbuf and select the drive.
-; Carry and AX on failure.
+; Turn the path at ES:SI into "X:\DIR\NAME" in pathbuf: after ASSIGN and
+; SUBST, the drive that holds it, a JOINed one not yet (see joined).
+; [cdsdrv] = the drive whose current directory was used. Carry and AX on
+; failure.
 canon:  mov     byte [pathbuf], 0
         mov     al, [curdrive]
         cmp     byte [es:si], 0
@@ -301,11 +303,9 @@ canon:  mov     byte [pathbuf], 0
         call    toupper
         sub     al, 'A'
         add     si, 2
-.drive: mov     ah, al                  ; only the tables are needed here, as
-        push    ax                      ; in MS-DOS; walk reads the disk
-        call    drvexists
-        pop     bx
-        jnc     .selected
+.drive: mov     [usrdrv], al
+        call    logdrv                  ; only the tables are needed here, as
+        jnc     .selected               ; in MS-DOS; walk reads the disk
 .nopath:
         mov     ax, E_NOPATH
 .fail:  stc
@@ -313,30 +313,31 @@ canon:  mov     byte [pathbuf], 0
 .nofile:
         mov     ax, E_NOFILE
         jmp     .fail
-.selected:
-        mov     al, bh
-        mov     di, pathbuf
-        add     al, 'A'
-        mov     [di], al
-        mov     word [di + 1], ':\'
+.selected:                              ; BX = the CDS: its root ends at
+        mov     [cdsdrv], ah            ; rootofs ("C:\" or "C:\SUBST")
+        mov     cx, [bx + CDS.rootofs]
+        cmp     cx, 3
+        jae     .long
+        mov     cl, 3
+.long:  mov     di, pathbuf
+        add     cx, di
+        mov     [pathroot], cx
+        sub     cx, di
         mov     al, [es:si]
         call    isslash
         je      .root
-        mov     al, bh                  ; relative: start at the current
-        call    cdsptr                  ; directory
-        add     bx, 3
-        add     di, 3
-.copy:  mov     al, [bx]
-        mov     [di], al
-        or      al, al
-        jz      .component
-        inc     bx
-        inc     di
-        jmp     .copy
+        mov     cl, 67                  ; relative: the current directory
+        jmp     short .copy
 .root:  mov     al, [es:si + 1]         ; two of them: a network path
         call    isslash
         je      .nopath
-        add     di, 3
+.copy:  mov     al, [bx]
+        or      al, al
+        jz      .component
+        mov     [di], al
+        inc     bx
+        inc     di
+        loop    .copy
 
         ; DI = end of the path so far, without a trailing backslash unless
         ; it is the root
@@ -359,14 +360,14 @@ canon:  mov     byte [pathbuf], 0
         call    .isend
         jne     .name
         add     si, 2                   ; "..": drop the last part
-        cmp     di, pathbuf + 3
+        cmp     di, [pathroot]
         jbe     .nopath
 .up:    dec     di
         cmp     byte [di], '\'
         jne     .up
-        cmp     di, pathbuf + 2
-        ja      .component
-        inc     di
+        cmp     di, [pathroot]
+        jae     .component
+        mov     di, [pathroot]
         jmp     .component
 .dot:   inc     si
         jmp     .component
@@ -476,14 +477,14 @@ part11: push    ds
 
 ; Walk pathbuf to the directory that holds its last part: opens that and
 ; leaves the last part in name11, or sets [isroot]. Carry and AX on failure.
-walk:   mov     al, [pathbuf]
-        sub     al, 'A'
+walk:   call    joined
+        push    si
         call    select
+        pop     si
         jc      .ret
         mov     byte [isroot], 0
         xor     ax, ax
         call    dir_open
-        mov     si, pathbuf + 3
         cmp     byte [si], 0
         jne     .next
         mov     byte [isroot], 1
@@ -515,6 +516,50 @@ walk:   mov     al, [pathbuf]
         stc
 .ret:   ret
 .last:  clc
+        ret
+
+; Where pathbuf starts: AL = the drive, SI = the path in its root. On a
+; drive JOINed to a directory once that directory is reached. Keeps the rest.
+joined: mov     si, pathbuf + 3
+        cmp     byte [njoined], 0
+        je      .own
+        push    bx
+        push    cx
+        push    di
+        xor     cx, cx
+.drive: mov     al, cl
+        call    cdsptr
+        test    byte [bx + CDS.attr + 1], 0x20
+        jz      .other
+        mov     di, pathbuf
+.same:  mov     al, [bx]
+        or      al, al
+        jz      .end
+        cmp     al, [di]
+        jne     .other
+        inc     bx
+        inc     di
+        jmp     .same
+.end:   cmp     [di], al                ; the directory itself
+        je      .found
+        cmp     byte [di], '\'          ; or something in it
+        jne     .other
+        inc     di
+.found: mov     si, di
+        mov     al, cl
+        jmp     short .out
+.other: inc     cx
+        cmp     cl, [lastdrive]
+        jb      .drive
+        pop     di
+        pop     cx
+        pop     bx
+.own:   mov     al, [pathbuf]
+        sub     al, 'A'
+        ret
+.out:   pop     di
+        pop     cx
+        pop     bx
         ret
 
 ; Full lookup of the path at ES:SI. On success either [found_dev] and DX are

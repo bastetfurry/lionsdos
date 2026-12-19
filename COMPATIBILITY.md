@@ -36,8 +36,8 @@ Ordered by how much it seems to matter for games and the programs we want to run
 8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
 9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
-   `XCOPY REPLACE DISKCOPY DISKCOMP` exist, and `LESS`, an **extension** of ours. Missing: `SUBST`,
-   `MODE LOADFIX DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
+   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND` exist, and `LESS`, an **extension**
+   of ours. Missing: `MODE LOADFIX DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
    is in PLAN.md.
 
 ## INT 21h
@@ -45,7 +45,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | AH | Function | Status |
 |---|---|---|
 | 00, 4C, 4D | end program, get exit code | 4C, 4D **same**; 00 done |
-| 01, 02, 06, 08-0B | console | **same** |
+| 01, 02, 06, 08-0B | console | **same**; in 0A F1, F3 and F6 (end of file, `^Z`) as in MS-DOS, the other editing keys missing |
 | 07, 0C | read without echo, flush and read | done |
 | 03-05 | serial port, printer | done, COM1 and LPT1 only |
 | 0D, 0E, 19 | flush, choose drive | 0D, 19 **same**; 0E done, returns `LASTDRIVE`, **same** |
@@ -81,7 +81,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 5C | lock | **same** as MS-DOS without `SHARE`: an error |
 | 5D | internals | partly: AL=06h done, 0Ah (set extended error) and the rest missing |
 | 5E, 5F | network | missing |
-| 60 | full path name | **same**, a `\` at the end kept (`Z\` is `B:\Z\`), which MS-DOS 5's `XCOPY.EXE` relies on |
+| 60 | full path name | **same**, a `\` at the end kept (`Z\` is `B:\Z\`), which MS-DOS 5's `XCOPY.EXE` relies on. Through `ASSIGN`, `SUBST` and `JOIN`, as MS-DOS 5: the true name |
 | 63 | double-byte characters | **same**: AL=00h the empty lead byte table with carry clear (without it MS-DOS 5's `XCOPY.EXE` reads a table from memory it never wrote), 01h and 02h the interim console flag |
 | 65, 66 | country tables, code page | **same** for the United States and code page 437: the upper case, file name, terminator, collating and DBCS tables are MS-DOS 5's, byte for byte; 6520h-6523h upper case and yes/no. Setting a code page fails, as on MS-DOS without `NLSFUNC`. MS-DOS 5's `SORT.EXE` needs them |
 | 69 | serial number | done: get and set serial number, label and file system name in the boot sector, if it has them |
@@ -100,7 +100,7 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 02, 03 | **same** |
 | 04, 05 | an error for our own disks, **same**; loaded disk drivers: missing |
 | 08 | **same**, loaded drivers are asked; like 09, it does not touch the disk, so an empty drive is no error (Norton Commander's installer asks this of A: and B:) |
-| 09, 0A | answer "local"; the other flag bits in DX differ |
+| 09, 0A | answer "local", 09 with bit 15 for a `SUBST`, as MS-DOS; the other flag bits in DX differ |
 | 0B, 0D | missing |
 | 0E, 0F | **same**: which name a single floppy drive has now |
 | 0C | **same**, e.g. the screen size from `ANSI.SYS` |
@@ -117,14 +117,19 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 25, 26 | 25 **same**; 26 done |
 | 28, 29 | done, SideKick uses 28 |
 | 2E | missing, does nothing |
-| 2F | nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI, CD-ROM and HMA; AH=12h (DOS internals) missing |
+| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI, CD-ROM and HMA; AH=12h (DOS internals) missing |
 | CALL 5 | done, also with A20 on |
 
 ## Structures that programs look at
 
 PSP, memory control blocks, List of Lists, file table, current directories, drive
 parameters and swappable data area are laid out as in MS-DOS 5. Network and
-sharing fields are empty. The path `\DEV\NUL` does not work, `NUL` does.
+sharing fields are empty. The current directory structure (CDS) works as in MS-DOS:
+`SUBST` (flag 1000h, the root at its offset 4Fh) and `JOIN` (flag 2000h, the count of
+JOINed drives in the List of Lists at 34h) are set there, also by other programs.
+**Different:** `ASSIGN` is no program in memory; the drive used instead is in the
+CDS at 4Bh (+1), a byte MS-DOS leaves to networks, and INT 2Fh AX=0600h does not
+answer. The path `\DEV\NUL` does not work, `NUL` does.
 
 ## Memory
 
@@ -200,6 +205,10 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `DISKCOPY` | **same** as MS-DOS 5's DISKCOPY, tested side by side with diskettes swapped, screens, errorlevels and the copies: one drive or two, `/1 /V`, the prompts, a target formatted while copying when it has no format DOS knows or other sectors per track or tracks (other sides do not count, as in MS-DOS), a new serial number, write protection, an empty drive, `Target diskette may be unusable`, copying another. Reads as much as memory holds at once (360 KB: one swap). Drives through the BIOS (INT 13h), not AH=44h AL=0Dh; also tried on the IBM XT's BIOS (formatting while copying, then `DISKCOMP`). Bad sectors: 5 tries a track, as MS-DOS; then `Unrecoverable read error`, `Target diskette may be unusable`, errorlevel 3; tested side by side and on the XT with a CRC error. **Extension:** a track that cannot be read is read again a sector at a time, so only its bad sectors are lost (MS-DOS 5 loses the rest of the track). **Extension:** either side can be a disk image file (`DISKCOPY A: GAME.IMG`, `DISKCOPY GAME.IMG A:`), copied exactly, without a new serial number; not on the diskette drive itself |
 | `DISKCOMP` | **same** as MS-DOS 5's DISKCOMP, tested side by side: `/1 /8`, one drive or two, `Compare error on side 0, track 7`, the serial number not compared, `Drive types or diskette types not compatible`, the errorlevels, read errors (errorlevel 3, `side` in lower case as in MS-DOS). **Extension:** disk image files, as `DISKCOPY` |
 | `REPLACE` | **same** as MS-DOS 5's REPLACE, tested side by side, screens, files, attributes and dates: `/A /P /R /S /U /W`, `/S` deepest directories first, hidden targets left alone, read-only ones only with `/R` (and read-only after), what goes to standard output and what to standard error, the messages and errorlevels 2, 3, 5 and 11 |
+| `SUBST` | **same** as MS-DOS 5's SUBST, tested side by side: the list, `/D`, `DIR CD TYPE COPY VOL` on the drive, `CD ..` not above its root, the path checked before the drive, `Drive already SUBSTed`, `Path not found`, `Invalid parameter`, `Incorrect number of parameters`, errorlevel 1. Not in memory (as MS-DOS's) |
+| `JOIN` | **same** as MS-DOS 5's JOIN, tested side by side: the list, `/D`, the directory made if missing, `Directory not empty`, not the current drive nor a root, the drive gone while JOINed, `CD` into it and out, errorlevel 1. Not in memory |
+| `ASSIGN` | **same** as MS-DOS 5's ASSIGN, tested side by side: `x=y`, `x: = y:`, several at once or none if one is wrong, `x=x`, `/S[TATUS]`, the current drive and its directory shared, the messages. **Different:** not in memory (MS-DOS's: 1.5 KB), the kernel reads the drive table; errorlevel 0 or 1 (MS-DOS's: any) |
+| `APPEND` | **same** as MS-DOS 5's APPEND, tested side by side: opening by handle and FCB, `/X` for finding and running, `/PATH:ON/OFF`, `/E` and the variable `APPEND`, `;`, the messages; only file not found is looked for again, not path not found. In memory under 1 KB (MS-DOS's: 9 KB). INT 2Fh AX=B700h, B704h, B706h, B707h as MS-DOS's; B702h, B711h missing. **Extension:** an FCB is also found in a directory written with `\` at the end |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
@@ -214,6 +223,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | 1 | new drive letters for hard disk partitions: ES:DI = list, CX = count (10 bytes each: BIOS disk, pad, first sector, sectors). Carry and AX = 5 if a file is open on a letter that would change; then nothing changes |
 | 2 | DL = drive: forget what is known of its disk (after formatting) |
 | 3 | DL = drive: AL = BIOS disk (FF none, FE a loaded driver's), DX:CX = first sector, SI:DI = sectors |
+| 4 | DS:SI = a path: ES:DI = it complete as the program sees it, drive as named, `SUBST` and `JOIN` not resolved (AH=60h resolves them). `DIR` shows it, as MS-DOS 5's |
 
 ## Disks
 
@@ -243,8 +253,8 @@ whole piece. The count returned is too small on both.
 | `TYPE` | **same** |
 | `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does |
 | `BREAK`, `VERIFY` | partly: shown and stored, no effect |
-| `DIR` | partly: `/W /P /B /A`. Missing: `/S /O /L`, `/A:` with attributes, `DIRCMD` |
-| `COPY` | `/A /B /V`, `a+b`; `/V` is ignored |
+| `DIR` | partly: `/W /P /B /A`. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/S /O /L`, `/A:` with attributes, `DIRCMD` |
+| `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | just run the program |
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing |

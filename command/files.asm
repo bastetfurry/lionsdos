@@ -103,7 +103,10 @@ cmd_type:
 .end:   mov     ah, 0x3E
         int     0x21
         ret
-.none:  jmp     notfound
+.none:  cmp     ax, 3                   ; no such directory
+        jne     notfound
+        mov     si, m_nopath_
+        jmp     short notfound.say
 .write: jcxz    .ret
         mov     dx, iobuf
         mov     bx, 1
@@ -113,7 +116,7 @@ cmd_type:
 
 notfound:                               ; "File not found - NAME"
         mov     si, m_notfound_
-        call    puts
+.say:   call    puts
         mov     si, path1
         call    puts
         call    crlf
@@ -395,7 +398,12 @@ copyeach:
 .ret:   ret
 .none:  jmp     notfound
 .single:
-        mov     si, path1               ; also for CON and other devices
+        mov     dx, path1               ; found first, as by MS-DOS's (and
+        xor     cx, cx                  ; by APPEND only with /X); devices
+        mov     ah, 0x4E                ; too
+        int     0x21
+        jc      .none
+        mov     si, path1
         mov     di, path2
         call    strcpy
         mov     si, path1
@@ -809,10 +817,11 @@ cmd_dir:
         mov     si, path2
         call    filepart
         mov     word [si], 'X'
-        mov     si, path2
-        mov     di, temp
-        mov     ah, 0x60
-        int     0x21
+        mov     si, path2               ; as seen, not resolved as AH=60h
+        mov     di, temp                ; would do SUBST and JOIN
+        mov     ax, 0x4C44
+        mov     bx, 4
+        int     0x2F
         mov     si, temp
         call    filepart
         mov     byte [si], 0
@@ -832,8 +841,7 @@ cmd_dir:
         mov     cl, 0x16
 .normal:
         mov     dx, path1
-        mov     ah, 0x4E
-        int     0x21
+        call    dirfind
         jc      .none
 .next:  call    .entry
         mov     ah, 0x4F
@@ -1018,6 +1026,33 @@ cmd_dir:
         mov     byte [cols], 0
         jmp     .newline
 
+; AH=4Eh for DX, CX, without APPEND /X: as in MS-DOS, DIR lists only what
+; it is told to
+dirfind:
+        mov     ax, 0xB700
+        int     0x2F
+        cmp     al, 0xFF
+        jne     .plain
+        mov     ax, 0xB706
+        int     0x2F
+        push    bx
+        and     bh, 0x7F
+        mov     ax, 0xB707
+        int     0x2F
+        pop     bx
+        mov     ah, 0x4E
+        int     0x21
+        pushf
+        push    ax
+        mov     ax, 0xB707
+        int     0x2F
+        pop     ax
+        popf
+        ret
+.plain: mov     ah, 0x4E
+        int     0x21
+        ret
+
 ; Volume label of drive DL (0 = current)
 cmd_vol:
         call    getname
@@ -1034,38 +1069,41 @@ showlabel:
         int     0x21
         inc     ax
         mov     dl, al
-.given: add     dl, '@'
-        mov     al, dl
-        mov     di, temp
-        stosb
-        mov     ax, ':\'
+.given: mov     di, temp                ; by an FCB with the drive's
+        mov     ax, 0x00FF              ; number: in the root of its disk,
+        stosw                           ; also for a SUBST, ASSIGNed once
+        xor     ax, ax
         stosw
-        mov     si, m_all
-        call    strcpy
+        stosw
+        mov     al, 8
+        mov     ah, dl
+        stosw
+        mov     al, '?'
+        mov     cx, 11
+        rep     stosb
+        add     dl, '@'
         push    dx
         mov     dx, temp                ; the disk first: a disk error comes
-        mov     cx, 8                   ; before the heading, as in MS-DOS
-        mov     ah, 0x4E
+        mov     ah, 0x11                ; before the heading, as in MS-DOS
         int     0x21
         pop     dx
-        pushf
+        push    ax
         mov     si, m_volume
         call    puts
         mov     al, dl
         call    putc
-        popf
+        pop     ax
         mov     si, m_nolabelled
-        jc      .say
+        or      al, al
+        jnz     .say
         mov     si, m_is
         call    puts
-        mov     si, dta + 30            ; the dot is not part of it
-        cmp     byte [si + 8], '.'
-        jne     .say
-        push    si
-        lea     di, [si + 8]
-        lea     si, [si + 9]
-        call    strcpy
-        pop     si
+        mov     si, dta + 8             ; without the blanks behind it
+        mov     di, dta + 8 + 11
+.trim:  mov     byte [di], 0
+        dec     di
+        cmp     byte [di], ' '
+        je      .trim
 .say:   call    puts
         call    crlf
         mov     bl, dl                  ; the serial number, if the disk has one

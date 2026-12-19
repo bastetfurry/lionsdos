@@ -532,10 +532,13 @@ resolve:
         mov     dx, path2
         call    isfile
         jc      .nofile
-        mov     si, path2               ; programs expect their full path
-        mov     di, fname
-        mov     ah, 0x60
-        int     0x21
+        mov     si, path2               ; programs expect their full path,
+        mov     di, fname               ; as seen: the true one (AH=60h)
+        push    bx                      ; would be ASSIGNed again
+        mov     ax, 0x4C44
+        mov     bx, 4
+        int     0x2F
+        pop     bx
         pop     ax
         ret
 .nofile:

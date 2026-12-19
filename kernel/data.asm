@@ -41,7 +41,7 @@ lastdrive:      db NDRIVES
 dev_nul:        dw dev_con, DOSSEG
                 dw 0x8004, drv_strategy, nul_int
                 db 'NUL     '
-                db 0                    ; joined drives
+njoined:        db 0                    ; drives JOINed to a directory
                 dw 0
                 dd 0                    ; SETVER list
                 dw 0, 0
@@ -128,6 +128,9 @@ dpb:            resw 1                  ; drive being worked on
 pathbuf:        resb 80                 ; canonical path, "C:\DIR\FILE"
 name11:         resb 12                 ; "FILE    EXT" being looked for
 isroot:         resb 1                  ; the path names a root directory
+cdsdrv:         resb 1                  ; drive whose CDS canon used
+usrdrv:         resb 1                  ; and the one named, before ASSIGN
+pathroot:       resw 1                  ; where its root ends in pathbuf
 dirclus:        resw 1                  ; directory holding name11
 srchattr:       resb 1
 dircount:       resw 1                  ; index of the next directory entry

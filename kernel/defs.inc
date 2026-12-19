@@ -48,7 +48,8 @@ struc CDS
 .attr:      resw 1
 .dpb:       resd 1
 .clus:      resw 1
-.unused:    resd 1
+.assign:    resb 1              ; ASSIGNed: the drive used instead + 1
+.unused:    resb 3
 .rootofs:   resw 1
 .ifs:       resb 7
 endstruc

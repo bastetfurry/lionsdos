@@ -7,6 +7,7 @@
 ;   T /U       copy standard input to output in upper case
 ;   T /C       call DOS the CP/M way, through CALL 5
 ;   T /P       show the path this program was started with
+;   T /F name  open name by FCB, show its first line (or "FCB?")
         cpu     8086
         org     0x100
         cld
@@ -29,6 +30,8 @@
         je      cpm
         cmp     al, 'P'
         je      path
+        cmp     al, 'F'
+        je      fcbline
 args:   mov     al, '['
         call    putc
         mov     si, 0x81
@@ -130,6 +133,35 @@ up:     mov     ah, 0x3F
         jmp     up
 .end:   mov     ax, 0x4C00
         int     0x21
+fcbline:
+        mov     si, 0x6C                ; the name, as DOS parsed it
+        mov     di, fcb
+        mov     cx, 16
+        rep     movsb
+        mov     dx, record
+        mov     ah, 0x1A
+        int     0x21
+        mov     dx, fcb
+        mov     ah, 0x0F
+        int     0x21
+        or      al, al
+        jnz     .no
+        mov     ah, 0x14
+        int     0x21
+        mov     si, record
+.char:  lodsb
+        cmp     al, 13
+        je      .end
+        cmp     al, 0x1A
+        je      .end
+        call    putc
+        cmp     si, record + 128
+        jb      .char
+.end:   jmp     nl
+.no:    mov     al, '?'
+        call    putc
+        jmp     nl
+
 hog:    mov     bx, [2]                 ; up to the top of memory
         mov     ax, cs
         add     ax, 0x40
@@ -147,3 +179,5 @@ hog:    mov     bx, [2]                 ; up to the top of memory
         mov     ax, 0x4C00
         int     0x21
 char:   db      0
+fcb:    times 37 db 0
+record: times 128 db 0

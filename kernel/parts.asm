@@ -238,8 +238,11 @@ busy:   push    ax
 ;   3  DL = drive: AL = BIOS disk (FF = none, FE = a loaded driver's), DX:CX
 ;      = first sector, SI:DI = sectors (0 = not known, as for floppies).
 ;      Carry and AX = 15 if DL is beyond the drive tables
+;   4  DS:SI = a path: ES:DI = it complete, as the program sees it: the
+;      drive as named, a SUBST's or JOIN's directory not resolved, as
+;      MS-DOS's DIR shows it (AH=60h resolves them). Carry and AX on failure
 lionsfn:
-        cmp     bx, 3
+        cmp     bx, 4
         ja      .iret
         push    ds
         push    es
@@ -283,7 +286,34 @@ lionsfn:
         pop     es
         pop     ds
 .iret:  iret
-.calls: dw      .check, .rescan, .forget, .info
+.calls: dw      .check, .rescan, .forget, .info, .seen
+
+.seen:  push    di
+        call    .caller
+        mov     es, [es:bp + 4]         ; its DS
+        call    canon
+        pop     di
+        jc      .ret
+        call    .caller
+        mov     es, [es:bp + 2]         ; its ES
+        mov     al, [usrdrv]
+        add     al, 'A'
+        stosb
+        mov     ax, ':\'
+        stosw
+        mov     si, [pathroot]          ; what is below the root
+        cmp     byte [si], '\'
+        jne     .copy
+        inc     si
+.copy:  lodsb
+        stosb
+        or      al, al
+        jnz     .copy
+        ret
+.caller:                                ; ES:BP = the caller's stack
+        mov     es, [l_ss]
+        mov     bp, [l_sp]
+        ret
 
 .check: xor     ax, ax
         mov     bx, VERSION
@@ -298,8 +328,7 @@ lionsfn:
         pop     di
         pop     es
         jc      .ret
-        mov     es, [l_ss]              ; the caller's ES is on its stack
-        mov     bp, [l_sp]
+        call    .caller                 ; the caller's ES is on its stack
         mov     es, [es:bp + 2]
         call    setparts
         jc      .ret

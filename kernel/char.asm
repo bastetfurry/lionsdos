@@ -465,7 +465,12 @@ fn_gets:
         je      .f1
         cmp     al, 0x4D                ; right arrow: same
         je      .f1
-        cmp     al, 0x3D                ; F3: the rest of it
+        cmp     al, 0x40                ; F6: end of file
+        jne     .notf6
+        mov     al, 0x1A
+        call    .add
+        jmp     .key
+.notf6: cmp     al, 0x3D                ; F3: the rest of it
         jne     .key
 .f3:    cmp     bl, [es:di - 1]
         jae     .key

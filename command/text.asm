@@ -40,6 +40,7 @@ m_nolabel:      db 'Label not found', 13, 10, 0
 m_nobatch:      db 'Batch file missing', 13, 10, 0
 m_notfound:     db 'File not found', 13, 10, 0
 m_notfound_:    db 'File not found - ', 0
+m_nopath_:      db 'Path not found - ', 0
 m_direxists:    db 'Directory already exists', 13, 10, 0
 m_baddrive:     db 'Invalid drive specification', 13, 10, 0
 m_baddir:       db 'Invalid directory', 13, 10, 0

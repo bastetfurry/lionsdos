@@ -50,10 +50,11 @@ fcb_dir:
         mov     word [found_dev], 0
         mov     al, [es:di]
         call    drvnum
+        push    ax
         call    select
+        pop     bx
         jc      .ret
-        mov     bx, [dpb]
-        mov     al, [bx + DPB.drive]
+        mov     al, bh                  ; its current directory
         call    cdsptr
         mov     si, bx
         push    ds
