@@ -229,6 +229,13 @@ drv_lpt:                                ; DX = port
         je      .write
         cmp     ah, 9
         je      .write
+        cmp     ah, 10
+        jne     drv_ok
+        mov     ah, 2                   ; output status: busy unless the
+        int     0x17                    ; printer is free and fine (not the
+        xor     ah, 0x80                ; timeout bit: some BIOSes set it
+        test    ah, 0xA8                ; for nothing)
+        jnz     drv_busy
         jmp     drv_ok
 .write: or      cx, cx
         jz      drv_ok
@@ -237,9 +244,16 @@ drv_lpt:                                ; DX = port
         inc     di
         xor     ah, ah
         int     0x17
-        test    ah, 0x29                ; timeout, I/O error, out of paper
+        test    ah, 0x28                ; I/O error, out of paper
         jnz     .err
-        loop    .put
+        test    ah, 1                   ; timed out? Some BIOSes say so for
+        jz      .ok                     ; nothing: then the printer is fine
+        mov     ah, 2
+        int     0x17
+        xor     ah, 0x80
+        test    ah, 0xA8
+        jnz     .err
+.ok:    loop    .put
         jmp     drv_ok
 .err:   mov     ax, 0x8009
         ret

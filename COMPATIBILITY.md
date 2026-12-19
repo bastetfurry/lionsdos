@@ -34,9 +34,9 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
 8. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
-   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX DOSKEY` exist, and `LESS`,
-   an **extension** of ours. Missing: `PRINT`, a full `SCANDISK` (surface scan) and the rest; the
-   order is in PLAN.md.
+   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX DOSKEY PRINT` exist, and
+   `LESS`, an **extension** of ours. Missing: `SHARE`, `DEBUG`, a full `SCANDISK` (surface scan) and
+   the rest; the order is in PLAN.md.
 
 ## INT 21h
 
@@ -45,7 +45,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 00, 4C, 4D | end program, get exit code | 4C, 4D **same**; 00 done |
 | 01, 02, 06, 08-0B | console | **same**; in 0A F1, F3 and F6 (end of file, `^Z`) as in MS-DOS, the other editing keys missing |
 | 07, 0C | read without echo, flush and read | done |
-| 03-05 | serial port, printer | done. Devices `COM1`-`COM4` and `LPT1`-`LPT3` as MS-DOS 5's, through the BIOS (INT 14h, 17h). A COM port reads one byte ahead, so that a console on it (`CTTY COM1`) sees Ctrl-C; MS-DOS 5's then says "Write fault error writing device COM1" |
+| 03-05 | serial port, printer | done. Devices `COM1`-`COM4` and `LPT1`-`LPT3` as MS-DOS 5's, through the BIOS (INT 14h, 17h). A COM port reads one byte ahead, so that a console on it (`CTTY COM1`) sees Ctrl-C; MS-DOS 5's then says "Write fault error writing device COM1". A printer's timeout bit counts only while the printer is still busy or failing (QEMU's BIOS sets it after every byte) |
 | 0D, 0E, 19 | flush, choose drive | 0D, 19 **same**; 0E done, returns `LASTDRIVE`, **same** |
 | 0F-17, 21-24, 27, 28 | FCB files | **same** |
 | 18, 1D, 1E, 20, 6B | nothing, on MS-DOS either | 18, 1D, 20, 6B **same** |
@@ -94,7 +94,8 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | AL | Status |
 |---|---|
 | 00 | **same** |
-| 01, 06, 07 | done |
+| 01, 06 | done |
+| 07 | done; a device's driver is asked (output status), so a busy printer says not ready |
 | 02, 03 | **same** |
 | 04, 05 | an error for our own disks, **same**; loaded disk drivers: missing |
 | 08 | **same**, loaded drivers are asked; like 09, it does not touch the disk, so an empty drive is no error (Norton Commander's installer asks this of A: and B:) |
@@ -210,6 +211,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `MODE` | **same** as MS-DOS 5's MODE, tested side by side: serial ports (both forms, the defaults, retry), printers (columns and lines as Epson codes, retry, `LPTn=COMm`), the screen modes, `CON COLS= LINES=` through ANSI.SYS, `RATE= DELAY=`, the status and the messages; the bytes on the printers and serial lines too. Errorlevel 1 on every error, 0 after a status (MS-DOS's: 0 after "Unable to shift screen" and after an unknown COM port when rerouting, 1 after a status). Errors go to standard error. Retry and rerouting keep 256 bytes in memory, once. No code pages. **Extensions:** the serial port is set on the chip itself, so 19200, 38400, 57600 and 115200 baud and mark and space parity work (MS-DOS's: "Function not supported", or no parity); the status of a serial port shows its settings; `/?` |
 | `LOADFIX` | **same** as MS-DOS 5's LOADFIX, tested side by side: it keeps the memory below 64 KB and runs the rest of the line with `COMSPEC /C`, so batch files and internal commands work too; the messages. Tested: the program lands above 64 KB, and the memory is free again afterwards. The errorlevel is the program's (MS-DOS 5's `COMMAND /C` gives 0). 551 bytes |
 | `DOSKEY` | **same** as MS-DOS 5's DOSKEY, tested side by side, screen by screen: the keys (Left, Right, Ctrl+Left/Right, Home, End, Ins, Del, Backspace, Esc, Ctrl+Home/End, Up, Down, PgUp, PgDn, F7, Alt+F7, F8, F9, Alt+F10), the history and its size, macros with `$1`-`$9 $* $T $G $L $B $$` (unknown codes dropped), `/REINSTALL /BUFSIZE= /MACROS /HISTORY /INSERT /OVERSTRIKE`, the messages. INT 2Fh AX=4800h and 4810h as MS-DOS's; COMMAND.COM reads its lines through it. In memory 3.2 KB with the 512 byte buffer (MS-DOS's: 4 KB). **Extension:** Tab completes the file or directory name before the cursor, again for the next one that fits, in small letters if typed so |
+| `PRINT` | **same** as MS-DOS 5's PRINT, tested side by side, screens and the bytes on the printer: the queue (`/Q`), adding with wildcards, `/C` and `/P` (also for the name before them), `/T`, the notes on the paper when a file is canceled while printing, tabs to every 8th column, the end at ^Z, a form feed after each file, the device asked for or `/D`, the ranges of `/B /U /M /S /Q`, a switch twice, the messages and where they go. INT 2Fh AX=0100h-0105h as MS-DOS's, for other programs. Prints on the timer (a turn every `/S` ticks, at most `/M` long) when DOS and the disk BIOS are free, and while DOS waits for a key; a byte goes out only when the device is ready, so a busy printer never holds up the program in front; tried on the IBM XT. Plain text for now; drivers for printers later. In memory 3.2 KB with the 512 byte buffer and 10 files (MS-DOS's: 5.6 KB). **Different:** errorlevel 1 when it stops on an error (MS-DOS 5's: always 0); `/U` is taken and not used; "Errors on list device" after 10 seconds without the printer taking a byte |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter

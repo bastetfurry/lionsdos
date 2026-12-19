@@ -265,10 +265,10 @@ Later:
    what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
    (`tests/reference.py` runs the same commands on both), in this order:
    - disks and drives: `SUBST JOIN ASSIGN APPEND` (*done*)
-   - the machine: `MODE LOADFIX DOSKEY` (*done*, DOSKEY with Tab completion
-     of our own), `PRINT`. `MODE COMx` with `CTTY COMx` is
-     the console over a serial cable. `PRINT` sends through optional printer
-     drivers, ours or others' (an interface to be defined with it).
+   - the machine: `MODE LOADFIX DOSKEY PRINT` (*done*, DOSKEY with Tab
+     completion of our own; PRINT plain text). `MODE COMx` with `CTTY COMx` is
+     the console over a serial cable. Later: `PRINT` sends through optional
+     printer drivers, ours or others' (an interface to be defined with them).
    - `SHARE`: waits for the network (below); perhaps first a local one for file
      locks (AH=5Ch) and sharing modes, which Windows 3.x and task switchers use
      on one machine too.

@@ -603,8 +603,17 @@ fn_ioctl:                               ; 44
         jb      .stat
         mov     al, 0
         jmp     short .stat
-.outstat:
-        mov     al, 0xFF
+.outstat:                               ; a device: its driver knows
+        test    byte [si + SFT.info], 0x80
+        jz      .ready
+        mov     dx, [si + SFT.dev + 2]
+        mov     si, [si + SFT.dev]
+        mov     al, 10
+        call    chardev
+        test    ah, 2
+        mov     al, 0
+        jnz     .stat
+.ready: mov     al, 0xFF
 .stat:  mov     [bp + R.ax], al
         jmp     ok
 .drive: cmp     al, 0x0E
