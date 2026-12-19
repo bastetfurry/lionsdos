@@ -8,7 +8,7 @@ and what the disk holds afterwards can be compared.
 
 MS-DOS 5's tools come from testprograms/dos5drv (never in git).
 """
-import pathlib, re, shutil, subprocess, sys, tempfile, time
+import concurrent.futures, pathlib, re, shutil, subprocess, sys, tempfile, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from mkimage import build, mt
@@ -171,8 +171,11 @@ def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
         theirs, ours = tmp / "theirs.img", tmp / "ours.img"
         make_disk(theirs)
         shutil.copyfile(theirs, ours)
-        want = run(msdos(tmp, ms_tools), theirs, commands, snap=snap)
-        got = run(lionsdos(tmp, our_tools), ours, commands, snap=snap)
+        ms, lions = msdos(tmp, ms_tools), lionsdos(tmp, our_tools)
+        with concurrent.futures.ThreadPoolExecutor(2) as both:   # side by side
+            want = both.submit(run, ms, theirs, commands, snap=snap)
+            got = both.submit(run, lions, ours, commands, snap=snap)
+            want, got = want.result(), got.result()
         for command, w, g in zip(commands, want, got):
             with test.subTest(command=command):
                 test.assertEqual(g, w)

@@ -106,6 +106,11 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
     no IBM ROM.
   - Its README wants the copyright notice and links on every page that runs it.
 - `make test-web` needs Node, Chromium and Firefox. Safari and phones: not tested.
+- `make test` runs each test in its own process, `JOBS=8` at a time, longest first
+  (`tests/run.py`); MS-DOS and LionsDOS side by side too. About 12 minutes on 16 cores
+  (166 one after the other). Every line in `build/test.log` as
+  `[Test-03][2026-12-19 14:55:02][INFO] test_tools Tools.test_mem: ...`. `JOBS=1` if a
+  slow machine makes the screen timings fail.
 
 References (local copies, not in the repository): *MS-DOS Programmer's
 Reference* (Microsoft, 1991) and *Undocumented DOS*.

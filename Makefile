@@ -66,29 +66,35 @@ $(B):
 # Where the tests make their disk images and QEMU its files. Not /tmp: that
 # is often a small tmpfs in RAM. make test TESTTMP=/elsewhere to choose.
 TESTTMP ?= $(HOME)/.tmp
+
+# The suites run side by side, JOBS at a time (1: one after the other);
+# each line they print is in build/test.log.
+JOBS ?= 8
+SUITES := tests/test_boot.py \
+	tests/test_dos.py \
+	tests/test_tools.py \
+	tests/test_chkdsk.py \
+	tests/test_edit.py \
+	tests/test_attrib.py \
+	tests/test_label.py \
+	tests/test_more.py \
+	tests/test_less.py \
+	tests/test_find.py \
+	tests/test_sort.py \
+	tests/test_tree.py \
+	tests/test_comp.py \
+	tests/test_fc.py \
+	tests/test_xcopy.py \
+	tests/test_replace.py \
+	tests/test_diskcopy.py \
+	tests/test_badsec.py \
+	tests/test_drives.py
+
 test test-web: export TMPDIR = $(TESTTMP)
 
 test: all $(PROGS) $(B)/t.com $(B)/config.com $(B)/ansi.com $(B)/testdrv.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
-	python3 tests/test_boot.py -v
-	python3 tests/test_dos.py -v
-	python3 tests/test_tools.py -v
-	python3 tests/test_chkdsk.py -v
-	python3 tests/test_edit.py -v
-	python3 tests/test_attrib.py -v
-	python3 tests/test_label.py -v
-	python3 tests/test_more.py -v
-	python3 tests/test_less.py -v
-	python3 tests/test_find.py -v
-	python3 tests/test_sort.py -v
-	python3 tests/test_tree.py -v
-	python3 tests/test_comp.py -v
-	python3 tests/test_fc.py -v
-	python3 tests/test_xcopy.py -v
-	python3 tests/test_replace.py -v
-	python3 tests/test_diskcopy.py -v
-	python3 tests/test_badsec.py -v
-	python3 tests/test_drives.py -v
+	python3 tests/run.py -j $(JOBS) $(SUITES)
 
 run: all
 	qemu-system-i386 -m 4 -drive file=$(B)/lionsdos.img,format=raw,if=floppy
