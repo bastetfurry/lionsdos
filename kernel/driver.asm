@@ -22,9 +22,16 @@ driver_entry:
         mov     si, .drivers
         xor     dx, dx
         mov     dl, al
+        and     dl, 0x0F
         add     si, dx
         add     si, dx
+        mov     dl, al                  ; DX = the port (COM, LPT)
+        shr     dl, 1
+        shr     dl, 1
+        shr     dl, 1
+        shr     dl, 1
         jmp     [cs:si]                 ; returns AX = status bits
+
 .done:  or      ax, 0x0100
         mov     [bx + REQ.status], ax
         pop     es
@@ -153,33 +160,60 @@ int1b_entry:                            ; Ctrl-Break
         iret
 
 ; ---- serial and printer ------------------------------------------------
-drv_com:
-        xor     dx, dx                  ; COM1
+; The BIOS cannot look ahead, so a byte that is there is read and kept until
+; asked for: the console on a serial line (CTTY) sees Ctrl-C.
+drv_com:                                ; DX = port
+        mov     si, dx
+        shl     si, 1
+        add     si, comahead            ; ES:SI = its byte read ahead
         cmp     ah, 4
         je      .read
         cmp     ah, 5
         je      .peek
+        cmp     ah, 7
+        je      .flush
         cmp     ah, 8
         je      .write
         cmp     ah, 9
         je      .write
         jmp     drv_ok
+.flush: mov     byte [es:si + 1], 0
+        jmp     drv_ok
+.peek:  call    .ahead
+        jc      .busy
+        mov     [bx + REQ_CHAR], al
+        jmp     drv_ok
+.busy:  jmp     drv_busy
 .read:  or      cx, cx
-        jz      drv_ok
+        jz      .done
+        mov     bp, es
         les     di, [bx + REQ.buf]
-.get:   mov     ah, 2
-        int     0x14
-        test    ah, 0x80
-        jnz     .get
+.get:   push    es
+        mov     es, bp
+        call    .ahead
+        mov     byte [es:si + 1], 0
+        pop     es
+        jc      .get
         stosb
         loop    .get
-        jmp     drv_ok
-.peek:  mov     ah, 3
+.done:  jmp     drv_ok
+.ahead: cmp     byte [es:si + 1], 0     ; AL = the next byte, CF if none
+        jne     .have
+        mov     ah, 3
         int     0x14
         test    ah, 1
-        jz      drv_busy
-        mov     byte [bx + REQ_CHAR], 0 ; the BIOS cannot look ahead
-        jmp     drv_ok
+        jz      .none
+        mov     ah, 2
+        int     0x14
+        test    ah, 0x80
+        jnz     .none
+        mov     [es:si], al
+        mov     byte [es:si + 1], 1
+.have:  mov     al, [es:si]
+        clc
+        ret
+.none:  stc
+        ret
 .write: or      cx, cx
         jz      drv_ok
         les     di, [bx + REQ.buf]
@@ -190,8 +224,7 @@ drv_com:
         loop    .put
         jmp     drv_ok
 
-drv_lpt:
-        xor     dx, dx                  ; LPT1
+drv_lpt:                                ; DX = port
         cmp     ah, 8
         je      .write
         cmp     ah, 9

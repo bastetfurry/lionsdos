@@ -183,16 +183,20 @@ class OnTheXT(unittest.TestCase):
                 MEDIA[name](tmp / f"{name}.img")
 
             with XT(str(boot), "360k") as xt:
+                answered = [None]               # the screen the last key answered
+
                 def until(end):
                     for _ in range(600):
-                        if xt.screen().rstrip().endswith(end):
-                            return xt.screen()
+                        screen = xt.screen()
+                        if screen.rstrip().endswith(end) and screen != answered[0]:
+                            return screen
                         xt.run(100)
                     self.fail(f"no {end!r}:\n{xt.screen()}")
 
                 def answer(end, disk, key):
-                    until(end)
+                    answered[0] = until(end)    # a new question, not the last one
                     xt.cmd(f"disk {disk}")      # (kept by the XT as it is left)
+                    xt.run(500)                 # it empties the keyboard after asking
                     xt.type(keynames(key))
 
                 xt.wait_for("A:\\>")

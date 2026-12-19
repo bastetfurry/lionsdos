@@ -414,13 +414,7 @@ run:    mov     di, pname
         rep     stosw
         mov     si, [args]
         mov     di, 0x5C
-        call    .fcb
-.arg:   lodsb                           ; on to the second argument
-        or      al, al
-        jz      .noarg
-        call    isblank
-        jne     .arg
-.noarg: dec     si
+        call    .fcb                    ; the second: where that one ends
         mov     di, 0x6C
         call    .fcb
         mov     ax, r_exec
@@ -428,10 +422,35 @@ run:    mov     di, pname
         push    ax
         mov     dx, fname
         retf
-.fcb:   call    skipblank
-        cmp     byte [si], '/'          ; a switch counts as a name, too
+.fcb:   lodsb                           ; blanks and , ; = before it
+        cmp     al, ' '
+        je      .fcb
+        cmp     al, 9
+        je      .fcb
+        cmp     al, ','
+        je      .fcb
+        cmp     al, ';'
+        je      .fcb
+        cmp     al, '='
+        je      .fcb
+        dec     si
+        cmp     al, '/'                 ; a switch: its letter is the name
         jne     .parse
         inc     si
+        lodsb
+        or      al, al
+        jnz     .letter
+        dec     si
+        mov     al, ' '
+.letter:
+        call    upper
+        mov     byte [es:di], 0
+        inc     di
+        stosb
+        mov     al, ' '
+        mov     cx, 10
+        rep     stosb
+        ret
 .parse: mov     ax, 0x2901
         int     0x21
         ret

@@ -10,6 +10,7 @@ data_begin:
 ; Device drivers: the header must share a segment with its entry points, so
 ; these small thunks live in RAM and jump to the real code.
 %macro driver 5         ; label, next, attributes, 8-byte name or units, number
+                        ; (the driver; COM and LPT: + 16 * port)
 %1:     dw      %2, DOSSEG
         dw      %3, drv_strategy, %%int
         db      %4
@@ -75,7 +76,12 @@ idle_ptr:       dw idle, DOSSEG
         driver dev_clock, dev_block, 0x8008, 'CLOCK$  ', 4
         driver dev_block, dev_com1,  0x0002, {0,0,0,0,0,0,0,0}, 5
         driver dev_com1,  dev_lpt1,  0x8000, 'COM1    ', 2
-        driver dev_lpt1,  0xFFFF,    0xA000, 'LPT1    ', 3
+        driver dev_lpt1,  dev_lpt2,  0xA000, 'LPT1    ', 3
+        driver dev_lpt2,  dev_lpt3,  0xA000, 'LPT2    ', 0x13
+        driver dev_lpt3,  dev_com2,  0xA000, 'LPT3    ', 0x23
+        driver dev_com2,  dev_com3,  0x8000, 'COM2    ', 0x12
+        driver dev_com3,  dev_com4,  0x8000, 'COM3    ', 0x22
+        driver dev_com4,  0xFFFF,    0x8000, 'COM4    ', 0x32
 
 bufinfo:        dw 0, 0, 0, 0, 0, 0
 fcb_table:      dw 0xFFFF, 0xFFFF, 0
@@ -166,6 +172,7 @@ io_run:         resw 1
 io_tries:       resw 1
 ioreq:          resb REQ_size           ; disk requests
 conreq:         resb REQ_size           ; character requests
+comahead:       resw 4                  ; COM1-4: a byte read ahead, 1 if there is one
 conchar:        resb 1
 best:           resw 1
 largest:        resw 1

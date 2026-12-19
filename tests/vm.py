@@ -79,8 +79,9 @@ class XT:
     def __exit__(self, *_): self.close()
 
 class VM:
-    def __init__(self, image, hd=False, keep=False, b=None, disks=()):
-        """disks: hard disks next to a floppy to start from, always kept."""
+    def __init__(self, image, hd=False, keep=False, b=None, disks=(), extra=()):
+        """disks: hard disks next to a floppy to start from, always kept.
+        extra: more arguments for QEMU, such as "-serial", "file:..."."""
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         name = str(image).replace(",", ",,")
@@ -92,7 +93,7 @@ class VM:
                 f"snapshot={'off' if keep else 'on'}"] if b else []),
              *[arg for i, d in enumerate(disks) for arg in (
                  "-drive", f"file={str(d).replace(',', ',,')},format=raw,if=ide,index={i}")],
-             "-debugcon", f"file:{self.dir}/log",
+             "-debugcon", f"file:{self.dir}/log", *extra,
              "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"])
         try:
             self.sock = socket.socket(socket.AF_UNIX)

@@ -150,7 +150,7 @@ batchline:
 .file:  push    cs
         pop     es
         call    readline                ; to iobuf
-        jc      .over
+        jc      .end
         call    expand                  ; to line
 .have:  mov     si, line
         call    skipblank
@@ -173,6 +173,10 @@ batchline:
         mov     byte [cols], 0
         clc
         ret
+.end:   cmp     byte [cols], 0          ; echo on: the prompt is out
+        je      .over                   ; before the end is seen, as
+        call    crlf                    ; MS-DOS's shows it
+        call    prompt
 .over:  call    popctx
         stc
         ret

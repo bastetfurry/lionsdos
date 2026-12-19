@@ -28,16 +28,14 @@ Ordered by how much it seems to matter for games and the programs we want to run
    `NLSFUNC`). No `KEYB`.
 4. **`BREAK ON` and `VERIFY ON` do nothing.** The settings are stored and shown.
    Ctrl-C is only noticed during console calls, writes are never read back.
-5. **More ports.** Only `COM1`/`AUX` and `LPT1`/`PRN` exist as devices. Programs
-   that drive the hardware themselves are not affected.
-6. **Disk calls for tools:** AH=44h AL=0Dh (parameters, format, verify),
+5. **Disk calls for tools:** AH=44h AL=0Dh (parameters, format, verify),
    AH=53h. `FORMAT` and friends need them.
-7. **Larger disks and more of them.** See "Disks".
-8. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
+6. **Larger disks and more of them.** See "Disks".
+7. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
-9. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
-   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND` exist, and `LESS`, an **extension**
-   of ours. Missing: `MODE LOADFIX DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
+8. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
+   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX` exist, and `LESS`, an
+   **extension** of ours. Missing: `DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
    is in PLAN.md.
 
 ## INT 21h
@@ -47,7 +45,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 00, 4C, 4D | end program, get exit code | 4C, 4D **same**; 00 done |
 | 01, 02, 06, 08-0B | console | **same**; in 0A F1, F3 and F6 (end of file, `^Z`) as in MS-DOS, the other editing keys missing |
 | 07, 0C | read without echo, flush and read | done |
-| 03-05 | serial port, printer | done, COM1 and LPT1 only |
+| 03-05 | serial port, printer | done. Devices `COM1`-`COM4` and `LPT1`-`LPT3` as MS-DOS 5's, through the BIOS (INT 14h, 17h). A COM port reads one byte ahead, so that a console on it (`CTTY COM1`) sees Ctrl-C; MS-DOS 5's then says "Write fault error writing device COM1" |
 | 0D, 0E, 19 | flush, choose drive | 0D, 19 **same**; 0E done, returns `LASTDRIVE`, **same** |
 | 0F-17, 21-24, 27, 28 | FCB files | **same** |
 | 18, 1D, 1E, 20, 6B | nothing, on MS-DOS either | 18, 1D, 20, 6B **same** |
@@ -209,6 +207,8 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `JOIN` | **same** as MS-DOS 5's JOIN, tested side by side: the list, `/D`, the directory made if missing, `Directory not empty`, not the current drive nor a root, the drive gone while JOINed, `CD` into it and out, errorlevel 1. Not in memory |
 | `ASSIGN` | **same** as MS-DOS 5's ASSIGN, tested side by side: `x=y`, `x: = y:`, several at once or none if one is wrong, `x=x`, `/S[TATUS]`, the current drive and its directory shared, the messages. **Different:** not in memory (MS-DOS's: 1.5 KB), the kernel reads the drive table; errorlevel 0 or 1 (MS-DOS's: any) |
 | `APPEND` | **same** as MS-DOS 5's APPEND, tested side by side: opening by handle and FCB, `/X` for finding and running, `/PATH:ON/OFF`, `/E` and the variable `APPEND`, `;`, the messages; only file not found is looked for again, not path not found. In memory under 1 KB (MS-DOS's: 9 KB). INT 2Fh AX=B700h, B704h, B706h, B707h as MS-DOS's; B702h, B711h missing. **Extension:** an FCB is also found in a directory written with `\` at the end |
+| `MODE` | **same** as MS-DOS 5's MODE, tested side by side: serial ports (both forms, the defaults, retry), printers (columns and lines as Epson codes, retry, `LPTn=COMm`), the screen modes, `CON COLS= LINES=` through ANSI.SYS, `RATE= DELAY=`, the status and the messages; the bytes on the printers and serial lines too. Errorlevel 1 on every error, 0 after a status (MS-DOS's: 0 after "Unable to shift screen" and after an unknown COM port when rerouting, 1 after a status). Errors go to standard error. Retry and rerouting keep 256 bytes in memory, once. No code pages. **Extensions:** the serial port is set on the chip itself, so 19200, 38400, 57600 and 115200 baud and mark and space parity work (MS-DOS's: "Function not supported", or no parity); the status of a serial port shows its settings; `/?` |
+| `LOADFIX` | **same** as MS-DOS 5's LOADFIX, tested side by side: it keeps the memory below 64 KB and runs the rest of the line with `COMSPEC /C`, so batch files and internal commands work too; the messages. Tested: the program lands above 64 KB, and the memory is free again afterwards. The errorlevel is the program's (MS-DOS 5's `COMMAND /C` gives 0). 551 bytes |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
@@ -248,16 +248,16 @@ whole piece. The count returned is too small on both.
 | | Status |
 |---|---|
 | `CD COPY DEL ERASE MD RD REN` and their long names | **same** files on disk in the tests |
-| `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same** |
+| `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same**; with echo on, the prompt after a batch file's last line too, as MS-DOS 5's shows it |
 | `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same** |
 | `TYPE` | **same** |
-| `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does |
+| `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does. `MODE COM1:9600,N,8,1` and `CTTY COM1`: the console is a terminal on the serial line (tested), `CTTY CON` there brings it back |
 | `BREAK`, `VERIFY` | partly: shown and stored, no effect |
 | `DIR` | partly: `/W /P /B /A`. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/S /O /L`, `/A:` with attributes, `DIRCMD` |
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | just run the program |
-| `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing |
+| `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X` |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
 | A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |

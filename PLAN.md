@@ -265,7 +265,7 @@ Later:
    what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
    (`tests/reference.py` runs the same commands on both), in this order:
    - disks and drives: `SUBST JOIN ASSIGN APPEND` (*done*)
-   - the machine: `MODE LOADFIX DOSKEY PRINT`. `MODE COMx` with `CTTY COMx` is
+   - the machine: `MODE LOADFIX` (*done*), `DOSKEY PRINT`. `MODE COMx` with `CTTY COMx` is
      the console over a serial cable. `PRINT` sends through optional printer
      drivers, ours or others' (an interface to be defined with it).
    - `SHARE`: waits for the network (below); perhaps first a local one for file
@@ -274,8 +274,12 @@ Later:
    - for programmers: `DEBUG EXE2BIN`
    - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own
      programs), `BACKUP RESTORE MIRROR UNDELETE UNFORMAT RECOVER` (a later
-     `SCANDISK` and undelete of our own instead), `KEYB NLSFUNC GRAPHICS
+     `SCANDISK` and undelete of our own instead), `NLSFUNC GRAPHICS
      GRAFTABL FASTOPEN EDLIN EXPAND SETVER`.
+   - `KEYB` of our own: `KEYB.COM` with a database file of layouts; only the
+     chosen layout's table and a small INT 9h handler stay resident (goal:
+     under 1 KB, as c't's German keyboard driver once was), never all of them.
+     The major layouts first (US, German, UK, French, ...).
    Drivers: `ANSI.SYS` (*done*), then `RAMDRIVE SMARTDRV HIMEM EMM386 DRIVER
    PRINTER DISPLAY`.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is

@@ -8,6 +8,9 @@
 ;   T /C       call DOS the CP/M way, through CALL 5
 ;   T /P       show the path this program was started with
 ;   T /F name  open name by FCB, show its first line (or "FCB?")
+;   T /V       video mode, columns and rows from the BIOS data (hex)
+;   T /S       COM1's line control register and baud rate divisor (hex)
+;   T /A       the segment it was loaded at (hex)
         cpu     8086
         org     0x100
         cld
@@ -32,6 +35,12 @@
         je      path
         cmp     al, 'F'
         je      fcbline
+        cmp     al, 'V'
+        je      video
+        cmp     al, 'S'
+        je      serial
+        cmp     al, 'A'
+        je      where
 args:   mov     al, '['
         call    putc
         mov     si, 0x81
@@ -161,6 +170,76 @@ fcbline:
 .no:    mov     al, '?'
         call    putc
         jmp     nl
+
+video:  push    ds
+        mov     ax, 0x40
+        mov     ds, ax
+        mov     al, [0x49]
+        mov     bl, [0x4A]
+        mov     bh, [0x84]
+        pop     ds
+        call    hex
+        mov     al, ' '
+        call    putc
+        mov     al, bl
+        call    hex
+        mov     al, ' '
+        call    putc
+        mov     al, bh
+        inc     ax
+        call    hex
+        jmp     nl
+
+serial: push    ds                      ; all read first: putc takes DX
+        mov     ax, 0x40
+        mov     ds, ax
+        mov     dx, [0]
+        pop     ds
+        add     dx, 3                   ; line control
+        in      al, dx
+        mov     bl, al
+        or      al, 0x80                ; the divisor latch
+        out     dx, al
+        sub     dx, 3
+        in      al, dx
+        mov     cl, al
+        inc     dx
+        in      al, dx
+        mov     ch, al
+        add     dx, 2
+        mov     al, bl
+        out     dx, al
+        mov     al, bl
+        call    hex
+        mov     al, ' '
+        call    putc
+        mov     al, ch
+        call    hex
+        mov     al, cl
+        call    hex
+        jmp     nl
+
+where:  mov     ax, cs
+        push    ax
+        mov     al, ah
+        call    hex
+        pop     ax
+        call    hex
+        jmp     nl
+
+hex:    push    cx                      ; AL as two digits
+        push    ax
+        mov     cl, 4
+        shr     al, cl
+        call    .digit
+        pop     ax
+        pop     cx
+        and     al, 15
+.digit: add     al, '0'
+        cmp     al, '9'
+        jbe     .put
+        add     al, 7
+.put:   jmp     putc
 
 hog:    mov     bx, [2]                 ; up to the top of memory
         mov     ax, cs

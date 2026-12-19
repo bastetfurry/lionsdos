@@ -48,19 +48,20 @@ def lionsdos(tmp, tools):
 
 
 def run(boot, disk, commands, timeout=30, explore=False, snap=False, media=None,
-        ready=None):
+        ready=None, extra=()):
     """Type each command on drive B:; returns what each printed. In
     "cmd|a|b" the parts after "|" (one without blanks around it: a pipe has
     them) are typed one after the other, each once
     the screen has settled: answers to questions. "!x" is keys without
     Enter: "!x" one key, "!<esc>" a key by its name. "@B=name" puts another
     diskette into B: (or A:): one of media (a dict of paths), "boot" the
-    one started from, "-" none; "name:ro" write-protected. ready: a pattern
+    one started from, "-" none; "name:ro" write-protected. extra: more
+    arguments for QEMU. ready: a pattern
     the screen must end with before an answer (and after a key, a screen
     that has changed), for programs that are quiet a while before they ask. With snap, the screen before each
     answer is part of what the command printed."""
     out = []
-    with VM(boot, keep=True, b=disk) as vm:
+    with VM(boot, keep=True, b=disk, extra=extra) as vm:
         vm.wait_for(">")
         vm.type(keynames("b:\n"))
         vm.wait_for("B:\\>")
@@ -163,9 +164,10 @@ def attributes(disk):
 
 
 def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
-            snap=False):
+            snap=False, extra=None):
     """Both systems, the same commands on the same disk: the same output for
-    each command, and the same disk afterwards."""
+    each command, and the same disk afterwards. extra("ms") and extra("ours"):
+    more arguments for each one's QEMU."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         theirs, ours = tmp / "theirs.img", tmp / "ours.img"
@@ -173,8 +175,10 @@ def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
         shutil.copyfile(theirs, ours)
         ms, lions = msdos(tmp, ms_tools), lionsdos(tmp, our_tools)
         with concurrent.futures.ThreadPoolExecutor(2) as both:   # side by side
-            want = both.submit(run, ms, theirs, commands, snap=snap)
-            got = both.submit(run, lions, ours, commands, snap=snap)
+            want = both.submit(run, ms, theirs, commands, snap=snap,
+                               extra=extra("ms") if extra else ())
+            got = both.submit(run, lions, ours, commands, snap=snap,
+                              extra=extra("ours") if extra else ())
             want, got = want.result(), got.result()
         for command, w, g in zip(commands, want, got):
             with test.subTest(command=command):
