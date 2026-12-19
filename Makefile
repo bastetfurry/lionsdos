@@ -2,7 +2,7 @@ NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
 	$(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com \
-	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com
+	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com
 
 .DELETE_ON_ERROR:
 
@@ -38,6 +38,7 @@ $(B)/assign.com: utils/assign.asm
 $(B)/append.com: utils/append.asm
 $(B)/mode.com: utils/mode.asm
 $(B)/loadfix.com: utils/loadfix.asm
+$(B)/doskey.com: utils/doskey.asm
 $(B)/sys.com: utils/sys.asm utils/lib.inc utils/system.inc $(B)/boot.bin
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -I utils/ -Wall -w-reloc-abs-word -o $@ $<
@@ -55,7 +56,7 @@ $(B)/t.com $(B)/mouse.com $(B)/badsec.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com
 
 # A debugging TSR that logs INT 21h calls; not on the disks.
 trace: $(B)/trace.com

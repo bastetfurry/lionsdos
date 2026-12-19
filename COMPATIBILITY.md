@@ -34,9 +34,9 @@ Ordered by how much it seems to matter for games and the programs we want to run
 7. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
 8. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
-   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX` exist, and `LESS`, an
-   **extension** of ours. Missing: `DOSKEY`, a full `SCANDISK` (surface scan) and the rest; the order
-   is in PLAN.md.
+   `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX DOSKEY` exist, and `LESS`,
+   an **extension** of ours. Missing: `PRINT`, a full `SCANDISK` (surface scan) and the rest; the
+   order is in PLAN.md.
 
 ## INT 21h
 
@@ -209,6 +209,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `APPEND` | **same** as MS-DOS 5's APPEND, tested side by side: opening by handle and FCB, `/X` for finding and running, `/PATH:ON/OFF`, `/E` and the variable `APPEND`, `;`, the messages; only file not found is looked for again, not path not found. In memory under 1 KB (MS-DOS's: 9 KB). INT 2Fh AX=B700h, B704h, B706h, B707h as MS-DOS's; B702h, B711h missing. **Extension:** an FCB is also found in a directory written with `\` at the end |
 | `MODE` | **same** as MS-DOS 5's MODE, tested side by side: serial ports (both forms, the defaults, retry), printers (columns and lines as Epson codes, retry, `LPTn=COMm`), the screen modes, `CON COLS= LINES=` through ANSI.SYS, `RATE= DELAY=`, the status and the messages; the bytes on the printers and serial lines too. Errorlevel 1 on every error, 0 after a status (MS-DOS's: 0 after "Unable to shift screen" and after an unknown COM port when rerouting, 1 after a status). Errors go to standard error. Retry and rerouting keep 256 bytes in memory, once. No code pages. **Extensions:** the serial port is set on the chip itself, so 19200, 38400, 57600 and 115200 baud and mark and space parity work (MS-DOS's: "Function not supported", or no parity); the status of a serial port shows its settings; `/?` |
 | `LOADFIX` | **same** as MS-DOS 5's LOADFIX, tested side by side: it keeps the memory below 64 KB and runs the rest of the line with `COMSPEC /C`, so batch files and internal commands work too; the messages. Tested: the program lands above 64 KB, and the memory is free again afterwards. The errorlevel is the program's (MS-DOS 5's `COMMAND /C` gives 0). 551 bytes |
+| `DOSKEY` | **same** as MS-DOS 5's DOSKEY, tested side by side, screen by screen: the keys (Left, Right, Ctrl+Left/Right, Home, End, Ins, Del, Backspace, Esc, Ctrl+Home/End, Up, Down, PgUp, PgDn, F7, Alt+F7, F8, F9, Alt+F10), the history and its size, macros with `$1`-`$9 $* $T $G $L $B $$` (unknown codes dropped), `/REINSTALL /BUFSIZE= /MACROS /HISTORY /INSERT /OVERSTRIKE`, the messages. INT 2Fh AX=4800h and 4810h as MS-DOS's; COMMAND.COM reads its lines through it. In memory 3.2 KB with the 512 byte buffer (MS-DOS's: 4 KB). **Extension:** Tab completes the file or directory name before the cursor, again for the next one that fits, in small letters if typed so |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
 To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
@@ -257,7 +258,7 @@ whole piece. The count returned is too small on both.
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | just run the program |
-| `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X` |
+| `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X`. Lines are read through `DOSKEY` when it is there. **Different:** in `a | b`, when a's redirection fails, b and the deletion of the pipe file still run (two `File not found` more) |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
 | A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |

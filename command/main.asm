@@ -82,10 +82,22 @@ mainloop:
 .prompt:
         call    prompt
 .read:
-        mov     byte [inbuf], 128
+        mov     byte [inbuf], 128       ; (DOSKEY wants 128)
+        push    es
+        mov     ax, 0x4800              ; DOSKEY there? It reads the line
+        int     0x2F                    ; (ES = its segment)
+        pop     es
+        or      al, al
+        jz      .dos
         mov     dx, inbuf
+        mov     ax, 0x4810
+        int     0x2F
+        or      ax, ax
+        jz      .typed
+.dos:   mov     dx, inbuf
         mov     ah, 0x0A
         int     0x21
+.typed:
         call    crlf
         mov     si, inbuf + 2
         mov     bl, [inbuf + 1]

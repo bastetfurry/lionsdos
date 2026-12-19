@@ -187,12 +187,22 @@ class OnTheXT(unittest.TestCase):
             (tmp / "blank.img").write_bytes(bytes(360 * 1024))
 
             with XT(str(tmp / "bad.imd"), "360k") as xt:
+                answered = [None]
+
                 def until(*ends):
                     for _ in range(900):
-                        if xt.screen().rstrip().endswith(ends):
-                            return xt.screen()
+                        screen = xt.screen()
+                        if screen.rstrip().endswith(ends) and screen != answered[0]:
+                            return screen
                         xt.run(100)
                     self.fail(f"no {ends!r}:\n{xt.screen()}")
+
+                def answer(end, key, disk=None):
+                    answered[0] = until(end)    # a new question, not the last one
+                    if disk:
+                        xt.cmd(f"disk {disk}")
+                    xt.run(500)                 # it empties the keyboard after asking
+                    xt.type(keynames(key))
 
                 xt.wait_for("A:\\>")
                 xt.type(keynames("type big.txt\n"))
@@ -202,14 +212,10 @@ class OnTheXT(unittest.TestCase):
 
                 for tool in ("diskcopy", "diskcomp"):
                     xt.type(keynames(f"cls\n{tool} a: a:\n"))
-                    until(". . .")
-                    xt.type(keynames("\n"))
-                    until(". . .")
-                    xt.cmd(f"disk {tmp / 'blank.img'}")
-                    xt.type(keynames("\n"))
-                    until("?")
-                    xt.cmd(f"disk {tmp / 'bad.imd'}")
-                    xt.type(keynames("n"))
+                    answer(". . .", "\n")
+                    answer(". . .", "\n", tmp / "blank.img")
+                    answer("?", "n", tmp / "bad.imd")
+                    answered[0] = None
                     until("A:\\>")
                     xt.type(keynames("el\n"))
                     out = until("A:\\>")

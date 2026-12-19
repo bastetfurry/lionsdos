@@ -16,7 +16,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
-         "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com",
+         "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com",
          "less.com"]       # LESS: on the extra tools disk, once there are several
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
