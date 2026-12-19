@@ -265,7 +265,12 @@ Later:
    what MS-DOS 5 brings, each compared with its MS-DOS 5 counterpart
    (`tests/reference.py` runs the same commands on both), in this order:
    - disks and drives: `SUBST JOIN ASSIGN APPEND` (*done*)
-   - the machine: `MODE LOADFIX DOSKEY PRINT SHARE`
+   - the machine: `MODE LOADFIX DOSKEY PRINT`. `MODE COMx` with `CTTY COMx` is
+     the console over a serial cable. `PRINT` sends through optional printer
+     drivers, ours or others' (an interface to be defined with it).
+   - `SHARE`: waits for the network (below); perhaps first a local one for file
+     locks (AH=5Ch) and sharing modes, which Windows 3.x and task switchers use
+     on one machine too.
    - for programmers: `DEBUG EXE2BIN`
    - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own
      programs), `BACKUP RESTORE MIRROR UNDELETE UNFORMAT RECOVER` (a later
@@ -273,6 +278,8 @@ Later:
      GRAFTABL FASTOPEN EDLIN EXPAND SETVER`.
    Drivers: `ANSI.SYS` (*done*), then `RAMDRIVE SMARTDRV HIMEM EMM386 DRIVER
    PRINTER DISPLAY`.
+7. **Network** (TODO pile). SLIP over a serial port first, then what else is
+   wanted (a packet driver interface, file sharing, then `SHARE` for real).
 
    EDIT is used like nano and draws only what a key changed; a
    test measures it on the emulated XT. Later perhaps: undo, a mark to cut
@@ -289,7 +296,7 @@ Later:
    The kernel takes new partitions without a restart: FDISK reads
    the tables with the same code as the start-up (`kernel/partscan.inc`) and
    hands over a list, so the kernel keeps no partition code in memory.
-7. **Bonus.** ROM version, EMS.
+8. **Bonus.** ROM version, EMS.
 
 GPLv3 and games: shipping a separate game next to LionsDOS on one image should
 be plain aggregation, but the packer must include the license and a link to the
