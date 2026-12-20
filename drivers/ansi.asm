@@ -786,10 +786,10 @@ display:
         jne     c_unknown
         cmp     word [es:di + 2], 14
         jne     c_unknown
-        cmp     cl, 0x7F
-        je      .get
         cmp     cl, 0x5F
         je      .set
+        cmp     cl, 0x7F
+        jne     c_unknown
 .get:   call    look
         push    es
         mov     ax, 0x40
@@ -833,16 +833,19 @@ display:
         cmp     bx, 40
         jne     c_unknown
 .lines: mov     cx, [es:di + 16]        ; 25, or 43 and 50 with the small font
+        push    ax
         call    bios
+        pop     ax
         cmp     cx, 25
         je      .setok
         push    cx
         cmp     cx, 43
         jne     .fifty
-        mov     ax, 0x1201
+        push    ax                      ; 350 lines, then the same mode again:
+        mov     ax, 0x1201              ; 40 columns stay 40
         mov     bl, 0x30
         call    bios
-        mov     ax, 3
+        pop     ax
         call    bios
 .fifty: mov     ax, 0x1112
         mov     bl, 0

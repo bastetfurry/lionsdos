@@ -375,11 +375,16 @@ ex_makeenv:
         jne     .string
 .sized: mov     cx, di                  ; CX = length without the last zero
         mov     es, [bp + R.ds]         ; like MS-DOS, take the program's path
-        mov     si, [bp + R.dx]         ; just as the caller wrote it
-        xor     bx, bx
-.path:  inc     bx
-        cmp     byte [es:si + bx - 1], 0
-        jne     .path                   ; BX = path length with its zero
+        mov     si, [bp + R.dx]         ; just as the caller wrote it, and
+        xor     bx, bx                  ; now: it may lie in free memory
+.path:  mov     al, [es:si + bx]        ; that the new block takes
+        cmp     bx, PATHMAX - 1
+        jb      .keep
+        xor     al, al
+.keep:  mov     [pathbuf + bx], al
+        inc     bx
+        or      al, al
+        jnz     .path                   ; BX = path length with its zero
         add     bx, cx
         add     bx, 2 + 2 + 15          ; empty string, count, rounding
         push    cx
@@ -403,14 +408,11 @@ ex_makeenv:
 .end:   stosb
         inc     ax
         stosw
-        push    ds
-        mov     si, [bp + R.dx]
-        mov     ds, [bp + R.ds]
+        mov     si, pathbuf
 .copy:  lodsb
         stosb
         or      al, al
         jnz     .copy
-        pop     ds
         clc
 .ret:   ret
 .toolong:

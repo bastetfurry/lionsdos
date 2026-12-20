@@ -397,7 +397,10 @@ run:    mov     di, pname
         je      .end
         cmp     al, '/'
         je      .end
-        movsb
+        inc     si
+        cmp     di, pname + 127
+        jae     .copy
+        stosb
         jmp     .copy
 .end:   mov     byte [di], 0
         cmp     byte [pname], 0
@@ -554,6 +557,8 @@ resolve:
         call    strcpy
         mov     si, pname
         call    strcpy                  ; DI = the final zero
+        cmp     di, path2 + 124         ; no room for ".COM": no such file
+        jae     .no
         or      bh, bh
         jz      .noext
         mov     al, [di - 3]

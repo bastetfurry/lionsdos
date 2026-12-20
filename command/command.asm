@@ -315,10 +315,10 @@ dta:            resb 44
 inbuf:          resb 130
 line:           resb 260
 temp:           resb 260
-pname:          resb 130
-fname:          resb 130
-path1:          resb 130
-path2:          resb 130
+pname:          resb 134                ; 127 characters, and room for
+fname:          resb 134                ; "\*.*" behind them
+path1:          resb 134
+path2:          resb 134
 iobuf:          resb 258
                 alignb 2
 bss_end:

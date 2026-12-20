@@ -70,7 +70,10 @@ PORTS = el([
 # puts the screen back: the comparison is made on an 80x25 screen.
 SCREEN_MODES = {"A": "40", "B": "bw40", "C": "co40", "D": "bw80", "E": "80", "F": "co80",
                 "G": "co80,43", "H": "co80,50", "I": "con lines=43", "J": "con cols=40",
-                "K": "40,25", "L": "con cols=40 lines=50", "M": "bw40 25"}
+                "K": "40,25", "L": "con cols=40 lines=50", "M": "bw40 25",
+                "N": "con cols=40 lines=43", "O": "con lines=43 > nul\r\nmode con lines=50",
+                "P": "con lines=43 > nul\r\nmode con lines=25",
+                "Q": "con lines=50 > nul\r\nmode con lines=43"}
 SCREENS = {f"V{k}.BAT": "@echo off\r\nmode %s > out.txt\r\nt /V >> out.txt\r\n"
                         "mode con cols=80 lines=25 > nul\r\nmode co80 > nul\r\ntype out.txt\r\n" % v
            for k, v in SCREEN_MODES.items()}

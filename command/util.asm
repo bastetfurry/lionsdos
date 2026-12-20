@@ -263,18 +263,23 @@ isword: push    si
 ; Next name in the arguments at SI to path1; switches end it
 getname:
         mov     di, path1
-getname_di:
+getname_di:                             ; at most 127 characters
         call    skipdelim
+        push    dx
+        lea     dx, [di + 127]
 .next:  mov     al, [si]
         call    isdelim
         je      .end
         cmp     al, '/'
         je      .end
+        inc     si
+        cmp     di, dx
+        jae     .next
         call    upper
         stosb
-        inc     si
         jmp     .next
 .end:   mov     byte [di], 0
+        pop     dx
         ret
 
 ; SI = path: move SI to its last part. ZF is not meaningful.

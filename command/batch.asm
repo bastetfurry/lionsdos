@@ -109,7 +109,14 @@ startbatch:
         push    si
         mov     si, fname
         mov     di, C_PATH
-        call    strcpy
+.path:  lodsb                           ; a path longer than its room will
+        cmp     di, C_ARGS - 1          ; not be found
+        jae     .pathend
+        stosb
+        or      al, al
+        jnz     .path
+.pathend:
+        mov     byte [es:di], 0
         mov     si, pname
         mov     di, C_ARGS
         call    strcpy
@@ -159,6 +166,8 @@ batchline:
         inc     di
         cmp     al, 10
         je      .memend
+        cmp     si, line + 254          ; what does not fit is left out
+        jae     .mem
         mov     [si], al
         inc     si
         jmp     .mem
@@ -288,7 +297,7 @@ expand: mov     si, iobuf
 .next:  lodsb
 .have:  cmp     al, '%'
         je      .percent
-.store: cmp     di, line + 254
+.store: cmp     di, line + 127          ; MS-DOS's limit for a batch line
         jae     .end
         stosb
         or      al, al
@@ -325,7 +334,7 @@ expand: mov     si, iobuf
         inc     bx
         or      al, al
         jz      .copied
-        cmp     di, line + 254
+        cmp     di, line + 127
         jae     .copied
         mov     [di], al
         inc     di
@@ -856,6 +865,7 @@ cmd_for:
         sub     ax, 600
         cmp     di, ax
         jae     .full
+        lea     bx, [di + 254]          ; no line longer than "line" holds
         mov     dx, si
         mov     si, [srcs]
 .copy:  lodsb
@@ -869,11 +879,21 @@ cmd_for:
         inc     si
         push    si
         mov     si, dx
-        call    strcpy
+.item1: lodsb                           ; the item, as far as it fits
+        or      al, al
+        jz      .itemok
+        call    .put
+        jmp     .item1
+.itemok:
         pop     si
         jmp     .copy
-.store: stosb
+.store: call    .put
         jmp     .copy
+.put:   cmp     di, bx
+        jae     .putret
+        stosb
+.putret:
+        ret
 .eol:   mov     al, 10
         stosb
 .full:  ret

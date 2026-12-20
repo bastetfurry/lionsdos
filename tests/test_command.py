@@ -2,7 +2,7 @@
 """COMMAND.COM's edges, compared with MS-DOS 5's: the same commands give the
 same screen, and the work disk ends up the same. Wording may differ: MS-DOS
 says "Content of destination lost" three times, we once."""
-import pathlib, re, sys, unittest
+import pathlib, re, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
 from reference import mt
@@ -19,6 +19,19 @@ def disk(path):
         # bytes 256 on of an overlong line are no command of their own
         "LONG.BAT": b"@rem " + b"x" * 251 + b"echo SPLIT\r\necho after\r\n",
         "TWO.BAT": b"@echo off\r\necho one\r\necho two\r\n",
+        # MS-DOS says other things here; only ours is checked, to survive
+        "OURS.BAT": b"@echo off\r\n"
+                    b"for %%a in (" + b"a" * 60 + b") do echo %%a %%a %%a %%a %%a\r\n"
+                    b"for %%a in (" + b"a" * 100 + b") do echo " + b"%%a" * 30 + b"\r\n"
+                    b"copy " + b"y" * 150 + b" " + b"z" * 150 + b"\r\n"
+                    b"copy a" + b"+a" * 100 + b"\r\n"
+                    b"echo still here\r\n",
+        # lines that grow past every buffer
+        "OVER.BAT": b"@echo off\r\n"
+                    b"type " + b"x" * 200 + b"\r\n"
+                    b"call two " + b"q" * 200 + b"\r\n"
+                    b"dir " + b"d" * 140 + b"\r\n"
+                    b"echo still here\r\n",
         "ECHOS.BAT": b"echo.on\r\necho.off\r\necho\r\necho off \r\necho\r\necho on\r\necho\r\n",
     }
     for name, data in files.items():
@@ -31,10 +44,12 @@ COPY = ["copy a.txt+*.txt all.txt", "type all.txt", "copy *.txt cat.txt", "type 
         "copy b.txt+a.txt a.txt", "type a.txt", "copy .\\b.txt+eof.txt b.txt", "type b.txt",
         "copy eof.txt+eof.txt e2.txt", "type e2.txt", "copy a.txt /y c.txt", "dir /b"]
 
-BATCH = ["long", "two > out.txt", "type out.txt", "two | find \"one\"", "type a.txt | find \"a\" | find \"a\"",
+BATCH = ["over", "long", "two > out.txt", "type out.txt", "two | find \"one\"", "type a.txt | find \"a\" | find \"a\"",
          "echos",
          "if errorlevel 256 echo yes", "if errorlevel foo echo yes",
-         "if errorlevelxyz 0 echo yes", "if errorlevel 0 echo yes"]
+         "if errorlevelxyz 0 echo yes", "if errorlevel 0 echo yes",
+         "date 257-257-2026|", "date 2-30-2026|", "time 300:15|", "time 25:00|",
+         "time 12:30:61|", "ren *.txt *.bak", "dir /b"]
 
 
 def wording(text):
@@ -46,6 +61,16 @@ def wording(text):
 class Command(unittest.TestCase):
     def compare(self, commands):
         reference.compare(self, disk, commands, ["FIND.EXE"], ["find"], normalize=wording)
+
+    def test_overlong(self):
+        """Lines longer than any buffer do no harm."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            out = reference.run(reference.lionsdos(tmp, []), work, ["ours", "echo alive"])
+        self.assertIn("still here", out[0])
+        self.assertEqual(out[1], "alive")
 
     def test_copy(self):
         self.compare(COPY)

@@ -276,6 +276,10 @@ cases:
         CASE    0, 1, 2, 11, 12, 14, 15, 127, 255, 'X'
         CASE    E, '[=6hAB', 13, 10, E, '[31mC', E, '[5;5HD', E, '[K', 9, 'E'
         CASE    E, '[=4hAB', E, '[31mC', E, '[2JD', E, '[25;40HEF'
+        CASE    E, '[31m', E, '[256mA', E, '[257mB'
+        CASE    E, '[5;10H', E, '[0JX'
+        CASE    E, '[20;70H', E, '[s', E, '[=1h', E, '[uX', E, '[=3hY'
+        CASE    'A', E, '["5;5HB', E, '[2JC', 13, 10, 'D"E'
 cases_end:
 t_home: db      E, '[0m', E, '[H'
 t_homelen equ   $ - t_home

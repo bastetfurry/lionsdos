@@ -282,6 +282,7 @@ cmd_copy:
         mov     byte [mode], 0
         mov     di, pname               ; sources, each ending in 0, then 0
 .source:
+        mov     dx, pname + 126         ; all of them fit there
         call    .token
         inc     di
 .more:  call    skipblank
@@ -297,6 +298,7 @@ cmd_copy:
         jne     .given
         jmp     needparam
 .given: mov     di, fname               ; destination, may be missing
+        mov     dx, fname + 127
         call    .token
         push    si                      ; "*.TXT ALL.TXT" joins them too
         cmp     byte [concat], 0
@@ -384,16 +386,18 @@ cmd_copy:
 .token: call    skipdelim
         call    .switch
         je      .token
-.char:  mov     al, [si]
+.char:  mov     al, [si]              ; DX = end of the room for it
         call    isdelim
         je      .tokend
         cmp     al, '/'
         je      .tokend
         cmp     al, '+'
         je      .tokend
+        inc     si
+        cmp     di, dx
+        jae     .char
         call    upper
         stosb
-        inc     si
         jmp     .char
 .tokend:
         mov     byte [di], 0
@@ -1543,6 +1547,9 @@ cmd_date:
 .parse: call    getnumbers
         cmp     cx, 3
         jne     .bad
+        mov     ax, [number + 1]        ; month and day below 256
+        or      al, [number + 3]
+        jnz     .bad
         mov     dh, [number]
         mov     dl, [number + 2]
         mov     cx, [number + 4]
@@ -1582,16 +1589,27 @@ cmd_time:
         call    getnumbers
         pop     si
         jcxz    .bad
-.pm:    lodsb                           ; "3:15p"
+.pm:    lodsb                           ; "3:15p", "12:30a"
         or      al, al
         jz      .set
         call    upper
+        cmp     al, 'A'
+        je      .am
         cmp     al, 'P'
         jne     .pm
         cmp     byte [number], 12
         jae     .set
         add     byte [number], 12
-.set:   mov     ch, [number]
+        jmp     short .set
+.am:    cmp     byte [number], 12
+        jne     .set
+        mov     byte [number], 0
+.set:   mov     al, [number + 1]        ; nothing above 255
+        or      al, [number + 3]
+        or      al, [number + 5]
+        or      al, [number + 7]
+        jnz     .bad
+        mov     ch, [number]
         mov     cl, [number + 2]
         mov     dh, [number + 4]
         mov     dl, [number + 6]
