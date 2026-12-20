@@ -16,7 +16,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
-         "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com",
+         "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
          "less.com"]       # LESS: on the extra tools disk, once there are several
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
@@ -44,6 +44,13 @@ On this disk
   REPLACE.COM   replace or add files in a directory
   DISKCOPY.COM  copy a whole diskette; also to and from an image file (ours)
   DISKCOMP.COM  compare two diskettes, or with an image file (ours)
+  SUBST.COM     a directory as a drive        JOIN.COM    a drive as a directory
+  ASSIGN.COM    one drive for another         APPEND.COM  where else to look for files
+  MODE.COM      screen, serial ports, printers; the console over a serial cable
+  LOADFIX.COM   run a program above 64 KB     DOSKEY.COM  command history and macros
+  PRINT.COM     print files while you work    DEBUG.COM   look into programs and memory
+  EXE2BIN.COM   an .EXE file to a .COM or binary image
+  KEYB.COM      keyboard layouts US, UK, GR, FR (from KEYBOARD.SYS): KEYB GR
   LESS.COM      look through a text, / searches (ours, not in MS-DOS)
 
 To put LionsDOS on a hard disk, start from this disk and type

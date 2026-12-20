@@ -280,7 +280,8 @@ Later:
    - `KEYB` of our own: `KEYB.COM` with a database file of layouts; only the
      chosen layout's table and a small INT 9h handler stay resident (goal:
      under 1 KB, as c't's German keyboard driver once was), never all of them.
-     The major layouts first (US, German, UK, French, ...).
+     The major layouts first (US, German, UK, French, ...). (*done*: US UK GR
+     FR, 437 and 850, 1 KB; more layouts go into `tools/keyboard.py`)
    Drivers: `ANSI.SYS` (*done*), then `RAMDRIVE SMARTDRV HIMEM EMM386 DRIVER
    PRINTER DISPLAY`.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
