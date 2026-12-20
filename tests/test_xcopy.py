@@ -94,6 +94,9 @@ COPY = [
     "xcopy *.txt dest12\\*.x", "xcopy sub\\deep\\d1.txt sub", "xcopy big.bin dest",
     "xcopy ro.txt dest", "xcopy hid.txt dest", "xcopy sub\\hs.txt dest", "xcopy sub",
     "xcopy emptyd dest13 /s /e|!d", "xcopy emptyd dest14 /s|!d", "xcopy *.txt one.txt|!f",
+    # the root, from a directory below it: \ and b:\ are not the current one
+    "cd sub", "xcopy deep\\d1.txt \\", "del \\d1.txt", "xcopy deep\\d1.txt b:\\",
+    "xcopy \\ ..\\dest15\\", "xcopy b:\\ \\dest16\\", "cd \\",
 ]
 
 FILTERS = [

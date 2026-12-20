@@ -496,7 +496,7 @@ truename:
         je      .dot
         cmp     byte [di - 1], '\'
         jne     .name
-        cmp     di, tmp + 1             ; \ alone, or X:\
+        cmp     di, tmp + 1             ; \ alone, or X:\ (root)
         je      .name
         cmp     byte [di - 2], ':'
         je      .name
@@ -813,7 +813,7 @@ mkpath: mov     di, tmp
         je      .ret                    ; X:
         cmp     byte [di], '\'
         jne     .name
-        cmp     di, tmp                 ; \ or X:\
+        cmp     di, tmp                 ; \ or X:\ (root)
         je      .ret
         cmp     byte [di - 1], ':'
         je      .ret
