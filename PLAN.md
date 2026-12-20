@@ -272,7 +272,7 @@ Later:
    - `SHARE`: waits for the network (below); perhaps first a local one for file
      locks (AH=5Ch) and sharing modes, which Windows 3.x and task switchers use
      on one machine too.
-   - for programmers: `DEBUG EXE2BIN`
+   - for programmers: `DEBUG EXE2BIN` (DEBUG *done*)
    - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own
      programs), `BACKUP RESTORE MIRROR UNDELETE UNFORMAT RECOVER` (a later
      `SCANDISK` and undelete of our own instead), `NLSFUNC GRAPHICS
