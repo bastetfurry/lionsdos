@@ -5,11 +5,11 @@
 init:
         ; AX = segment of the loaded image, DL = boot drive, stack at 0:7C00
         mov     bp, ax
-        mov     [cs:i_drive], dl
         int     0x12
         mov     cl, 6
         shl     ax, cl
-        mov     [cs:i_top], ax
+        push    ax                      ; written into the copy: this one
+        push    dx                      ; may be ROM
         mov     bx, i_cfg + CFGMAX + 1 + 15
         mov     cl, 4
         shr     bx, cl
@@ -22,6 +22,10 @@ init:
         mov     cx, init_end
         cld
         rep     movsb
+        pop     dx
+        pop     ax
+        mov     [es:i_drive], dl
+        mov     [es:i_top], ax
         push    es
         mov     ax, .moved
         push    ax
@@ -149,7 +153,7 @@ init:
         call    i_parse
         ; a driver may have taught INT 13h to use a second floppy drive
         int     0x11
-        test    al, 0x40
+        test    al, 0xC0                ; drives - 1 in bits 6 and 7
         jz      .onedrive
         mov     ax, DOSSEG
         mov     es, ax

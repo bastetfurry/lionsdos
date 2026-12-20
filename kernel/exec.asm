@@ -5,6 +5,14 @@ int20_entry:
         xor     ah, ah
         jmp     int21_entry
 int27_entry:                            ; DX = bytes to keep
+        push    bp                      ; CS is the PSP, as for INT 20h
+        mov     bp, sp
+        push    ds
+        mov     ds, [cs:dosds]
+        push    word [bp + 4]
+        pop     word [cur_psp]
+        pop     ds
+        pop     bp
         add     dx, 15
         rcr     dx, 1
         shr     dx, 1
@@ -40,6 +48,7 @@ ctrl_c: mov     al, 3
         call    echo
         call    crlf
         mov     word [line_left], 0
+        mov     word [linesft], 0
         cli
         mov     bx, [user_sp]
         mov     ax, [user_ss]
@@ -234,6 +243,9 @@ fn_newpsp:                              ; 26: copy the current PSP to DX
         xor     di, di
         mov     cx, 128
         rep     movsw
+        mov     word [es:PSP.jftptr], PSP.jft   ; its own handles
+        mov     [es:PSP.jftptr + 2], es
+        mov     word [es:PSP.jftsize], 20
         mov     ds, cx
         mov     si, 0x22 * 4
         mov     di, PSP.int22
@@ -283,7 +295,10 @@ fn_exec:                                ; 4B
         je      .exe
         cmp     ax, 'ZM'
         jne     .typed
-.exe:   mov     byte [ex_isexe], 1
+.exe:   mov     ax, E_FORMAT            ; no pages: nothing, as in MS-DOS
+        test    word [exehdr + 4], 0x07FF
+        jz      .undo
+        mov     byte [ex_isexe], 1
 .typed: push    ds                      ; get the parameter block
         lds     si, [ex_parm]
         mov     di, ex_parms
@@ -349,10 +364,11 @@ ex_makeenv:
         cmp     [es:di], al
         je      .sized
 .string:
-        mov     cx, 0x8000
+        mov     cx, 0x8000              ; 32 KB at most, all strings
+        sub     cx, di                  ; together
+        jbe     .toolong
         repne   scasb
-        cmp     di, 0x8000
-        ja      .toolong
+        jne     .toolong
         cmp     [es:di], al
         jne     .string
 .sized: mov     cx, di                  ; CX = length without the last zero
@@ -772,30 +788,18 @@ ex_start:
         mov     ax, [ex_fcbax]
         mov     [es:bx], ax
         jmp     ok
-.drive: or      al, al                  ; AL = 0, or FF for a bad drive
-        jz      .good
-        push    ax
+.drive: or      al, al                  ; AL = 0, or FF for a bad drive:
+        jz      .good                   ; as the letter is used, SUBST and
+        push    ax                      ; ASSIGN yes, JOIN no
         push    bx
-        push    es
-        dec     al
-        mov     bl, UNIT_size
-        cmp     al, [slots]
-        jae     .bad
-        mul     bl
-        mov     bx, ax
-        add     bx, [units]
-        cmp     byte [bx + UNIT.bios], 0xFF
-        je      .bad
-        pop     es
+        dec     ax
+        call    logdrv
         pop     bx
         pop     ax
-        mov     al, 0
-.good:  ret
-.bad:   pop     es
-        pop     bx
-        pop     ax
+        mov     al, 0                   ; MOV and POP keep the carry
+        jnc     .good
         mov     al, 0xFF
-        ret
+.good:  ret
 
 ; ---- the first program -------------------------------------------------
 

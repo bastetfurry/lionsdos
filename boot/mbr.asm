@@ -39,10 +39,10 @@ main:
         mov     si, msg_disk
         jmp     short fail
 .loaded:
-        cmp     word [0x7DFE], 0xAA55
-        mov     si, msg_none
-        jne     fail
+        cmp     word [0x7DFE], 0xAA55   ; DS:SI stays on the entry for the
+        jne     .none                   ; boot sector, as MS-DOS's MBR does
         jmp     0:0x7C00
+.none:  mov     si, msg_none
 fail:   lodsb
         or      al, al
         jz      .wait

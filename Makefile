@@ -51,11 +51,11 @@ $(B)/sys.com: utils/sys.asm utils/lib.inc utils/system.inc $(B)/boot.bin
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 
-PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin $(B)/hostile.bin $(B)/fs.bin
+PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin $(B)/hostile.bin $(B)/fs.bin $(B)/kern.bin
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/config.com $(B)/ansi.com $(B)/change.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
+$(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
@@ -110,7 +110,7 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/testdrv.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/testdrv.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 

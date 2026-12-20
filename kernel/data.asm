@@ -196,6 +196,7 @@ ex_entry:       resw 4                  ; SP, SS, IP, CS
 EXBUF           equ 128
 exbuf:          resb EXBUF
 clkbuf:         resw 3                  ; CLOCK$ record
+linesft:        resw 1                  ; SFT of the CON a line comes from, or 0
 linebuf_max:    resb 1                  ; cooked reads of CON
 linebuf_len:    resb 1
 linebuf:        resb 129

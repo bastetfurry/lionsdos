@@ -11,6 +11,7 @@ MAXLINE equ     250
 
 ; Read the file to i_cfg. Carry if there is none.
 i_readcfg:
+        mov     byte [i_cfg], 0         ; none: what RAM holds is no CONFIG.SYS
         mov     dx, i_cfgname
         mov     ax, 0x3D00
         int     0x21
@@ -537,8 +538,10 @@ i_initdrv:
         jnz     .stay
         cmp     byte [bx + 13], 0
         je      .no
-.stay:  mov     [i_end], ax
-        clc
+.stay:  cmp     ax, [i_end]             ; the most any driver of the file
+        jbe     .kept                   ; keeps
+        mov     [i_end], ax
+.kept:  clc
         ret
 .no:    stc
         ret

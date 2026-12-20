@@ -4,7 +4,7 @@
 The reference is a local copy of the first MS-DOS 5.00 setup disk (720 KB),
 testprograms/msdos5.img or $LIONSDOS_MSDOS5. It is never modified.
 """
-import difflib, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unittest, zlib
+import difflib, os, pathlib, re, shutil, struct, subprocess, sys, tempfile, time, unittest, zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build, mt
@@ -211,14 +211,17 @@ class Dos(unittest.TestCase):
 
     def test_bad_geometry(self):
         """A boot sector with no sectors per track, or no heads, is no
-        reason to divide by zero."""
-        for offset in 24, 26:
-            with self.subTest(offset=offset):
+        reason to divide by zero; one with no or 3 sectors per cluster,
+        no FAT, or more sectors before the data than on the disk is no
+        reason to hang."""
+        for offset, value in (24, b"\0\0"), (26, b"\0\0"), (13, b"\0"), (13, b"\3"), \
+                             (16, b"\0"), (22, b"\0\0"), (14, b"\0\x10"):
+            with self.subTest(offset=offset, value=value):
                 bad = self.tmp / "bad.img"
                 bad.write_bytes(bytes(720 * 1024))
                 mt("mformat", str(bad), "-f", "720", "::")
                 data = bytearray(bad.read_bytes())
-                data[offset:offset + 2] = b"\0\0"
+                data[offset:offset + len(value)] = value
                 bad.write_bytes(data)
                 img = self.lionsdos(prog="command.com")
                 mt("mdel", str(img), "::AUTOEXEC.BAT")
@@ -434,6 +437,22 @@ class Dos(unittest.TestCase):
             size = (B / "command.com").stat().st_size
             vm.wait_for(f"{(37 - -(-size // 512)) * 512} bytes free")
 
+    def test_partition_end(self):
+        """INT 25h stays inside the partition, even where the disk and the
+        file system go on."""
+        img = self.tmp / "hd.img"
+        build(img, "hd", B / "boot.bin", B / "mbr.bin",
+              [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "part.com", "COMMAND.COM")])
+        with img.open("r+b") as f:
+            f.seek(446 + 12)
+            size, = struct.unpack("<I", f.read(4))
+            f.seek(446 + 12)
+            f.write(struct.pack("<I", size - 100))
+        with VM(img, hd=True) as vm:
+            log = vm.wait_log("END\n")
+        self.assertEqual(log, "boot cf=0000\nlast cf=0000\nlast two cf=0001\n"
+                              "behind cf=0001\nEND\n")
+
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
     def test_config_xt(self):
         img = self.config_disk(str(self.lionsdos(prog="command.com")),
@@ -579,6 +598,39 @@ class Dos(unittest.TestCase):
                          "free on B bx=02C3\nEND\n")
         self.assertIn("::/KEEP.DAT ['A'] 6000 ", disk)
         self.assertTrue(untouched, "the other diskette was written to")
+
+    def kern_disk(self, img):
+        """Files for tests/progs/kern.asm"""
+        vol = str(img)
+        def put(name, data):
+            (self.tmp / "file").write_bytes(data)
+            mt("mcopy", vol, self.tmp / "file", "::" + name)
+        def mz(code, pages=1, header=2, extra=b""):
+            size = header * 16 + len(code)
+            head = struct.pack("<2s13H", b"MZ", size % 512, pages, 0, header, 0x10, 0xFFFF,
+                               -(-len(code) // 16), 0x100, 0, 0, 0, 0x1C, 0)
+            return head.ljust(32, b"\0") + code + extra
+        # exit code 1 if what follows the image was loaded with it
+        check = bytes.fromhex("b000 2e803e100043 7502 b001 b44c cd21")
+        put("SHORT.EXE", mz(check, extra=b"C" * 64))
+        put("NOPAGES.EXE", mz(check, pages=0))
+        put("BIGHDR.EXE", mz(check, header=0x40))
+        put("AL.EXE", mz(bytes.fromhex("b44c cd21")))      # exit with AL as given
+        put("IN.TXT", b"abc\r\n")
+        put("Long File Name.txt", b"long")
+        mt("mmd", vol, "::SUB")
+        return img
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_kern(self):
+        """Corners of the kernel, see tests/progs/kern.asm."""
+        kw = dict(prog="kern.bin", data=False)
+        want = self.run_write(self.kern_disk(self.msdos(**kw)))
+        got = self.run_write(self.kern_disk(self.lionsdos(**kw)))
+        drop = lambda log: "\n".join(l for l in log.splitlines() if not l.startswith("~"))
+        self.same(("log", "disk"), (drop(want[0]), want[1]), (drop(got[0]), got[1]))
+        self.assertEqual([l for l in got[0].splitlines() if l.startswith("~")],
+                         ["~chars written ax=0009", "~  INT 23h ax=0001"])   # ^C CR LF 12345
 
     def write_test(self, prog):
         kw = dict(prog=prog, data=False)

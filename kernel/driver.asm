@@ -75,14 +75,14 @@ drv_con:
         jmp     drv_ok
 .write: or      cx, cx
         jz      drv_ok
-        push    bx
+        push    ds                      ; not [reqptr]: INT 29h may call
+        push    bx                      ; another of our drivers
         lds     si, [bx + REQ.buf]
 .char:  lodsb
         int     0x29
         loop    .char
         pop     bx
-        mov     ds, [cs:dosds]
-        lds     bx, [reqptr]
+        pop     ds
         jmp     drv_ok
 .read:  or      cx, cx
         jz      drv_ok
@@ -498,6 +498,22 @@ drv_block:
 .small: les     di, [bx + REQ.buf]
         mov     ds, [cs:dosds]
         jcxz    .rwok
+        mov     bx, [si + UNIT.size]    ; a partition: nothing past its end
+        or      bx, [si + UNIT.size + 2]
+        jz      .part
+        push    ax
+        push    dx
+        add     ax, cx                  ; last sector < size
+        adc     dx, 0
+        sub     ax, 1
+        sbb     dx, 0
+        sub     ax, [si + UNIT.size]
+        sbb     dx, [si + UNIT.size + 2]
+        pop     dx
+        pop     ax
+        jc      .part
+        mov     al, 8                   ; sector not found
+        jmp     short .rwfail
 .part:  call    disk_part               ; as much as fits one BIOS call
         jc      .rwfail
         jnz     .part

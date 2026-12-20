@@ -1037,11 +1037,13 @@ fn_truename:
         xor     al, al
         mov     cx, -1
         repne   scasb
+        mov     ax, di
+        sub     ax, si                  ; its length + 1
+        xor     bx, bx
+        cmp     ax, 3
+        jb      .canon                  ; "" or "X": as they are
         dec     di
         dec     di                      ; DI: its last character
-        xor     bx, bx
-        cmp     di, si
-        jbe     .canon                  ; "" or "X": as they are
         mov     al, [es:di]
         call    isslash
         jne     .canon
@@ -1050,14 +1052,17 @@ fn_truename:
         mov     bx, di                  ; for now without it
         mov     byte [es:di], 0
 .canon: push    bx
+        push    ax
         push    es
         call    canon
         pop     es
+        pop     ax
         pop     bx
         pushf
         or      bx, bx
         jz      .put
-        mov     byte [es:bx], '\'
+        mov     [es:bx], al             ; as it was: the caller's name is
+                                        ; not changed
 .put:   popf
         jc      .fail
         call    joined                  ; what it really is
@@ -1261,6 +1266,9 @@ absdisk:
         sti
         push    bx
         push    bp
+        mov     bl, [criterr]           ; errors go back to the caller, as in
+        push    bx                      ; MS-DOS: no INT 24h (and none on a
+        mov     byte [criterr], 1       ; stack that is not the caller's)
         mov     bl, ah
         push    bx
         call    logdrv                  ; ASSIGN and SUBST as for files
@@ -1291,6 +1299,8 @@ absdisk:
 .err:   mov     ax, 0x8002
         stc
 .end:   cli
+        pop     dx
+        mov     [criterr], dl           ; POP and MOV keep the carry
         pop     bp
         pop     bx
         dec     byte [indos]            ; keeps carry

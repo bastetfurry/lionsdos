@@ -39,17 +39,17 @@ calldev:
         pop     es                      ; ES:BX = request
         mov     ds, dx
         push    cs
+        mov     ax, .back
+        push    ax
+        push    ds                      ; the interrupt routine, taken now:
+        push    word [si + 8]           ; strategy may change DS and SI
+        push    cs
         mov     ax, .second
         push    ax                      ; the driver returns here
         push    ds
         push    word [si + 6]
         retf                            ; strategy
 .second:
-        push    cs
-        mov     ax, .back
-        push    ax
-        push    ds
-        push    word [si + 8]
         retf                            ; interrupt
 .back:  pop     es
         pop     ds
@@ -98,9 +98,12 @@ sftptr: push    ax                      ; AL = SFT number, returns SI
 
 ; DX:SI = device of standard input (0) or output (1) in BX; carry if that is
 ; not a device. SI is the SFT then, or 0 if the handle is closed.
-stddev: call    getsft
+stddev: mov     si, [linesft]       ; a line read from an opened CON
+        or      si, si
+        jnz     .dev
+        call    getsft
         jc      .closed
-        test    byte [si + SFT.info], 0x80
+.dev:   test    byte [si + SFT.info], 0x80
         jz      .file
         mov     dx, [si + SFT.dev + 2]
         mov     si, [si + SFT.dev]
@@ -310,14 +313,17 @@ fn_getch:                               ; 08: read, no echo
         je      ctrl_c
         jmp     ret_al
 
+; Output checks for Ctrl-C first: after INT 23h the call starts again, and
+; nothing must come out twice.
 fn_putch:                               ; 02
+        call    check_break
         mov     al, dl
         call    putc
         mov     [bp + R.ax], dl
         cmp     dl, 9
-        jne     .chk
+        jne     .ret
         mov     byte [bp + R.ax], ' '
-.chk:   jmp     check_break
+.ret:   ret
 
 fn_dircon:                              ; 06
         mov     al, dl
@@ -335,6 +341,9 @@ fn_dircon:                              ; 06
         jmp     ret_al
 
 fn_puts:                                ; 09
+        push    es
+        call    check_break
+        pop     es
         mov     si, dx
 .next:  mov     al, [es:si]
         inc     si
@@ -343,7 +352,7 @@ fn_puts:                                ; 09
         call    putc
         jmp     .next
 .end:   mov     byte [bp + R.ax], '$'
-        jmp     check_break
+        ret
 
 fn_constat:                             ; 0B
         call    peekc
@@ -408,6 +417,33 @@ fn_gets:
         mov     cl, [es:di]
         xor     ch, ch
         jcxz    .ret
+        ; The old line is the template for F1 and F3, kept apart from what
+        ; is typed over it (in exbuf: no EXEC while we are here). Not
+        ; shorter than the buffer: no template, as in MS-DOS.
+        mov     al, [es:di + 1]
+        cmp     al, cl
+        jb      .some
+        xor     al, al
+.some:  cmp     al, EXBUF - 1
+        jb      .fits
+        mov     al, EXBUF - 1
+.fits:  mov     [exbuf], al
+        push    cx
+        push    di
+        push    ds
+        push    es
+        mov     cl, al
+        lea     si, [di + 2]
+        mov     di, exbuf + 1
+        push    es
+        push    ds
+        pop     es
+        pop     ds
+        rep     movsb
+        pop     es
+        pop     ds
+        pop     di
+        pop     cx
         add     di, 2                   ; ES:DI = text
         xor     bx, bx                  ; BX = length so far
 .key:   call    getc
@@ -474,16 +510,19 @@ fn_gets:
         jmp     .key
 .notf6: cmp     al, 0x3D                ; F3: the rest of it
         jne     .key
-.f3:    cmp     bl, [es:di - 1]
+.f3:    cmp     bl, [exbuf]
         jae     .key
-        mov     al, [es:di + bx]
+        lea     dx, [bx + 1]            ; the line is full
+        cmp     dx, cx
+        jae     .key
+        mov     al, [exbuf + 1 + bx]
         cmp     al, 13
         je      .key
         call    .add
         jmp     .f3
-.f1:    cmp     bl, [es:di - 1]
+.f1:    cmp     bl, [exbuf]
         jae     .key
-        mov     al, [es:di + bx]
+        mov     al, [exbuf + 1 + bx]
         cmp     al, 13
         je      .key
         call    .add
@@ -509,7 +548,9 @@ device_read:
         pop     es
         mov     byte [linebuf_max], 128
         mov     dx, linebuf_max
+        mov     [linesft], si           ; from this CON, not handle 0
         call    fn_gets
+        mov     word [linesft], 0
         mov     al, 10
         call    putc
         mov     bl, [linebuf_len]
@@ -583,6 +624,13 @@ device_read:
 
 device_write:
         jcxz    .ret
+        push    cx
+        push    di
+        push    es
+        call    check_break
+        pop     es
+        pop     di
+        pop     cx
         mov     al, [si + SFT.info]
         mov     dx, [si + SFT.dev + 2]
         mov     si, [si + SFT.dev]
@@ -600,13 +648,11 @@ device_write:
         inc     bx
         cmp     bx, cx
         jb      .next
-.stop:  push    cx
-        call    check_break
-        pop     cx
+.stop:
 .ret:   clc
         ret
 .raw:   mov     al, 8
         call    chardev
+        mov     cx, [conreq + REQ.count] ; what the driver took
         jc      device_read.err
-        clc
         ret

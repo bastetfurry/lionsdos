@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-import pathlib, subprocess, sys, tempfile, unittest
+import pathlib, re, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build
@@ -54,6 +54,33 @@ class Boot(unittest.TestCase):
 
     def test_kernel(self):
         self.boot("1440", [(B / "lionsdos.sys", "LIONSDOS.SYS")], "missing A:\\COMMAND.COM")
+
+    def test_rom_init(self):
+        """Design rule 2: before INIT has copied itself to RAM, it writes
+        nothing through CS (in ROM that would be lost)."""
+        text = (ROOT / "kernel/init.asm").read_text().split("\n.moved:")[0]
+        writes = [l for l in text.splitlines()
+                  if re.match(r"\s*(mov|add|sub|inc|dec|or|and|xor|pop)\w*\s+(byte |word )?\[cs:", l)]
+        self.assertEqual(writes, [])
+
+    def test_warm_reboot(self):
+        """After a reboot that keeps the RAM, an old CONFIG.SYS in it is
+        not read again: INSTALL ran once (I), the shell twice (S)."""
+        progs = {"COMMAND.COM": "mov al, 'S'\nout 0xE9, al\nmov dx, cfg\nmov ah, 0x41\n"
+                                "int 0x21\njc done\nint 0x19\ndone: mov al, 'E'\nout 0xE9, al\n"
+                                "stop: hlt\njmp stop\ncfg: db 'CONFIG.SYS', 0",
+                 "I.COM": "mov al, 'I'\nout 0xE9, al\nmov ax, 0x4C00\nint 0x21"}
+        files = [(B / "lionsdos.sys", "LIONSDOS.SYS")]
+        tmp = self.img.parent
+        for name, code in progs.items():
+            (tmp / "p.asm").write_text("org 0x100\n" + code + "\n")
+            subprocess.run(["nasm", "-f", "bin", "-o", tmp / name, tmp / "p.asm"], check=True)
+            files.append((tmp / name, name))
+        (tmp / "CONFIG.SYS").write_bytes(b"INSTALL=\\I.COM\r\n")
+        files.append((tmp / "CONFIG.SYS", "CONFIG.SYS"))
+        build(self.img, "1440", B / "boot.bin", B / "mbr.bin", files)
+        with VM(self.img) as vm:
+            self.assertEqual(vm.wait_log("E"), "ISSE")
 
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
     def test_xt(self):

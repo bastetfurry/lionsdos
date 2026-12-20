@@ -398,6 +398,8 @@ canon:  mov     byte [pathbuf], 0
         ja      .nopath
         mov     cx, 8
         call    .part
+        cmp     byte [di - 1], '\'    ; nothing before the dot (".A")
+        je      .badname
         cmp     al, '.'
         jne     .next
         mov     byte [di], '.'
@@ -412,14 +414,30 @@ canon:  mov     byte [pathbuf], 0
         cmp     al, '.'
         je      .nopath
 .next:  call    .isend
-        jne     .nopath
+        jne     .badname
         or      al, al
         jz      .finish
         inc     si
-        mov     al, [es:si]             ; a trailing backslash is an error
+        push    si                      ; backslashes at the end are an
+.more:  mov     al, [es:si]             ; error, more than one in between
+        inc     si                      ; are not (as MS-DOS)
+        call    isslash
+        je      .more
+        pop     si
         or      al, al
         jz      .nopath
         jmp     .component
+
+; A name FAT does not allow: as MS-DOS, no such file in the last part of the
+; path, no such path before it
+.badname:
+        mov     al, [es:si]
+        or      al, al
+        jz      .nofile
+        inc     si
+        call    isslash
+        jne     .badname
+        jmp     .nopath
 .finish:
         mov     byte [di], 0
         clc
@@ -438,6 +456,18 @@ canon:  mov     byte [pathbuf], 0
         je      .stop
         cmp     al, ' '
         jbe     .stopbad
+        push    cx
+        push    di
+        push    es
+        push    cs
+        pop     es
+        mov     di, .illegal
+        mov     cx, .illegal_end - .illegal
+        repne   scasb
+        pop     es
+        pop     di
+        pop     cx
+        je      .stopbad
         cmp     al, '*'
         je      .star
         inc     si
@@ -462,6 +492,9 @@ canon:  mov     byte [pathbuf], 0
 .stopbad:
         mov     al, 1                   ; neither end nor dot
         ret
+.illegal:
+        db      '"+,;=[]|<>:'
+.illegal_end:
 
 cdsptr: push    ax                      ; AL = drive, returns BX = its CDS
         mov     ah, CDS_size

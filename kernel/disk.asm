@@ -253,7 +253,7 @@ mount:
         mov     word [ioreq + REQ.count], 1
         call    diskreq
         jnc     .read
-        xor     cx, cx                  ; report sector 0
+.error: xor     cx, cx                  ; report sector 0
         xor     dx, dx
         call    critical                ; AL = error
         jnc     .again
@@ -304,10 +304,21 @@ mount:
 .new:   mov     [bx + UNIT.serial], ax
         mov     [bx + UNIT.serial + 2], dx
         call    dropbufs
-        mov     word [di + DPB.bps], 512
-        mov     cl, [es:13]
-        mov     al, cl
+        mov     cl, [es:13]             ; a BPB that makes no sense: unknown
+        mov     al, cl                  ; media
         dec     al
+        js      .bad                    ; 0 or more than 128 per cluster
+        test    al, cl
+        jnz     .bad                    ; not a power of two
+        cmp     word [es:11], 512
+        jne     .bad
+        cmp     byte [es:16], 0
+        je      .bad
+        cmp     word [es:22], 0
+        jne     .good
+.bad:   mov     al, 7
+        jmp     .error
+.good:  mov     word [di + DPB.bps], 512
         mov     [di + DPB.spcmask], al
         mov     al, -1
 .log:   inc     al
@@ -327,7 +338,9 @@ mount:
         mov     [di + DPB.root], ax
         mov     dx, [es:17]
         mov     [di + DPB.rootents], dx
-        mov     cl, 4
+        add     dx, 15                  ; a part sector is a whole one
+        rcr     dx, 1
+        mov     cl, 3
         shr     dx, cl
         add     ax, dx
         mov     [di + DPB.data], ax
@@ -342,6 +355,7 @@ mount:
         mov     dx, [es:34]
 .total: sub     ax, bx
         sbb     dx, 0
+        jc      .bad                    ; no room for data
         mov     cl, [di + DPB.shift]
         xor     ch, ch
         jcxz    .noshift
@@ -349,7 +363,12 @@ mount:
         rcr     ax, 1
         loop    .shift
 .noshift:
-        inc     ax
+        or      dx, dx                  ; clusters past FFF6h cannot be
+        jnz     .most                   ; named in a FAT
+        cmp     ax, 0xFFF5
+        jbe     .count
+.most:  mov     ax, 0xFFF5
+.count: inc     ax
         mov     [di + DPB.maxclus], ax
         mov     word [di + DPB.hint], 2
         mov     word [di + DPB.free], 0xFFFF
