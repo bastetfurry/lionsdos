@@ -344,6 +344,29 @@ start:  mov     sp, stack_top
         int     0x21
         sub     bx, [free]
         SHOW    'freed', bx
+        ; growing past the free space by writing nothing
+        mov     dl, 0
+        mov     ah, 0x36
+        int     0x21
+        mov     [free], bx
+        CREATE  'GROW.DAT'
+        SEEK    0, 4 * 1024 * 1024
+        xor     cx, cx
+        mov     ah, 0x40
+        int     0x21
+        SHOW    'grow', ax, cf
+        mov     ax, 0x4202
+        xor     cx, cx
+        xor     dx, dx
+        int     0x21
+        SHOW    '  size', dx, ax
+        CLOSE
+        mov     dl, 0
+        mov     ah, 0x36
+        int     0x21
+        sub     bx, [free]
+        SHOW    '  taken', bx
+        PATHCALL 'delete grow', 0x4100, 'GROW.DAT'
         CREATE  'PRN'                   ; a device, not a file
         CLOSE
         CREATE  'LAST.DAT'

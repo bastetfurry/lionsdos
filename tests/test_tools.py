@@ -296,6 +296,20 @@ class Tools(unittest.TestCase):
         self.assertIn("A file is open on a drive that changes.", screen)
         self.assertIn("Restart the computer", screen)
 
+    def test_fdisk_subst(self):
+        """A new partition does not take a letter SUBST uses."""
+        disk = self.blank("disk.img")
+        with VM(self.lionsdos("fdisk", "subst"), disks=[disk]) as vm:
+            vm.wait_for(">")
+            self.dialog(vm, ["subst c: a:\\|", (">",), "fdisk|", ("help):",), "n|",
+                             ("default p",), "|", ("First",), "|", ("Last",), "|",
+                             ("help):",), "w|", ("anyway",), "y|"], timeout=60)
+            time.sleep(3)
+            written = vm.screen()
+            screen = self.dialog(vm, ["cls|dir /w c:|", ("bytes free",)], timeout=60)
+        self.assertIn("FDISK.COM", screen)
+        self.assertIn("Restart the computer", written)
+
     def test_largest(self):
         """The largest FAT16 partition: 2 GB, with clusters of 32 KB."""
         disk = self.tmp / "big.img"

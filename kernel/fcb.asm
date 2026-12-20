@@ -450,6 +450,13 @@ fcb_rename:                             ; 17: new name at offset 17
         mov     [di], al
 .keep:  inc     di
         loop    .char
+        mov     ax, E_ACCESS
+        cmp     byte [name11], ' '      ; not to no name, nor to a device's
+        je      .fail                   ; (MS-DOS)
+        call    finddev
+        mov     word [found_dev], 0
+        mov     ax, E_ACCESS
+        jnc     .fail
         push    word [dircount]
         mov     ax, [dirclus]
         call    dir_open

@@ -205,9 +205,28 @@ start:  mov     sp, stack_top
         CALLF   0x17
         NAME    0, 'NOTHERE ???'
         CALLF   0x17
+        ; odd new names, and the directory's own entries
+        NAME    0, 'ODD     DAT'
+        CALLF   0x16
+        CALLF   0x10
+        mov     bx, .odd
+.oddone:
+        NAME    0, 'ODD     DAT'
+        mov     si, bx
+        mov     di, fcb + 17
+        mov     cx, 11
+        rep     movsb
+        CALLF   0x17
+        add     bx, 11
+        cmp     bx, .oddend
+        jb      .oddone
+        NAME    0, 'ODD     DAT'
+        CALLF   0x13
         jmp     .renamed
 .new:   db      'FOUN?????AB'
 .taken: db      'FOUN   2XAB'
+.odd:   db      'NUL        ', '           ', 'A B     TXT'
+.oddend:
 .renamed:
         NAME    0, 'FOUN   ????'
         CALLF   0x13
@@ -278,6 +297,12 @@ start:  mov     sp, stack_top
         mov     dx, p_dir
         mov     ah, 0x3B
         int     0x21
+        NAME    0, '..         '
+        mov     si, dots
+        mov     di, fcb + 17
+        mov     cx, 11
+        rep     movsb
+        CALLF   0x17
         NAME    0, 'ONE     DAT'
         CALLF   0x0F
         CALLF   0x16
@@ -386,6 +411,7 @@ showdta:
         log_code
 v_res:  db      0
 v_c:    dw      0
+dots:   db      'DOTS       '
 slashes:
         db      '\\ONE.DAT', 0
         db      'A:\\ONE.DAT', 0

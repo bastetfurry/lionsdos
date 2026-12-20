@@ -52,11 +52,16 @@ setparts:
 .changed:
         cmp     byte [p_apply], 0
         jne     .apply
+        push    bx                      ; SUBST or JOIN uses the letter
+        call    cdsptr
+        test    byte [bx + CDS.attr + 1], 0x30
+        pop     bx
+        jnz     .inuse
         cmp     byte [bx + UNIT.bios], 0xFF
         je      .same                   ; a new drive is not in use
         call    busy
         jz      .same
-        mov     ax, E_ACCESS
+.inuse: mov     ax, E_ACCESS
         stc
         ret
 .apply: call    newunit
@@ -339,6 +344,12 @@ lionsfn:
         mov     al, dl
         call    drvexists
         jc      .ret
+        call    cdsptr
+        test    byte [bx + CDS.attr + 1], 0x30  ; SUBST or JOIN: its path is
+        mov     ax, E_ACCESS                    ; not the root's
+        stc
+        jnz     .ret
+        mov     al, dl
         call    busy
         mov     ax, E_ACCESS
         stc

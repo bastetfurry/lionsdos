@@ -221,13 +221,20 @@ drv_com:                                ; DX = port
         inc     di
         mov     ah, 1
         int     0x14
+        test    ah, 0x80                ; timed out: write fault
+        jnz     .err
         loop    .put
         jmp     drv_ok
+.err:   sub     [bx + REQ.count], cx
+        mov     ax, 0x800A
+        ret
 
 drv_lpt:                                ; DX = port
         cmp     ah, 8
         je      .write
         cmp     ah, 9
+        je      .write
+        cmp     ah, 16                  ; output until busy: the BIOS waits
         je      .write
         cmp     ah, 10
         jne     drv_ok
@@ -255,7 +262,8 @@ drv_lpt:                                ; DX = port
         jnz     .err
 .ok:    loop    .put
         jmp     drv_ok
-.err:   mov     ax, 0x8009
+.err:   sub     [bx + REQ.count], cx    ; what got out
+        mov     ax, 0x8009
         ret
 
 ; ---- clock -------------------------------------------------------------

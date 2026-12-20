@@ -551,11 +551,14 @@ setsize:
         jc      .ret
         cmp     ax, 0xFFF8
         jae     .set
-        call    freechain
-        jc      .ret
-        mov     ax, bx
-        mov     dx, 0xFFFF
+        push    ax                      ; the end first, then free the rest:
+        mov     ax, bx                  ; a failure leaves lost clusters,
+        mov     dx, 0xFFFF              ; never a file in free ones
         call    setfat
+        pop     dx
+        jc      .ret
+        xchg    ax, dx
+        call    freechain
         jc      .ret
         jmp     short .set
 .empty: mov     ax, [si + SFT.start]
@@ -572,10 +575,19 @@ setsize:
         xor     cx, cx
 .ret:   ret
 .fail:  mov     ax, cx
-        xor     cx, cx
         cmp     ax, E_FULL
-        je      .ret
         stc
+        jne     .none
+        push    word [si + SFT.pos]     ; full: give back what it took, as
+        push    word [si + SFT.pos + 2] ; MS-DOS (the size did not change)
+        mov     ax, [si + SFT.size]
+        mov     [si + SFT.pos], ax
+        mov     ax, [si + SFT.size + 2]
+        mov     [si + SFT.pos + 2], ax
+        call    setsize
+        pop     word [si + SFT.pos + 2]
+        pop     word [si + SFT.pos]
+.none:  mov     cx, 0                   ; MOV keeps the carry
         ret
 
 ; Bring the directory entry of file SI up to date if it was written to.
