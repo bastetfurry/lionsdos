@@ -258,6 +258,30 @@ class Dos(unittest.TestCase):
             vm.type(keynames("a"))
             vm.wait_for("Fail? A")
 
+    def test_critical_redirected(self):
+        """A disk error under "> FILE" asks on the screen and reads the
+        keyboard, as MS-DOS 5 does; F7 (0, then "A") is no answer."""
+        locked = self.tmp / "locked.img"
+        locked.write_bytes(bytes(720 * 1024))
+        mt("mformat", str(locked), "-f", "720", "::")
+        img = self.lionsdos(prog="command.com")
+        mt("mdel", str(img), "::AUTOEXEC.BAT")
+        drive = f"file={locked},format=raw,if=floppy,index=1,readonly=on"
+        with VM(img, extra=["-drive", drive]) as vm:
+            vm.wait_for("A:\\>")
+            vm.type(keynames("md b:x > out.txt\n"))
+            vm.wait_for("Fail?")
+            vm.type("f7")
+            time.sleep(1)
+            for _ in range(3):              # kept data is offered again
+                vm.type(keynames("f"))
+                time.sleep(1.5)
+            vm.type(keynames("cls\ntype out.txt\n"))
+            time.sleep(2)
+            screen = vm.wait_for("type out.txt")
+        self.assertNotIn("Fail? A", screen)
+        self.assertNotIn("Abort", screen.split("type out.txt")[-1])
+
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()

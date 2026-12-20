@@ -195,7 +195,12 @@ r_int24:
         int     0x21
 .key:   mov     ah, 8
         int     0x21
-        and     al, 0xDF
+        or      al, al                  ; F7 gives 0, then "A": not an answer
+        jnz     .char
+        mov     ah, 8
+        int     0x21
+        jmp     .key
+.char:  and     al, 0xDF
         mov     cx, 0x0200              ; CH = answer
         cmp     al, 'A'
         je      .done

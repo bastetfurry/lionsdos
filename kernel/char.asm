@@ -98,7 +98,13 @@ sftptr: push    ax                      ; AL = SFT number, returns SI
 
 ; DX:SI = device of standard input (0) or output (1) in BX; carry if that is
 ; not a device. SI is the SFT then, or 0 if the handle is closed.
-stddev: mov     si, [linesft]       ; a line read from an opened CON
+stddev: cmp     byte [criterr], 0   ; INT 24h asks on the console, as in
+        je      .std                ; MS-DOS: not into a redirected file
+        mov     si, [lol_con]
+        mov     dx, [lol_con + 2]
+        clc
+        ret
+.std:   mov     si, [linesft]       ; a line read from an opened CON
         or      si, si
         jnz     .dev
         call    getsft
