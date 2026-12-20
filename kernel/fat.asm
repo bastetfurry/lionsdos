@@ -70,6 +70,25 @@ getfat: push    bx
         pop     bx
         ret
 
+; AX = cluster. Returns AX = the next one of its chain, FFF8 or above at the
+; end. Carry and AX on failure, E_ACCESS (as MS-DOS) for a link to a cluster
+; that cannot be (0, 1, bad, past the end). Keeps all other registers.
+nextclus:
+        call    getfat
+        jc      .ret
+        cmp     ax, 0xFFF8
+        jae     .ret
+        cmp     ax, 2
+        jb      .bad
+        push    di
+        mov     di, [dpb]
+        cmp     [di + DPB.maxclus], ax
+        pop     di
+        jae     .ret
+.bad:   mov     ax, E_ACCESS
+        stc
+.ret:   ret
+
 ; AX = cluster. Returns DX:AX = its first sector. Keeps BX, SI, DI.
 clus2sec:
         push    bx
@@ -130,7 +149,7 @@ dir_next:
         mov     ax, [dirclus]
         add     cx, [da_rel]
         jcxz    .set
-.walk:  call    getfat
+.walk:  call    nextclus
         jc      .popfail
         cmp     ax, 0xFFF8
         jae     .popend
@@ -375,7 +394,7 @@ canon:  mov     byte [pathbuf], 0
         je      .first
         mov     byte [di], '\'
         inc     di
-.first: cmp     di, pathbuf + 66        ; 64 characters plus drive
+.first: cmp     di, pathbuf + PATHMAX - 13  ; room for a name and NUL
         ja      .nopath
         mov     cx, 8
         call    .part

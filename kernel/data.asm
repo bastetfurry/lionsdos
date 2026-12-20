@@ -131,7 +131,8 @@ bss_begin:
 user_sp:        resw 1                  ; caller's stack, keep in this order
 user_ss:        resw 1
 dpb:            resw 1                  ; drive being worked on
-pathbuf:        resb 80                 ; canonical path, "C:\DIR\FILE"
+PATHMAX         equ 128                 ; as MS-DOS: a directory 66 at most
+pathbuf:        resb PATHMAX            ; canonical path, "C:\DIR\FILE"
 name11:         resb 12                 ; "FILE    EXT" being looked for
 isroot:         resb 1                  ; the path names a root directory
 cdsdrv:         resb 1                  ; drive whose CDS canon used
@@ -152,6 +153,7 @@ sp24:           resw 1                  ; DOS stack during INT 24h
 critok:         resb 1                  ; what INT 24h may answer (its AH)
 canbenew:       resb 1                  ; lookup: only the last part is missing
 newonly:        resb 1
+crmode:         resb 1                  ; open mode of a file being created
 extend:         resb 1                  ; locate may add clusters
 fcbp:           resw 2                  ; FCB being worked on
 fcbattr:        resb 1                  ; keep these two together

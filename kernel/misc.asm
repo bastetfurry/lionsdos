@@ -417,7 +417,13 @@ fn_parse:
         sub     al, '@'
         add     si, 2
         mov     cl, al
+        dec     ax                      ; A: to Z:, else no drive
+        cmp     al, 26
+        mov     al, 0xFF
+        jae     .baddrive
+        mov     al, cl
         call    ex_start.drive
+.baddrive:
         mov     bh, al
         mov     al, cl
         jmp     short .setdrive

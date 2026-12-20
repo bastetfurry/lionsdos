@@ -98,6 +98,20 @@ start:  mov     sp, stack_top
         mov     byte [failr], 0
         call    crits
 
+        ; A file whose directory entry cannot be written: no handle stays
+        mov     byte [failw], 1
+        mov     dx, f_leak
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        mov     byte [failw], 0
+        SHOW    'create on protected', cf
+        mov     bx, 5                   ; the first free handle
+        mov     ah, 0x3E
+        int     0x21
+        SHOW    '  close handle 5', ax, cf
+        call    crits
+
         ; With one diskette drive, B: means changing diskettes. A shell
         ; says it has asked (INT 2Fh AX=4A00h). What A: has to write first
         ; cannot be written: Fail.
@@ -324,6 +338,7 @@ new2f:  cmp     ax, 0x4A00
         log_code
 f_one:  db      'ONE.DAT', 0
 f_two:  db      'TWO.DAT', 0
+f_leak: db      'LEAK.DAT', 0
 text:   db      'Written while the disk would not take it.', 13, 10
 TEXTLEN equ     $ - text
 failw:  db      0

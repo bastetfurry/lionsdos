@@ -23,20 +23,12 @@ select: push    bx
         cmp     byte [bx + UNIT.bios], 0xFF
         je      .none
         mov     [dpb], di
-        cmp     byte [di + DPB.stale], 0
+.check: cmp     byte [di + DPB.stale], 0
         jne     .mount
         mov     byte [ioreq + REQ.cmd], 1
         call    diskreq
         cmp     byte [ioreq + REQ.media + 1], 1
         je      .good
-        mov     al, [di + DPB.drive]    ; perhaps: not while there is something
-        mov     ah, 1                   ; to write, that would be lost
-        mov     bx, [bufs]
-.dirty: cmp     [bx], ax
-        je      .good
-        add     bx, 8
-        cmp     bx, [bufs_end]
-        jb      .dirty
 .mount: call    mount
         jc      .out
 .good:  clc
@@ -48,6 +40,37 @@ select: push    bx
         pop     dx
         pop     cx
         pop     bx
+        ret
+
+; Make sure that the disk of [dpb] is in, as select does. For file I/O,
+; whose handles name the DPB. Carry and AX on failure.
+checkdpb:
+        push    bx
+        push    cx
+        push    dx
+        push    di
+        push    es
+        mov     di, [dpb]
+        jmp     select.check
+
+; Does anything wait for the disk of DPB DI: changed buffers, open files?
+; ZF clear if so. Keeps all registers.
+pending:
+        push    ax
+        push    bx
+        mov     al, [di + DPB.drive]
+        mov     ah, 1                   ; drive and "changed"
+        mov     bx, [bufs]
+.dirty: cmp     [bx], ax
+        je      .yes
+        add     bx, 8
+        cmp     bx, [bufs_end]
+        jb      .dirty
+        call    busy                    ; an open file
+        jmp     short .out
+.yes:   or      sp, sp                  ; clears ZF
+.out:   pop     bx
+        pop     ax
         ret
 
 ; Carry and AX = E_DRIVE if there is no drive AL (0 = A:). Keeps all else.
@@ -258,7 +281,21 @@ mount:
         mov     dx, [es:0x29]
         cmp     byte [di + DPB.stale], 0
         jne     .new
+        call    pending                 ; something still for the old disk?
+        jz      .free
+        cmp     byte [es:0x26], 0x29    ; no serial number: cannot tell, so
+        jne     .ok                     ; take it for the same disk
         cmp     ax, [bx + UNIT.serial]
+        jne     .wrong
+        cmp     dx, [bx + UNIT.serial + 2]
+        je      .ok
+.wrong: mov     al, 0x0F                ; invalid disk change: until the
+        xor     cx, cx                  ; right one is back, or Fail
+        xor     dx, dx
+        call    critical
+        jnc     .again
+        ret
+.free:  cmp     ax, [bx + UNIT.serial]
         jne     .new
         cmp     dx, [bx + UNIT.serial + 2]
         jne     .new
@@ -405,6 +442,7 @@ touch:  inc     word [buf_clock]
 dropbufs:
         push    ax
         push    bx
+        mov     word [fcbsft + SFT.dev], 0      ; nor what an FCB remembers
         mov     al, [di + DPB.drive]
         mov     bx, [bufs]
 .next:  cmp     [bx], al

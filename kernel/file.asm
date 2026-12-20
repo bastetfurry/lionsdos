@@ -223,7 +223,10 @@ file_read:
         jmp     device_read
 .file:  mov     ax, [si + SFT.dev]
         mov     [dpb], ax
-        mov     word [io_done], 0
+        call    checkdpb                ; its disk still in?
+        jnc     .in
+        ret
+.in:    mov     word [io_done], 0
         mov     ax, [si + SFT.size]     ; no further than the end
         mov     dx, [si + SFT.size + 2]
         sub     ax, [si + SFT.pos]
@@ -381,7 +384,12 @@ locate: push    cx
         rcr     ax, 1
         loop    .clus
 .rel:   mov     cx, ax                  ; CX = cluster within the file
-        mov     ax, [si + SFT.start]
+        or      dx, dx                  ; past cluster 65535 is past any disk
+        jz      .near
+        mov     ax, E_FULL
+        stc
+        jmp     short .fail
+.near:  mov     ax, [si + SFT.start]
         or      ax, ax
         jnz     .started
         cmp     byte [extend], 0        ; an empty file has no clusters
@@ -401,7 +409,7 @@ locate: push    cx
 .forward:
         jcxz    .here
 .walk:  push    ax
-        call    getfat
+        call    nextclus
         jc      .walkfail
         cmp     ax, 0xFFF8
         jb      .step
@@ -959,11 +967,16 @@ fn_chdir:                               ; 3B
         jne     .nopath
         test    byte [dentry + 11], 0x10
         jz      .nopath
-.set:   mov     al, [cdsdrv]            ; the letter named, after ASSIGN
+.set:   push    ds
+        pop     es
+        mov     di, pathbuf             ; a current directory has at most
+        mov     cx, 67                  ; 66 characters, as in MS-DOS
+        xor     al, al
+        repne   scasb
+        jne     .nopath
+        mov     al, [cdsdrv]            ; the letter named, after ASSIGN
         call    cdsptr
         mov     di, bx
-        push    ds
-        pop     es
         mov     si, pathbuf
         mov     cx, 67
         rep     movsb

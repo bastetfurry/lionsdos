@@ -209,6 +209,28 @@ class Dos(unittest.TestCase):
             vm.type("a")                    # as in MS-DOS, the prompt does not
             vm.wait_for("Fail? A\n\nA:\\>")  # need the disk
 
+    def test_bad_geometry(self):
+        """A boot sector with no sectors per track, or no heads, is no
+        reason to divide by zero."""
+        for offset in 24, 26:
+            with self.subTest(offset=offset):
+                bad = self.tmp / "bad.img"
+                bad.write_bytes(bytes(720 * 1024))
+                mt("mformat", str(bad), "-f", "720", "::")
+                data = bytearray(bad.read_bytes())
+                data[offset:offset + 2] = b"\0\0"
+                bad.write_bytes(data)
+                img = self.lionsdos(prog="command.com")
+                mt("mdel", str(img), "::AUTOEXEC.BAT")
+                with VM(img, b=bad) as vm:
+                    vm.wait_for("A:\\>")
+                    vm.type(keynames("dir b:\n"))
+                    vm.wait_for("Fail?")
+                    vm.type(keynames("a"))
+                    vm.wait_for("Fail? A")
+                    vm.type(keynames("echo alive\n"))
+                    vm.wait_for("\nalive")
+
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()
@@ -454,6 +476,109 @@ class Dos(unittest.TestCase):
                                 "~  critical errors ax=0001", "~  critical errors ax=0000"])
         self.assertIn("/ONE.DAT ['A'] 43 ", disk)
         self.assertIn("/TWO.DAT ['A'] 43 ", disk)
+
+    def fs_disk(self, img):
+        """Directories to the path length limit, a broken chain, files
+        that may not go, a directory with a dot file in it."""
+        vol = str(img)
+        path = ""
+        for i in range(1, 9):
+            path += f"/DIR{i:05}.EXT"
+            mt("mmd", vol, "::" + path)
+            if i >= 5:
+                (self.tmp / "file").write_bytes(b"level %d" % i)
+                mt("mcopy", vol, self.tmp / "file", f"::{path}/FILE.TXT")
+        path = path[:5 * 13]
+        mt("mmd", vol, "::/DIR00001.EXT/DIR00002.EXT/DIR00003.EXT/DIR00004.EXT/ABCDEFGH.IJ")
+        f = self.tmp / "file"
+        for where, text in ((path[:-13] + "/ABCDEFGH.IJ", b"66 long"),):
+            f.write_bytes(text)
+            mt("mcopy", vol, f, f"::{where}/FILE.TXT")
+        f.write_bytes(pattern(3000))
+        mt("mcopy", vol, f, "::BROKEN.TXT")
+        f.write_bytes(b"x")
+        for name, attr in ("HID.TXT", "+h"), ("SYS.TXT", "+s"):
+            mt("mcopy", vol, f, "::" + name)
+            mt("mattrib", vol, attr, "::" + name)
+        mt("mmd", vol, "::SUB")
+        mt("mmd", vol, "::DOTDIR")
+        mt("mcopy", vol, f, "::DOTDIR/ENV")
+        data = bytearray(pathlib.Path(img).read_bytes())
+        bps, spc = int.from_bytes(data[11:13], "little"), data[13]
+        res, fats = int.from_bytes(data[14:16], "little"), data[16]
+        roots, spf = int.from_bytes(data[17:19], "little"), int.from_bytes(data[22:24], "little")
+        root = (res + fats * spf) * bps
+        first = root + roots * 32
+        def entry(base, name):
+            for off in range(base, base + 16 * 32 * spc, 32):
+                if data[off:off + 11] == name:
+                    return off
+            raise KeyError(name)
+        def setfat(clus, value):
+            for copy in range(fats):
+                at = (res + copy * spf) * bps + clus * 3 // 2
+                old = int.from_bytes(data[at:at + 2], "little")
+                new = (old & 0x000F) | (value << 4) if clus & 1 else (old & 0xF000) | value
+                data[at:at + 2] = new.to_bytes(2, "little")
+        broken = entry(root, b"BROKEN  TXT")
+        setfat(int.from_bytes(data[broken + 26:broken + 28], "little"), 1)
+        dotdir = entry(root, b"DOTDIR     ")
+        clus = int.from_bytes(data[dotdir + 26:dotdir + 28], "little")
+        env = entry(first + (clus - 2) * spc * bps, b"ENV        ")
+        data[env:env + 11] = b".ENV       "
+        pathlib.Path(img).write_bytes(data)
+        return img
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_fs(self):
+        """The edges of the file system, see tests/progs/fs.asm."""
+        kw = dict(prog="fs.bin", data=False)
+        want = self.run_write(self.fs_disk(self.msdos(**kw)), check=False)[0]
+        got = self.run_write(self.fs_disk(self.lionsdos(**kw)), check=False)[0]
+        self.same(["log"], [want], [got])
+
+    def run_change(self, img):
+        """CHANGE.COM: B: changed while a file on it is open; each critical
+        error is answered with the right diskette back in. Returns the log
+        and both diskettes as fsck and mtools see them."""
+        disks = []
+        for name, serial in ("b1", "11111111"), ("b2", "22222222"):
+            disk = self.tmp / f"{name}.img"
+            disk.write_bytes(bytes(720 * 1024))
+            mt("mformat", str(disk), "-f", "720", "-v", name.upper(), "-N", serial, "::")
+            disks.append(disk)
+        blank = disks[1].read_bytes()
+        with VM(img, keep=True, b=disks[0]) as vm:
+            def put(disk):              # as long as a person takes: QEMU's
+                vm.cmd("blockdev-change-medium", device="floppy1", filename=str(disk),
+                       format="raw")    # drives have no change line, DOS
+                time.sleep(2.5)         # trusts a disk for 2 seconds
+            vm.wait_log("CHANGE\n", 60)
+            put(disks[1])
+            vm.type("spc")
+            seen = 0
+            end = time.monotonic() + 60
+            while "END\n" not in (log := vm.log()):
+                if log.count("CRITICAL") > seen:
+                    seen = log.count("CRITICAL")
+                    put(disks[0])
+                    vm.type("spc")
+                self.assertLess(time.monotonic(), end, log)
+                time.sleep(0.2)
+            vm.cmd("quit")
+            vm.proc.wait()
+        return log, self.disk(disks[0]), disks[1].read_bytes() == blank
+
+    def test_change(self):
+        """A diskette changed under an open file: one question for the
+        right one, then all goes there. (MS-DOS 5 in QEMU only reports
+        "sector not found" again and again from then on.)"""
+        log, disk, untouched = self.run_change(self.lionsdos(prog="change.com", data=False))
+        self.assertEqual(log, "create cf=0000\nwrite ax=0BB8 cf=0000\nCHANGE\n"
+                         "CRITICAL ax=000F\nwrite ax=0BB8 cf=0000\nclose cf=0000\n"
+                         "free on B bx=02C3\nEND\n")
+        self.assertIn("::/KEEP.DAT ['A'] 6000 ", disk)
+        self.assertTrue(untouched, "the other diskette was written to")
 
     def write_test(self, prog):
         kw = dict(prog=prog, data=False)

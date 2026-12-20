@@ -367,7 +367,10 @@ timestamp:
 filewrite:
         mov     ax, [si + SFT.dev]
         mov     [dpb], ax
-        mov     word [io_done], 0
+        call    checkdpb                ; its disk still in?
+        jnc     .in
+        ret
+.in:    mov     word [io_done], 0
         mov     [io_left], cx
         and     byte [si + SFT.info], ~0x40     ; changed since opening
         and     byte [si + SFT.info + 1], ~0x40
@@ -448,7 +451,7 @@ filewrite:
 .grow:  cmp     cx, dx
         jae     .enough
         mov     ax, bx
-        call    getfat
+        call    nextclus
         jc      .growfail
         cmp     ax, 0xFFF8
         jb      .linked
@@ -583,6 +586,8 @@ updatesft:
         push    bx
         mov     ax, [si + SFT.dev]
         mov     [dpb], ax
+        call    checkdpb
+        jc      .out
         test    byte [si + SFT.info + 1], 0x40  ; date set by the program
         jnz     .dated
         call    timestamp
@@ -785,6 +790,8 @@ fn_create:                              ; 3C
         mov     byte [newonly], 0
 create: mov     si, dx
 create_si:
+        mov     byte [crmode], 2        ; read and write
+create_mode:                            ; AH=6Ch: as the caller asked
         test    cl, 0x18
         mov     ax, E_ACCESS
         jnz     .fail
@@ -806,7 +813,9 @@ create_si:
         jc      .fail
         call    createfile
         jc      .fail
-        mov     bl, 2
+        call    flushall                ; on the disk before a handle is
+        jc      .fail                   ; given out, or there is none
+        mov     bl, [crmode]
         call    mksft
         jc      .fail
         push    ax
@@ -814,7 +823,7 @@ create_si:
         pop     ax
         mov     [es:di], al
         mov     [bp + R.ax], bx
-        jmp     okflush
+        jmp     ok
 .fail:  jmp     fail
 
 fn_temp:                                ; 5A: DS:DX = directory, gets a name
@@ -923,7 +932,8 @@ fn_extopen:
 .replace:
         mov     word [bp + R.cx], 3
 .make:  mov     byte [newonly], 0
-        jmp     create_si
+        mov     [crmode], bl
+        jmp     create_mode
 .open:  mov     word [bp + R.cx], 1
         mov     al, bl
         mov     dx, si
@@ -1028,11 +1038,7 @@ fn_rmdir:                               ; 3A
         jne     .fail
         test    byte [dentry + 11], 0x10
         jz      .fail
-        mov     bx, [dpb]               ; not while it is the current one
-        mov     al, [bx + DPB.drive]
-        call    cdsptr
-        mov     ax, [dentry + 26]
-        cmp     ax, [bx + CDS.clus]
+        call    curdir                  ; not while it is a current one
         mov     ax, E_CURDIR
         je      .fail
         push    word [dentsec]
@@ -1044,13 +1050,18 @@ fn_rmdir:                               ; 3A
 .next:  call    dir_next
         jc      .end
         mov     al, [es:di]
-        cmp     al, '.'
-        je      .next
         cmp     al, 0xE5
         je      .next
         or      al, al
         jz      .empty
-        mov     ax, E_ACCESS
+        cmp     al, '.'                 ; only . and .. may be there
+        jne     .full
+        mov     ax, [es:di + 1]
+        cmp     ax, '  '
+        je      .next
+        cmp     ax, '. '
+        je      .next
+.full:  mov     ax, E_ACCESS
         jmp     short .fail3
 .end:   cmp     ax, E_NOMORE
         jne     .fail3
@@ -1068,6 +1079,26 @@ fn_rmdir:                               ; 3A
         mov     ax, E_NOPATH
 .fail:  jmp     fail
 
+; Is the directory found some drive's current one, or a SUBST's root? ZF if
+; so. Keeps all but AX and CX.
+curdir: push    bx
+        mov     bx, [lol_cds]
+        mov     cl, [lastdrive]
+        xor     ch, ch
+        mov     ax, [dentry + 26]
+.next:  cmp     ax, [bx + CDS.clus]
+        jne     .skip
+        push    ax
+        mov     ax, [dpb]
+        cmp     ax, [bx + CDS.dpb]
+        pop     ax
+        je      .out
+.skip:  add     bx, CDS_size
+        loop    .next
+        or      sp, sp                  ; clears ZF
+.out:   pop     bx
+        ret
+
 fn_rename:                              ; 56: DS:DX to ES:DI
         mov     si, dx
         call    lookup
@@ -1077,6 +1108,12 @@ fn_rename:                              ; 56: DS:DX to ES:DI
         jne     .fail
         cmp     word [found_dev], 0
         jne     .fail
+        test    byte [dentry + 11], 0x10
+        jz      .notdir
+        call    curdir
+        mov     ax, E_CURDIR
+        je      .fail
+.notdir:
         push    ds                      ; keep all about the old entry
         pop     es
         mov     si, dentry

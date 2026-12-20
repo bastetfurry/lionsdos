@@ -343,7 +343,12 @@ drv_clock:
         adc     dx, 0
         add     ax, 1
         adc     dx, 0
-        mov     cx, dx
+        cmp     dx, 0x18                ; but before midnight, 1800B0h
+        jb      .day
+        cmp     ax, 0xB0
+        jb      .day
+        mov     ax, 0xAF
+.day:   mov     cx, dx
         mov     dx, ax
         mov     ah, 1
         int     0x1A
@@ -429,7 +434,11 @@ drv_block:
         mov     [si + UNIT.spt], ax
         mov     ax, [es:di + 26]
         mov     [si + UNIT.heads], ax
-.known: pop     bx
+.known: cmp     word [si + UNIT.spt], 0 ; a BPB to divide by
+        je      .unknown
+        cmp     word [si + UNIT.heads], 0
+        je      .unknown
+        pop     bx
         pop     ds
         jmp     drv_ok
 .nobpb: ; disks from DOS 1 say what they are in the first byte of the FAT
@@ -656,7 +665,11 @@ disk_xfer:
         div     word [si + UNIT.spt]    ; CX:AX = track, DX = sector - 1
         mov     bx, dx
         mov     dx, cx
+        cmp     dx, [si + UNIT.heads]   ; no cylinder beyond 1023 and none
+        jae     .far                    ; that DIV cannot give
         div     word [si + UNIT.heads]  ; AX = cylinder, DX = head
+        cmp     ax, 1024
+        jae     .far
         mov     ch, al
         mov     cl, ah
         ror     cl, 1
@@ -701,6 +714,8 @@ disk_xfer:
         cmp     ah, 0x10
         je      .err
         mov     al, 12                  ; general failure
+        db      0x3D                    ; cmp ax, imm16: skips the next
+.far:   mov     al, 8                   ; out of reach: sector not found
 .err:   pop     dx
         pop     cx
         pop     bx
