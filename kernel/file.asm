@@ -786,6 +786,7 @@ fn_sethandles:                          ; 67
         jbe     ok
         mov     cx, bx
         add     bx, 15
+        jc      fn_invalid              ; past 0xFFF0, as MS-DOS 5
         push    cx
         mov     cl, 4
         shr     bx, cl

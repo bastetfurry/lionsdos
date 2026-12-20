@@ -375,7 +375,7 @@ def normalize(text):
     def seg(m):
         v = int(m.group(0), 16)
         return "P+%02X" % (v - psp) if 0 <= v - psp < 0x40 else m.group(0)
-    pattern = r"(?:(?<=S=)|(?<=AX=)|(?<=AX,))[0-9A-F]{4}\b|\b[0-9A-F]{4}(?=:)"
+    pattern = r"(?:(?<=S=)|(?<=AX=)|(?<=MOV\tAX,))[0-9A-F]{4}\b|\b[0-9A-F]{4}(?=:)"
     out = []
     for line in text.split("\n"):
         new = re.sub(pattern, seg, line)

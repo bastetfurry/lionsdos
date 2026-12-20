@@ -423,13 +423,13 @@ class Dos(unittest.TestCase):
         self.assertTrue(screen.startswith("over here"), screen)     # leading space stripped
         self.assertIn("1 file(s)", screen)
 
-    def run_write(self, img):
+    def run_write(self, img, check=True):
         with VM(img, keep=True) as vm:
             log = vm.wait_log("END\n", 60)
             time.sleep(0.5)
             vm.cmd("quit")
             vm.proc.wait()
-        return log, self.disk(img)
+        return log, self.disk(img) if check else None
 
     @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
     def test_write(self):
@@ -438,6 +438,22 @@ class Dos(unittest.TestCase):
     @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
     def test_fcb(self):
         self.write_test("fcb.bin")
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_hostile(self):
+        """Disk errors, critical error handlers and TSRs that call DOS. After
+        a failed write MS-DOS 5 forgets the data; we keep it and write it
+        when the disk takes it (the lines starting with ~)."""
+        kw = dict(prog="hostile.bin", data=False)
+        want = self.run_write(self.msdos(**kw), check=False)[0]
+        log, disk = self.run_write(self.lionsdos(**kw))
+        ours = [l for l in log.splitlines() if l.startswith("~")]
+        self.same(["log"], ["\n".join(l for l in want.splitlines() if not l.startswith("~"))],
+                  ["\n".join(l for l in log.splitlines() if not l.startswith("~"))])
+        self.assertEqual(ours, ["~commit cf=0001", "~commit again cf=0000", "~close cf=0000",
+                                "~  critical errors ax=0001", "~  critical errors ax=0000"])
+        self.assertIn("/ONE.DAT ['A'] 43 ", disk)
+        self.assertIn("/TWO.DAT ['A'] 43 ", disk)
 
     def write_test(self, prog):
         kw = dict(prog=prog, data=False)

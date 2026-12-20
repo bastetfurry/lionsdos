@@ -162,7 +162,9 @@ swapdisk:
         mov     bx, [bufs]
 .flush: cmp     [bx], al
         jne     .clean
-        call    flushbuf
+        push    ax                      ; what fails stays changed, to be
+        call    flushbuf                ; written when the diskette is back
+        pop     ax
 .clean: add     bx, 8
         cmp     bx, [bufs_end]
         jb      .flush
@@ -172,7 +174,9 @@ swapdisk:
         mov     dh, 0
         mov     dl, al
         mov     ax, 0x4A00
+        push    es
         int     0x2F
+        pop     es
         pop     ax
         inc     cx
         jz      .asked
@@ -544,6 +548,8 @@ critical:
         mov     di, ax                  ; DI = error
         add     ax, 19
         mov     [errcode], ax
+        mov     word [erraction], 0x0B07 ; media, retry after intervention
+        mov     byte [errlocus], 2      ; block device
         mov     si, [dpb]
         mov     al, [si + DPB.drive]
         mov     [errdrive], al

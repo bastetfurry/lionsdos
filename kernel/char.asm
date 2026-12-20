@@ -252,6 +252,8 @@ getc:   push    bx
         jc      .file
 .wait:  call    peekc
         jnz     .ready
+        cmp     sp, disk_stack          ; INT 28h only on the character stack:
+        jbe     .wait                   ; a TSR there may use the disk stack
         call    far [idle_ptr]
         jmp     .wait
 .ready: push    ds

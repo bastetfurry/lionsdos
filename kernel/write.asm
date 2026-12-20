@@ -37,7 +37,6 @@ flushbuf:
         push    es
         push    word [dpb]
         push    ax
-        mov     byte [bx + 1], 0
         mov     al, DPB_size
         mul     byte [bx]
         add     ax, [dpbs]
@@ -76,7 +75,8 @@ flushbuf:
 .fail:  pop     cx                      ; AX keeps the error
         stc
         jmp     short .out
-.done:  pop     ax
+.done:  mov     byte [bx + 1], 0        ; changed until all copies are written
+        pop     ax
         clc
 .out:   pop     word [dpb]
         pop     es

@@ -2,6 +2,7 @@
 ; INT 21h entry, dispatch and exit.
 
 int21_entry:
+        cli                             ; also when CALL 5 or Ctrl-C come here
         cld
 %ifdef TRACE                            ; nasm -DTRACE: each call's AX and BX to
         push    ax                      ; QEMU's debug port E9h, for finding out
@@ -48,15 +49,15 @@ int21_entry:
         mov     si, sp
         mov     [user_ss], bx
         mov     [user_sp], si
+        mov     di, err_stack           ; a critical error handler may ask
+        cmp     byte [criterr], 0       ; for more than 01h-0Ch (30h, 59h):
+        jne     .switch                 ; the disk stack is still in use
         mov     di, disk_stack
         cmp     ah, 0x0C
         ja      .switch
         or      ah, ah
         jz      .switch
         mov     di, char_stack
-        cmp     byte [criterr], 0
-        je      .switch
-        mov     di, err_stack
 .switch:
         mov     ax, ds
         mov     ss, ax
@@ -221,13 +222,18 @@ functions:
 
 ; CALL 5 arrives through a jump at INT 30h with a far return address on top
 ; of a near one: turn that into an INT 21h frame, function number in CL.
+; All registers but AH reach the function, as in MS-DOS.
 cpm_entry:
-        pop     ax                      ; offset within the PSP, not needed
-        pop     ax                      ; caller's segment
-        pop     bx                      ; where CALL 5 returns to
-        pushf
+        push    bp
+        mov     bp, sp
         push    ax
-        push    bx
+        mov     ax, [bp + 6]            ; where CALL 5 returns to, in place
+        mov     [bp + 2], ax            ; of the offset within the PSP
+        pushf
+        pop     ax
+        mov     [bp + 6], ax
+        pop     ax
+        pop     bp
         cmp     cl, 0x24
         ja      .bad
         mov     ah, cl
