@@ -44,7 +44,7 @@ SUBST = el(["subst", "subst e: b:\\sub", "subst"]) + [
                                      "subst e: \"b:\\sub\"", "subst", "subst e: /d"])
 
 JOIN = el(["join", "join b: a:\\mnt"]) + ["a:"] + el(["join b: a:\\mnt", "join"]) + [
-    "dir /b a:\\mnt", "dir b:", "cd mnt", "cd", "cd sub", "cd", "dir /b", "type s.txt",
+    "dir /b a:\\mnt", "dir b:", "cd mnt", "cd", "cd sub", "cd", "dir /b", "type s.txt", "t /F s.txt",
     "cd \\", "md a:\\mnt\\new", "dir /b a:\\mnt", "copy a:\\mnt\\root.txt a:\\mnt\\data\\r2.txt",
     "join b: /d", "join", "dir /b b:\\", "dir /b a:\\mnt"] + el([
     "join b: a:\\command.com", "join b: a:\\", "join b: a:\\autoexec.bat\\x"]) + [

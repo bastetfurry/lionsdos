@@ -274,6 +274,30 @@ start:  mov     sp, stack_top
         int     0x21
         SHOW    'parse wild', al
 
+        ; AH=05h goes where handle 4 goes
+        mov     dx, f_prn
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        mov     bx, ax
+        mov     cx, 4
+        mov     ah, 0x46
+        int     0x21
+        SHOW    'dup to 4', cf
+        mov     dl, 'P'
+        mov     ah, 0x05
+        int     0x21
+        mov     dl, 'Q'
+        mov     ah, 0x05
+        int     0x21
+        mov     ax, 0x4202
+        xor     cx, cx
+        xor     dx, dx
+        int     0x21
+        SHOW    'printed', ax
+        mov     ah, 0x3E
+        int     0x21
+
         mov     ah, 0x0D
         int     0x21
         LOG     'END', 10
@@ -351,6 +375,7 @@ f_bighdr: db    'BIGHDR.EXE', 0
 f_al:   db      'AL.EXE', 0
 f_slash: db     'a:x/', 0
 f_all:  db      '*.*', 0
+f_prn:  db      'PRN.TXT', 0
 badnames: db    'A+B.TXT', 0, 'A|B.TXT', 0, 'A=B', 0, 'A;B', 0, 'A,B', 0, 'A[B]', 0
         db      '.A', 0, 'SUB\\', 0, 'A"B', 0, 'NUL:', 0, 'NUL.X', 0, 'A:NUL:', 0, 0
 f_wild: db      'ABCDEFGHI*.T', 13

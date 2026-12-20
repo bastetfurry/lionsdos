@@ -281,9 +281,12 @@ fcb_load:
         mov     [si + SFT.info], ax
         test    al, 0x80
         jnz     .device
-        mov     al, [es:di]
+        mov     al, [es:di]             ; opening put the disk's own drive
+        dec     ax                      ; there: not through JOIN or ASSIGN
+        jns     .drive                  ; again
+        inc     ax
         call    drvnum
-        push    es
+.drive: push    es
         push    di
         call    select
         pop     di
