@@ -164,10 +164,11 @@ def attributes(disk):
 
 
 def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
-            snap=False, extra=None):
+            snap=False, extra=None, normalize=None):
     """Both systems, the same commands on the same disk: the same output for
     each command, and the same disk afterwards. extra("ms") and extra("ours"):
-    more arguments for each one's QEMU."""
+    more arguments for each one's QEMU. normalize: applied to both outputs
+    before comparing, for wording that need not match."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         theirs, ours = tmp / "theirs.img", tmp / "ours.img"
@@ -182,6 +183,8 @@ def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
             want, got = want.result(), got.result()
         for command, w, g in zip(commands, want, got):
             with test.subTest(command=command):
+                if normalize:
+                    w, g = normalize(w), normalize(g)
                 test.assertEqual(g, w)
         test.assertEqual(state(ours), state(theirs))
         return want, got

@@ -153,13 +153,18 @@ startup:
         xor     di, di
 .env:   cmp     byte [si], 0
         je      .envend
+        mov     cx, di                  ; where this one starts
 .char:  cmp     di, dx
-        jae     .envend
+        jae     .cut
         lodsb
         stosb
         or      al, al
         jnz     .char
         jmp     .env
+.cut:   xchg    cx, di                  ; one that does not fit goes, so
+        sub     cx, di                  ; that two zeros end the rest
+        xor     al, al
+        rep     stosb
 .envend:
         mov     es, bx                  ; the old copy is ours to free
         mov     ah, 0x49
@@ -352,6 +357,9 @@ dispatch:
         je      .external
         cmp     byte [si], '.'          ; "CD.." and "ECHO." but not "DIR.COM"
         jne     .internal
+        mov     di, w_echo              ; and "ECHO.ON" too (MS-DOS)
+        call    isword
+        je      .internal
         mov     al, [si + 1]
         call    isletter
         je      .external

@@ -41,10 +41,12 @@ fn_keep:                                ; 31: DX = paragraphs to keep
 .size:  mov     ax, [cur_psp]
         call    mem_resize
         mov     bl, 1
-        jmp     short endprog
+        jmp     endprog
 
 ; Ctrl-C: undo the running call and let INT 23h decide
 ctrl_c: mov     al, 3
+        cmp     byte [criterr], 0       ; inside INT 24h it is just a key:
+        jne     ret_al                  ; the handler must answer
         call    echo
         call    crlf
         mov     word [line_left], 0

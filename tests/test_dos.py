@@ -234,6 +234,30 @@ class Dos(unittest.TestCase):
                     vm.type(keynames("echo alive\n"))
                     vm.wait_for("\nalive")
 
+    def test_critical_ctrl_c(self):
+        """Ctrl-C at "Abort, Retry, Fail?" is no answer: the question stays,
+        and the next disk error asks again."""
+        bad = self.tmp / "bad.img"
+        bad.write_bytes(bytes(720 * 1024))
+        mt("mformat", str(bad), "-f", "720", "::")
+        data = bytearray(bad.read_bytes())
+        data[24:26] = b"\0\0"
+        bad.write_bytes(data)
+        img = self.lionsdos(prog="command.com")
+        mt("mdel", str(img), "::AUTOEXEC.BAT")
+        with VM(img, b=bad) as vm:
+            vm.wait_for("A:\\>")
+            vm.type(keynames("dir b:\n"))
+            vm.wait_for("Fail?")
+            vm.type("ctrl+c")
+            time.sleep(1)
+            vm.type(keynames("a"))
+            vm.wait_for("Fail? A")
+            vm.type(keynames("cls\ndir b:\n"))
+            vm.wait_for("Fail?")
+            vm.type(keynames("a"))
+            vm.wait_for("Fail? A")
+
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()

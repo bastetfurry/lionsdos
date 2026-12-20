@@ -22,6 +22,9 @@ errputs:                                ; the same to standard error
         push    dx
         mov     bx, 2
         jmp     short puts.go
+putline:                                ; the same, then a new line
+        call    puts
+        jmp     crlf
 puts:   push    ax
         push    bx
         push    cx
@@ -203,13 +206,13 @@ skipdelim:
 .end:   dec     si
         ret
 
-; Letters at SI in upper case to word11, at most 10; SI moves behind them.
+; Letters at SI in upper case to word11, at most 11; SI moves behind them.
 ; Keeps BX.
 getword:
         push    di
         mov     di, word11
         mov     byte [di], 0
-        mov     cx, 10
+        mov     cx, 11                  ; one more than any command has:
 .next:  mov     al, [si]
         call    upper
         cmp     al, 'A'
@@ -226,9 +229,8 @@ getword:
         jb      .ok
         cmp     al, '9'
         jbe     .notword
-.ok:    jcxz    .done
-        mov     byte [di], 0
-.done:  pop     di
+.ok:    mov     byte [di], 0            ; a longer word is no command
+        pop     di
         ret
 .notword:
         cmp     al, '['

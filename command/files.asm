@@ -298,6 +298,23 @@ cmd_copy:
         jmp     needparam
 .given: mov     di, fname               ; destination, may be missing
         call    .token
+        push    si                      ; "*.TXT ALL.TXT" joins them too
+        cmp     byte [concat], 0
+        jne     .notone
+        cmp     byte [fname], 0
+        je      .notone
+        mov     si, fname
+        call    iswild
+        je      .notone
+        mov     si, pname
+        call    iswild
+        jne     .notone
+        mov     si, fname
+        call    isdir
+        jnc     .notone
+        mov     byte [concat], 1
+.notone:
+        pop     si
         cmp     byte [mode], 0
         jne     .mode
         cmp     byte [concat], 0        ; joined files are taken as text
@@ -349,9 +366,21 @@ cmd_copy:
         call    upper
         cmp     al, 'V'
         je      .swret
-        mov     [mode], al              ; A or B
+        cmp     al, 'A'
+        je      .ab
+        cmp     al, 'B'
+        jne     .badsw
+.ab:    mov     [mode], al
         cmp     al, al
 .swret: ret
+.badsw: mov     al, [si - 1]            ; anything else: nothing is
+        push    ax                      ; copied; the switch as typed
+        mov     si, m_badswitch
+        call    puts
+        pop     ax
+        call    putc
+        call    crlf
+        jmp     mainloop
 .token: call    skipdelim
         call    .switch
         je      .token
@@ -419,22 +448,11 @@ copyone:
         jc      .fail
         test    dl, 0x80
         jnz     .device
-        mov     si, path2               ; onto itself?
-        mov     di, temp
-        mov     ah, 0x60
-        int     0x21
-        mov     si, iobuf
-        mov     di, line
-        mov     ah, 0x60
-        int     0x21
+        call    truedest                ; onto itself?
         jc      .device
-        mov     si, temp
-.cmp:   lodsb
-        cmp     al, [di]
-        lea     di, [di + 1]
+        mov     si, path2
+        call    samefile
         jne     .device
-        or      al, al
-        jnz     .cmp
         mov     bx, [hin]
         mov     ah, 0x3E
         int     0x21
@@ -478,10 +496,9 @@ copyone:
         inc     word [count]
         clc
         ret
-.full:  mov     dx, iobuf
+.full:  mov     dx, iobuf               ; SI = why
         mov     ah, 0x41
         int     0x21
-        mov     si, m_full
         jmp     short .say
 .cannotpop:
         popf
@@ -556,10 +573,11 @@ copyfirst:
 .mode:  mov     [cols], dl
         jmp     short copydata.read
 
-; All of [hin] to [hout]. Carry if the disk is full.
+; All of [hin] to [hout]. Carry and SI = the message if the disk is full or
+; the source cannot be read.
 copydata:
         call    copyfirst
-.have:  jc      .end
+.have:  jc      .rderr
         or      ax, ax
         jz      .end
         jmp     short .got
@@ -568,7 +586,7 @@ copydata:
         cmp     ax, [bufsize]
         jb      .end
 .more:  call    .read
-        jc      .end
+        jc      .rderr
         or      ax, ax
         jz      .end
 .got:   mov     [got], ax
@@ -620,7 +638,10 @@ copydata:
         test    dl, 0x80
         jnz     .wrote
 .fail:  pop     ax
+        mov     si, m_full
         stc
+        ret
+.rderr: mov     si, m_readerror         ; not a short copy that looks fine
         ret
 
 ; Join the sources at pname to fname
@@ -638,22 +659,21 @@ copyjoin:
         mov     di, iobuf
         call    strcpy
 .open:  mov     byte [appending], 0
+        call    truedest
         mov     si, pname               ; "copy a+b" appends to a
-        mov     di, iobuf
         mov     [srcs], si
-.cmp:   lodsb
-        cmp     al, [di]
-        lea     di, [di + 1]
+        call    samefile
         jne     .create
-        or      al, al
-        jnz     .cmp
-        mov     [srcs], si
         mov     dx, iobuf
         mov     ax, 0x3D01
         int     0x21
         jc      .create
-        mov     byte [appending], 1
         mov     [hout], ax
+        mov     si, pname
+        call    putline
+        mov     [srcs], si              ; behind it
+        mov     byte [appending], 1
+        mov     ax, [hout]
         mov     bx, ax
         xor     cx, cx
         xor     dx, dx
@@ -710,14 +730,20 @@ copyjoin:
         mov     word [count], 1
         clc
         ret
-.full:  mov     bx, [hout]
+.full:  mov     bx, [hout]              ; SI = why
         mov     ah, 0x3E
         int     0x21
-        mov     si, m_full
 .say:   call    puts
         stc
         ret
-.one:   call    opensource
+.one:   mov     si, path2
+        call    putline
+        mov     si, path2
+        call    samefile                ; the destination, emptied already
+        jne     .open1
+        mov     si, m_lost
+        jmp     short .lost
+.open1: call    opensource
         jc      .skip                   ; missing parts are left out
         call    copydata
         pushf
@@ -726,7 +752,35 @@ copyjoin:
         int     0x21
         popf
         ret
+.lost:  call    puts
 .skip:  clc
+        ret
+
+; The true name of the destination iobuf to line; carry if it has none
+truedest:
+        mov     si, iobuf
+        mov     di, line
+        mov     byte [di], 0
+        mov     ah, 0x60
+        int     0x21
+        ret
+
+; ZF set if file SI is the destination, whose true name is in line
+samefile:
+        mov     di, temp
+        mov     ah, 0x60
+        int     0x21
+        jc      .no
+        mov     si, temp
+        mov     di, line
+.cmp:   lodsb
+        cmp     al, [di]
+        lea     di, [di + 1]
+        jne     .ret
+        or      al, al
+        jnz     .cmp
+.ret:   ret
+.no:    or      sp, sp                  ; not the same
         ret
 
 ; ---- DIR ---------------------------------------------------------------
@@ -1203,7 +1257,7 @@ setenv: mov     es, [rseg]
         or      al, al
         jnz     .mchar
         jmp     .move
-.moved: mov     byte [di], 0
+.moved: mov     word [di], 0            ; two: also when none are left
         pop     ds
         pop     si
 .new:   cmp     byte [bx], 0

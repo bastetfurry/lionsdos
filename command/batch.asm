@@ -14,7 +14,29 @@ popctx: push    es
         mov     bx, [es:C_PREV]
         mov     cx, [es:C_TYPE]
         mov     ch, [es:C_ECHO]
-        mov     ah, 0x49
+        cmp     cl, 2                   ; a pipe: its file goes with it,
+        jne     .free                   ; however it ends
+        push    ax
+        push    dx
+        push    si
+        push    bx
+        push    es
+        push    cs
+        pop     es
+        call    endredir                ; never delete an open file
+        pop     ds
+        mov     dx, C_TEXT
+        mov     ah, 0x41
+        int     0x21
+        push    ds
+        pop     es
+        push    cs
+        pop     ds
+        pop     bx
+        pop     si
+        pop     dx
+        pop     ax
+.free:  mov     ah, 0x49
         int     0x21
         pop     es
         mov     [es:r_ctx], bx
@@ -83,6 +105,7 @@ startbatch:
         mov     word [es:C_TYPE], 0
         mov     word [es:C_POS], 0
         mov     word [es:C_POS + 2], 0
+        mov     byte [es:C_SKIP], 0
         push    si
         mov     si, fname
         mov     di, C_PATH
@@ -202,14 +225,30 @@ readline:
         mov     cx, 256
         mov     ah, 0x3F
         int     0x21
-        push    ax
+        jnc     .read
+        xor     ax, ax                  ; unreadable: the end
+.read:  push    ax
         mov     ah, 0x3E
         int     0x21
         pop     cx
         mov     si, iobuf
         mov     di, si
         jcxz    .end
-        cmp     byte [si], 0x1A
+        cmp     byte [es:C_SKIP], 0
+        je      .line
+.rest:  lodsb                           ; the rest of an overlong line is
+        cmp     al, 10                  ; no line of its own (MS-DOS)
+        loopne  .rest
+        pushf
+        mov     ax, si
+        sub     ax, iobuf
+        add     [es:C_POS], ax
+        adc     word [es:C_POS + 2], 0
+        popf
+        jne     readline
+        mov     byte [es:C_SKIP], 0
+        jmp     readline
+.line:  cmp     byte [si], 0x1A
         je      .end
 .next:  lodsb
         cmp     al, 10
@@ -221,6 +260,7 @@ readline:
         mov     [di], al
         inc     di
 .skip:  loop    .next
+        mov     byte [es:C_SKIP], 1     ; no end in sight
         jmp     short .done
 .eof:   dec     si
 .done:  mov     byte [di], 0
@@ -470,6 +510,10 @@ cmd_if: mov     byte [negate], 0
         jmp     puts
 .errorlevel:
         call    skipdelim
+        mov     al, [si]                ; no number: false, quietly (MS-DOS)
+        sub     al, '0'
+        cmp     al, 9
+        ja      .no
         xor     bx, bx
 .digit: mov     al, [si]
         sub     al, '0'
@@ -527,11 +571,13 @@ cmd_echo:
         or      al, al
         jz      .state
         call    skipblank_echo
+        jc      .text
         cmp     byte [si], 0
         je      .state
         push    si
         call    skipblank
         call    getword
+        call    skipblank               ; "ECHO OFF " is OFF too
         cmp     byte [si], 0
         pop     si
         jne     .text
@@ -562,7 +608,8 @@ onoff:  mov     si, m_on                ; AL = 1 or 0
         mov     si, m_off
 .say:   call    puts
         jmp     crlf
-skipblank_echo:                         ; one separator after ECHO is dropped
+skipblank_echo:                         ; one separator after ECHO is dropped;
+                                        ; carry after a dot
         mov     al, [si]
         cmp     al, '.'
         je      .text
@@ -576,8 +623,9 @@ skipblank_echo:                         ; one separator after ECHO is dropped
         jne     .ret
         mov     si, m_nothing
 .ret:   ret
-.text:  inc     si                      ; "ECHO." always prints a line
-        cmp     byte [si], 0
+.text:  inc     si                      ; "ECHO." always prints a line,
+        cmp     byte [si], 0            ; even "ECHO.ON" (carry: text)
+        stc
         jne     .ret
         add     sp, 2
         jmp     crlf
@@ -646,7 +694,7 @@ findpipe:
 .found: clc
         ret
 
-; "a | b" becomes three lines: a>file, <file b, del file
+; "a | b" becomes two lines, a>file and <file b; the file goes with them
 makepipe:
         mov     byte [di], 0
         inc     di
@@ -685,7 +733,13 @@ makepipe:
         call    memctx
         pop     si
         jc      .nomem
-        mov     byte [es:C_QUIET], 1
+        mov     word [es:C_TYPE], 0x0102 ; a pipe, quiet
+        push    si
+        mov     si, path1               ; its file comes first
+        call    strcpy
+        inc     di
+        mov     [es:C_POS], di
+        pop     si
         call    strcpy
         mov     al, '>'
         call    .file
@@ -696,11 +750,6 @@ makepipe:
         stosb
         mov     si, [args]
         call    strcpy
-        call    .eol
-        mov     si, m_del
-        call    strcpy
-        mov     al, ' '
-        call    .file
         call    .eol
         jmp     memctx_end
 .nomem: mov     si, m_nomem

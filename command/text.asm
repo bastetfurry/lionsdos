@@ -22,7 +22,6 @@ m_all:          db '*.*', 0
 m_prompt:       db '$P$G', 0
 m_version:      db 'LionsDOS 0.2', 0
 m_pipefile:     db 'PIPE0.TMP', 0
-m_del:          db 'DEL', 0
 m_days:         db 'Sun', 0, 'Mon', 0, 'Tue', 0, 'Wed', 0, 'Thu', 0, 'Fri', 0, 'Sat', 0
 m_on:           db 'on', 0
 m_off:          db 'off', 0
@@ -52,6 +51,8 @@ m_denied:       db 'Access denied', 13, 10, 0
 m_needparam:    db 'Required parameter missing', 13, 10, 0
 m_dupname:      db 'Duplicate file name or file not found', 13, 10, 0
 m_itself:       db 'File cannot be copied onto itself', 13, 10, 0
+m_lost:         db 'Content of destination lost before copy', 13, 10, 0
+m_badswitch:    db 'Invalid switch - /', 0
 m_full:         db 'Insufficient disk space', 13, 10, 0
 m_readerror:    db 'Read error', 13, 10, 0
 m_copied:       db ' file(s) copied', 13, 10, 0
@@ -99,6 +100,7 @@ files_end:                              ; those before take file names
         command 'CALL', cmd_call
         command 'FOR', cmd_for
         command 'SHIFT', cmd_shift
+w_echo:                                 ; (its name, for the dispatcher)
         command 'ECHO', cmd_echo
         command 'PAUSE', cmd_pause
         command 'REM', cmd_rem

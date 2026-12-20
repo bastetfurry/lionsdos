@@ -19,6 +19,7 @@ C_PATH  equ     8                       ; file
 C_ARGS  equ     88                      ; %0-%9..., each ending in 0, then 0
 C_TEXT  equ     8                       ; memory: lines, then 0
 C_ECHO  equ     304                     ; file: ECHO state to go back to
+C_SKIP  equ     305                     ; file: in the rest of a long line
 C_SIZE  equ     320
 
 F_PERM  equ     1                       ; started with /P: cannot EXIT
@@ -307,7 +308,7 @@ args:           resw 1
 srcs:           resw 1
 dest:           resw 1
                 alignb 2
-word11:         resb 10
+word11:         resb 12
 fcb1:           resb 40
 fcb2:           resb 40
 dta:            resb 44
