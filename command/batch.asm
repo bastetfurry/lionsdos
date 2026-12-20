@@ -710,10 +710,11 @@ makepipe:
         inc     di
         mov     [args], di
         push    si
+        mov     bl, 0                   ; BL = 1: the root of this drive
         mov     di, e_temp              ; %TEMP%, or the root directory
         call    getenv
         mov     si, path1
-        jc      .root
+        jc      .nodir
 .dir:   mov     al, [es:di]
         mov     [si], al
         or      al, al
@@ -724,22 +725,38 @@ makepipe:
         jb      .dir
 .dirend:
         cmp     si, path1
-        je      .root
+        je      .nodir
         cmp     byte [si - 1], '\'
         je      .name
-.root:  mov     byte [si], '\'
+        mov     byte [si], '\'
         inc     si
-.name:  push    cs
-        pop     es
-        mov     di, si
-        mov     si, m_pipefile
-        call    strcpy
-        mov     es, [rseg]
-        inc     byte [es:r_pipe]
-        mov     al, [es:r_pipe]
-        and     al, 15
+        jmp     short .name
+.nodir: mov     bl, 1                   ; with its letter: the command may
+        mov     ah, 0x19                ; change drives
+        int     0x21
         add     al, 'A'
-        mov     [di - 5], al
+        mov     si, path1
+        mov     [si], al
+        mov     word [si + 1], ':\'
+        add     si, 3
+.name:  mov     byte [si], 0
+        push    cs
+        pop     es
+        push    bx                      ; a name of its own: a COMMAND /C
+        mov     dx, path1               ; inside a pipe makes pipes too
+        xor     cx, cx
+        mov     ah, 0x5A
+        int     0x21
+        pop     bx
+        jnc     .made
+        or      bl, bl
+        jz      .nodir                  ; no use of %TEMP%: the root
+        pop     si
+        mov     si, m_cannotcreate
+        jmp     puts
+.made:  mov     bx, ax
+        mov     ah, 0x3E
+        int     0x21
         call    memctx
         pop     si
         jc      .nomem

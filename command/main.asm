@@ -89,7 +89,6 @@ mainloop:
         jz      .keyboard
         jmp     leave
 .keyboard:
-        mov     byte [es:r_pipe], 0
         mov     al, [es:r_flags]
         and     byte [es:r_flags], ~F_EMPTY
         cmp     byte [es:r_echo], 0
@@ -297,7 +296,8 @@ cmd_exit:
         test    byte [es:r_flags], F_PERM
         jz      leave
         ret
-leave:  call    popall
+leave:  call    endredir                ; "EXIT > FILE" leaves nothing open
+        call    popall
         mov     es, [rseg]
         mov     ax, [es:r_parent]
         mov     [es:0x16], ax
@@ -631,6 +631,26 @@ resolve:
 
 ; Take <, > and >> out of the line at SI and apply them. Carry on failure.
 redirect:
+        push    si                      ; no command, only "> file": MS-DOS
+.scan:  lodsb                           ; opens nothing
+        or      al, al
+        jz      .bare
+        call    isblank
+        je      .scan
+        cmp     al, '<'
+        je      .skip
+        cmp     al, '>'
+        jne     .command
+        cmp     byte [si], '>'
+        jne     .skip
+        inc     si
+.skip:  call    .name
+        jmp     .scan
+.bare:  pop     si
+        stc
+        ret
+.command:
+        pop     si
         push    si
         mov     di, si                  ; what remains
         xor     ah, ah                  ; inside quotes?

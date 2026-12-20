@@ -937,6 +937,8 @@ cmd_dir:
         mov     si, m_free
         jmp     puts
 .none:  pop     dx
+        test    byte [sw], S_BARE       ; bare: not a word, as MS-DOS 5
+        jnz     .ret
         mov     si, m_notfound
         jmp     puts
 .ret:   ret
@@ -1470,6 +1472,9 @@ cmd_ctty:
         xor     dh, dh
         mov     ax, 0x4401
         int     0x21
+        push    bx                      ; "CTTY COM1 > NUL": no old handle
+        call    endredir                ; may come back over it later
+        pop     bx
         xor     cx, cx
 .dup:   mov     ah, 0x46
         int     0x21

@@ -44,7 +44,6 @@ r_child:        db 0                    ; a program is running
 r_break:        db 0                    ; Ctrl-C was pressed
 r_in:           db 0xFF                 ; handle table entries put aside
 r_out:          db 0xFF
-r_pipe:         db 0
 r_buf:          dw 0                    ; TRANS's big buffer, freed if lost
 
 ; TRANS jumps here to run the program DS:DX
