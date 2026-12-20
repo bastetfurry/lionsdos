@@ -17,6 +17,26 @@ t_entry:                                ; BX = segment of RES
         xor     al, al
         rep     stosb
         mov     [rseg], bx
+        push    ds
+        mov     ds, bx
+        xor     ax, ax
+        xchg    ax, [r_buf]             ; a buffer Ctrl-C left behind
+        or      ax, ax
+        jz      .nobuf
+        mov     es, ax
+        mov     ah, 0x49
+        int     0x21
+        push    cs
+        pop     es
+.nobuf: pop     ds
+        push    bx
+        mov     bx, 19                  ; and files it left open: between
+.close: mov     ah, 0x3E                ; commands we have none past 4
+        int     0x21
+        dec     bx
+        cmp     bx, 5
+        jae     .close
+        pop     bx
         mov     dx, dta
         mov     ah, 0x1A
         int     0x21

@@ -2,11 +2,12 @@
 """COMMAND.COM's edges, compared with MS-DOS 5's: the same commands give the
 same screen, and the work disk ends up the same. Wording may differ: MS-DOS
 says "Content of destination lost" three times, we once."""
-import pathlib, re, sys, tempfile, unittest
+import pathlib, re, sys, tempfile, time, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
 from reference import mt
 from test_dos import MSDOS5
+from vm import VM, keynames
 
 
 def disk(path):
@@ -71,6 +72,27 @@ class Command(unittest.TestCase):
             out = reference.run(reference.lionsdos(tmp, []), work, ["ours", "echo alive"])
         self.assertIn("still here", out[0])
         self.assertEqual(out[1], "alive")
+
+    def test_break_leaks(self):
+        """Ctrl-C in the middle of TYPE and COPY, again and again: no file
+        stays open, no memory stays taken."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            big = tmp / "BIG.TXT"
+            big.write_bytes(b"".join(b"line %d of a long file\r\n" % i for i in range(4000)))
+            boot = reference.lionsdos(tmp, [big, "mem"])
+            with VM(boot) as vm:
+                vm.wait_for("A:\\>")
+                for command in ["type big.txt", "copy big.txt con"] * 12:
+                    vm.type(keynames("cls\n" + command + "\n"))
+                    time.sleep(0.4)
+                    vm.type("ctrl+c")
+                    reference.settle(vm)
+                vm.type(keynames("cls\ntype autoexec.bat\nmem\n"))
+                screen = vm.wait_for("largest", 30)
+        self.assertNotIn("not found", screen)
+        self.assertNotIn("Too many", screen)
+        return screen
 
     def test_copy(self):
         self.compare(COPY)

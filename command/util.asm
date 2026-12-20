@@ -409,6 +409,10 @@ bigalloc:
         int     0x21
         jc      .ret
         mov     [bufseg], ax
+        push    es                      ; Ctrl-C may leave it behind: RES
+        mov     es, [rseg]              ; knows it
+        mov     [es:r_buf], ax
+        pop     es
         mov     cx, cs
         sub     cx, ax
         jbe     .none
@@ -435,6 +439,11 @@ bigfree:
         mov     es, [bufseg]
         mov     ah, 0x49
         int     0x21
+        pop     es
+bigkept:                                ; done with it either way
+        push    es
+        mov     es, [rseg]
+        mov     word [es:r_buf], 0
         pop     es
         ret
 

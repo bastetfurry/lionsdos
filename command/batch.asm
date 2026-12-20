@@ -663,6 +663,7 @@ memctx: call    bigalloc
 .ret:   ret
 ; Finish it at ES:DI and make it the current one
 memctx_end:
+        call    bigkept                 ; it lives on as the context
         xor     al, al
         stosb
         mov     bx, di
