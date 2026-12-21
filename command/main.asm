@@ -250,7 +250,12 @@ envoption:
         mov     word [envparas], ENVSIZE / 16
         mov     es, [rseg]
         mov     si, 0x81
-.next:  mov     al, [es:si]
+        mov     cl, [es:0x80]           ; a tail need not end in CR
+        xor     ch, ch
+        add     cx, si
+.next:  cmp     si, cx
+        jae     .ret
+        mov     al, [es:si]
         inc     si
         cmp     al, 13
         je      .ret

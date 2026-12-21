@@ -246,6 +246,7 @@ st_text:
 .careful:
         mov     dx, 0x3DA
         mov     ah, bh
+        pushf                           ; as the caller had them after
         cli
 .in:    in      al, dx                  ; start of a horizontal retrace
         test    al, 1
@@ -261,7 +262,7 @@ st_text:
         test    al, 1
         jz      .not2
         mov     [es:di + 1], ah
-        sti
+        popf
         jmp     short .advance
 .slow:  push    ax
         call    setcursor

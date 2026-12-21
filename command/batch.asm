@@ -794,6 +794,10 @@ cmd_for:
         cmp     al, '%'
         jne     .syntax
         lodsb
+        or      al, al                  ; "FOR %" and "FOR % IN": no letter
+        jz      .syntax
+        call    isblank
+        je      .syntax
         mov     [cols], al              ; the variable's letter
         call    skipblank
         call    getword

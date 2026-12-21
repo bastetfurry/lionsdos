@@ -50,7 +50,7 @@ COPY = ["copy a.txt+*.txt all.txt", "type all.txt", "copy *.txt cat.txt", "type 
         "copy eof.txt+eof.txt e2.txt", "type e2.txt", "copy a.txt /y c.txt", "dir /b"]
 
 BATCH = ["over", "long", "two > out.txt", "type out.txt", "two | find \"one\"", "type a.txt | find \"a\" | find \"a\"", "command /c pipe | find \"a\"", "dir /b /a", "dir /b *.xyz", "ct", "type out.txt", "< nofile", "> made.txt", ">> made.txt", "dir /b made.txt",
-         "> made.txt echo hi", "type made.txt", "echo x < nofile",
+         "> made.txt echo hi", "type made.txt", "echo x < nofile", "for %", "for %a", "for % in (x) do echo y",
          "echos",
          "if errorlevel 256 echo yes", "if errorlevel foo echo yes",
          "if errorlevelxyz 0 echo yes", "if errorlevel 0 echo yes",
