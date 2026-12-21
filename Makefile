@@ -2,8 +2,7 @@ NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
 	$(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com \
-	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com \
-	$(B)/xms.kmd
+	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com
 
 .DELETE_ON_ERROR:
 
@@ -44,7 +43,10 @@ $(B)/print.com: utils/print.asm
 $(B)/exe2bin.com: utils/exe2bin.asm
 $(B)/keyb.com: utils/keyb.asm
 $(B)/loadmod.com: utils/loadmod.asm utils/kmd.inc
-$(B)/xms.kmd: modules/xms.asm utils/kmd.inc
+$(B)/xms.kmd: modules/xms.asm modules/xmscore.asm modules/xmscore.inc utils/kmd.inc | $(B)
+	$(NASM) -f bin -I modules/ -Wall -w-reloc-abs-word -o $(B)/xmslow.bin modules/xmscore.asm
+	$(NASM) -f bin -I modules/ -DHIGH -Wall -w-reloc-abs-word -o $(B)/xmshigh.bin modules/xmscore.asm
+	$(NASM) -f bin -I modules/ -I utils/ -I $(B)/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/keyboard.sys: tools/keyboard.py | $(B)
 	python3 tools/keyboard.py > $@
 $(B)/debug.com: utils/debug.asm utils/debugtab.inc

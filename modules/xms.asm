@@ -10,29 +10,23 @@
 ; with the BIOS (INT 15h AX=2401h), else the keyboard controller, else port
 ; 92h. INT 15h AH=88h says 0 KB afterwards, so that older programs leave the
 ; memory alone. No upper memory blocks (10h-12h): that is the kernel's UMB=.
+;
+; Here is what must stay below 1 MB: the entry, the interrupts and A20. The
+; functions are the core (xmscore.asm). With DOS=HIGH it goes into the HMA,
+; behind DOS (INT 2Fh AX=4A02h, as HIMEM does), and A20 stays on from then
+; on; else it stays here.
         cpu     286
         org     0
 
 %include "kmd.inc"
+%include "xmscore.inc"
 
         kmd     'XMS', init, exit, 0
 
-HANDLES equ     32
-struc H                                 ; a handle: what callers get is its
-.used:  resb 1                          ; offset here
-.locks: resb 1
-.base:  resw 1                          ; KB from the start of the pool
-.size:  resw 1                          ; KB
-endstruc
-
 old15:  dd      0
 old2f:  dd      0
-pool:   dw      0                       ; KB of it
-poolkb: dw      0                       ; where it starts: 1024 or 1088 KB
-hma:    db      0                       ; 1: there is one
-hmaused: db     0
-on:     db      0                       ; A20 on for good (function 3)
-locals: dw      0                       ; and how often for function 5
+core:   dd      0                       ; the core's entry
+high:   db      0                       ; 1: it is in the HMA
 how:    db      0                       ; how A20 is switched: 1 BIOS,
                                         ; 2 keyboard controller, 3 port 92h
 
@@ -42,547 +36,65 @@ entry:  jmp     short .go               ; as the specification wants it, so
         nop                             ; that others can hook it
         nop
         nop
-.go:    push    ds
-        push    es
-        push    si
-        push    di
-        push    cx
-        push    cs
-        pop     es
-        mov     [cs:cds], ds
-        push    cs
-        pop     ds
-        cld
-        cmp     ah, 0x0F
-        ja      .none
-        push    bx
-        mov     bl, ah
-        xor     bh, bh
-        add     bx, bx
-        mov     di, [funcs + bx]
-        pop     bx
-        call    di
-.out:   pop     cx
-        pop     di
-        pop     si
-        pop     es
-        pop     ds
-        retf
-.none:  mov     bl, 0x80                ; not implemented
-        xor     ax, ax
-        jmp     .out
+.go:    jmp     far [cs:core]
 
-funcs:  dw      version, hmaget, hmafree, genable, gdisable, lenable, ldisable
-        dw      query, free, alloc, release, move, xlock, unlock, info, realloc
+; ---- interrupts -------------------------------------------------------------
 
-error:  xor     ax, ax                  ; BL = why
-        ret
-ok:     mov     ax, 1
-        ret
-
-version:                                ; 00
-        mov     ax, 0x0200
-        mov     bx, 0x0100
-        mov     dl, [hma]
-        xor     dh, dh
-        ret
-
-hmaget: mov     bl, 0x90                ; 01: there is none
-        cmp     byte [hma], 0
-        je      error
-        mov     bl, 0x91                ; in use
-        cmp     byte [hmaused], 0
-        jne     error
-        inc     byte [hmaused]
-        jmp     ok
-
-hmafree:                                ; 02
-        mov     bl, 0x93
-        cmp     byte [hmaused], 0
-        je      error
-        dec     byte [hmaused]
-        jmp     ok
-
-genable:                                ; 03
-        call    a20on
-        mov     bl, 0x82
-        jc      error
-        mov     byte [on], 1
-        jmp     ok
-
-gdisable:                               ; 04
-        mov     byte [on], 0
-        cmp     word [locals], 0        ; (as HIMEM: fine while counted)
-        jne     ok
-still:  call    want
-        jnz     .on
-        call    a20off
-        mov     bl, 0x82
-        jc      error
-        jmp     ok
-.on:    mov     bl, 0x94                ; still on, for others
-        jmp     error
-
-lenable:                                ; 05
-        call    a20on
-        mov     bl, 0x82
-        jc      error
-        inc     word [locals]
-        jmp     ok
-
-ldisable:                               ; 06
-        cmp     word [locals], 0
-        je      still
-        dec     word [locals]
-        jmp     still
-
-query:  call    a20test                 ; 07
-        mov     bl, 0
-        jc      error
-        jmp     ok
-
-; ZF clear: A20 is to stay on
-want:   xor     ax, ax
-        mov     al, [on]
-        or      ax, [locals]
-        ret
-
-; 08: AX = the largest free block, DX = all that is free, KB
-free:   call    largest
-        mov     dx, [pool]
-        mov     si, handles
-.used:  cmp     byte [si + H.used], 0
-        je      .next
-        sub     dx, [si + H.size]
-.next:  add     si, H_size
-        cmp     si, handles_end
-        jb      .used
-        mov     bl, 0
-        or      dx, dx
-        jnz     .ret
-        mov     bl, 0xA0
-.ret:   ret
-
-; 09: DX KB, DX = its handle
-alloc:  mov     cx, dx
-        mov     bl, 0xA1                ; no handle left
-        mov     di, handles
-.find:  cmp     byte [di + H.used], 0
-        je      .got
-        add     di, H_size
-        cmp     di, handles_end
-        jb      .find
-        jmp     error
-.got:   xor     si, si                  ; none to leave out
-        call    gap
-        mov     bl, 0xA0                ; no room
-        jc      error
-        mov     byte [di + H.used], 1
-        mov     byte [di + H.locks], 0
-        mov     [di + H.base], ax
-        mov     [di + H.size], cx
-        mov     dx, di
-        jmp     ok
-
-; 0A: handle DX
-release:
-        call    handle
-        jc      error
-        mov     bl, 0xAB                ; locked
-        cmp     byte [di + H.locks], 0
-        jne     error
-        mov     byte [di + H.used], 0
-        jmp     ok
-
-; 0C: handle DX, DX:BX = where it is
-xlock:  call    handle
-        jc      error
-        mov     bl, 0xAC
-        cmp     byte [di + H.locks], 0xFF
-        je      error
-        inc     byte [di + H.locks]
-        call    linear
-        mov     bx, ax
-        jmp     ok
-
-; 0D
-unlock: call    handle
-        jc      error
-        mov     bl, 0xAA                ; not locked
-        cmp     byte [di + H.locks], 0
-        je      error
-        dec     byte [di + H.locks]
-        jmp     ok
-
-; 0E: handle DX: BH = its locks, BL = handles free, DX = its size
-info:   call    handle
-        jc      error
-        mov     bh, [di + H.locks]
-        mov     dx, [di + H.size]
-        xor     bl, bl
-        mov     si, handles
-.count: cmp     byte [si + H.used], 0
-        jne     .next
-        inc     bl
-.next:  add     si, H_size
-        cmp     si, handles_end
-        jb      .count
-        jmp     ok
-
-; 0F: handle DX to BX KB. Where it is if there is room behind it, else
-; elsewhere, moved
-realloc:
-        mov     cx, bx
-        call    handle
-        jc      error
-        mov     bl, 0xAB
-        cmp     byte [di + H.locks], 0
-        jne     error
-        mov     si, di                  ; itself left out
-        mov     ax, [di + H.base]
-        call    room
-        jnc     .here
-        call    gap
-        mov     bl, 0xA0
-        jc      error
-        push    cx
-        push    ax                      ; the new place
-        call    linear
-        mov     [msrc], ax
-        mov     [msrc + 2], dx
-        pop     ax
-        push    ax
-        push    word [di + H.base]
-        mov     [di + H.base], ax
-        call    linear
-        pop     word [di + H.base]
-        mov     [mdst], ax
-        mov     [mdst + 2], dx
-        mov     ax, [di + H.size]       ; its old size, bytes
-        mov     dx, ax
-        shl     ax, 10
-        shr     dx, 6
-        mov     [mlen], ax
-        mov     [mlen + 2], dx
-        push    di
-        call    copy
-        pop     di
-        pop     ax
-        pop     cx
-        mov     bl, 0xA9
-        jc      error
-.here:  mov     [di + H.base], ax
-        mov     [di + H.size], cx
-        jmp     ok
-
-; 0B: DS:SI = length (dword, even), source handle, offset, destination
-; handle, offset; handle 0: the offset is segment:offset below 1 MB
-move:   push    ds
-        mov     ds, [cds]
-        mov     di, mlen
-        mov     cx, 8
-        rep     movsw
-        pop     ds
-        mov     bl, 0xA7                ; length
-        test    byte [mlen], 1
-        jnz     .err
-        mov     si, msrc - 2
-        mov     bl, 0xA3
-        call    .end
-        jc      .err
-        mov     si, mdst - 2
-        mov     bl, 0xA5
-        call    .end
-        jc      .err
-        call    copy
-        mov     bl, 0xA9
-        jc      .err
-        jmp     ok
-.err:   jmp     error
-
-; SI = handle, then the offset: make that a linear address. BL = the error
-; for the handle, BL + 1 for the offset
-.end:   mov     dx, [si]
-        or      dx, dx
-        jnz     .xms
-        mov     ax, [si + 4]            ; segment:offset
-        mov     dx, ax
-        shl     ax, 4
-        shr     dx, 12
-        add     ax, [si + 2]
-        adc     dx, 0
-        jmp     short .put
-.xms:   push    bx
-        call    handle
-        pop     bx
-        jc      .ret
-        inc     bx                      ; the offset now
-        mov     ax, [si + 2]            ; within it
-        mov     dx, [si + 4]
-        call    .within
-        ja      .bad
-        mov     bl, 0xA7                ; then the length, as HIMEM
-        add     ax, [mlen]
-        adc     dx, [mlen + 2]
-        jc      .bad
-        call    .within
-        ja      .bad
-        call    linear
-        add     ax, [si + 2]
-        adc     dx, [si + 4]
-.put:   mov     [si + 2], ax
-        mov     [si + 4], dx
-        clc
-.ret:   ret
-.bad:   stc
-        ret
-; DX:AX against the size of block DI: "above" if past its end
-.within:
-        mov     cx, [di + H.size]
-        push    bx
-        mov     bx, cx
-        shl     bx, 10
-        shr     cx, 6
-        cmp     dx, cx
-        jne     .cmp
-        cmp     ax, bx
-.cmp:   pop     bx
-        ret
-
-; ---- helpers ----------------------------------------------------------------
-
-; DX = a handle: DI = it, else carry, BL = A2h
-handle: mov     di, dx
-        sub     dx, handles
-        jb      .bad
-        cmp     di, handles_end
-        jae     .bad
-        mov     ax, dx
-        mov     dx, di
-        push    bx
-        mov     bl, H_size
-        div     bl
-        pop     bx
-        or      ah, ah
-        jnz     .bad
-        cmp     byte [di + H.used], 0
-        je      .bad
-        clc
-        ret
-.bad:   mov     dx, di
-        mov     bl, 0xA2
-        stc
-        ret
-
-; DX:AX = where the block DI starts
-linear: mov     ax, [di + H.base]
-        add     ax, [poolkb]
-        mov     dx, ax
-        shl     ax, 10
-        shr     dx, 6
-        ret
-
-; Carry if the CX KB from AX are not free; SI = a handle to leave out
-room:   push    bx
-        push    dx
-        mov     bx, ax
-        add     bx, cx                  ; BX = its end
-        jc      .no
-        cmp     bx, [pool]
-        ja      .no
-        push    di
-        mov     di, handles
-.each:  cmp     byte [di + H.used], 0
-        je      .next
-        cmp     di, si
-        je      .next
-        cmp     word [di + H.size], 0
-        je      .next
-        cmp     bx, [di + H.base]       ; ends before it?
-        jbe     .next
-        mov     dx, [di + H.base]       ; starts after it?
-        add     dx, [di + H.size]
-        cmp     dx, ax
-        ja      .no2
-.next:  add     di, H_size
-        cmp     di, handles_end
-        jb      .each
-        pop     di
-        pop     dx
-        pop     bx
-        clc
-        ret
-.no2:   pop     di
-.no:    pop     dx
-        pop     bx
-        stc
-        ret
-
-; AX = the lowest place with CX KB free (SI left out), else carry
-gap:    xor     ax, ax
-        call    room
+int15:  cmp     ah, 0x88                ; no extended memory but ours
+        je      .none
+        cmp     ah, 0x87                ; a move: A20 as it was before, for
+        je      .move                   ; the core and DOS in the HMA
+.old:   jmp     far [cs:old15]
+.none:  xor     ax, ax
+        push    bp
+        mov     bp, sp
+        and     byte [bp + 6], 0xFE     ; carry clear
+        pop     bp
+        iret
+.move:  call    a20test
+        jc      .old                    ; off: the BIOS leaves it so
+        pushf
+        call    far [cs:old15]
+        call    a20test
         jnc     .ret
-        push    di
-        mov     di, handles
-        mov     dx, 0xFFFF              ; DX = the lowest found
-.each:  cmp     byte [di + H.used], 0
-        je      .next
-        cmp     di, si
-        je      .next
-        mov     ax, [di + H.base]       ; right behind a block
-        add     ax, [di + H.size]
-        cmp     ax, dx
-        jae     .next
-        call    room
-        jc      .next
-        mov     dx, ax
-.next:  add     di, H_size
-        cmp     di, handles_end
-        jb      .each
-        mov     ax, dx
-        pop     di
-        cmp     ax, 0xFFFF              ; (a block cannot start there)
-        cmc
-.ret:   ret
-
-; AX = the largest free block, KB
-largest:
-        push    di
-        xor     si, si
-        xor     bx, bx                  ; the largest so far
-        xor     ax, ax
-        mov     di, handles - H_size    ; the start of the pool, then
-.each:  call    .free                   ; behind each block
-.next:  add     di, H_size
-        cmp     di, handles_end
-        jae     .done
-        cmp     byte [di + H.used], 0
-        je      .next
-        mov     ax, [di + H.base]
-        add     ax, [di + H.size]
-        jmp     .each
-.done:  mov     ax, bx
-        pop     di
-        ret
-; how much is free from AX on: up to the next block or the end, 0 if a
-; block covers AX
-.free:  push    di
-        mov     cx, [pool]              ; CX = where the next one starts
-        mov     di, handles
-.block: cmp     byte [di + H.used], 0
-        je      .on
-        cmp     word [di + H.size], 0
-        je      .on
-        mov     dx, [di + H.base]
-        cmp     dx, ax
-        ja      .after
-        add     dx, [di + H.size]
-        cmp     dx, ax
-        ja      .covered
-        jmp     short .on
-.after: cmp     dx, cx
-        jae     .on
-        mov     cx, dx
-.on:    add     di, H_size
-        cmp     di, handles_end
-        jb      .block
-        sub     cx, ax
-        jb      .covered
-        cmp     cx, bx
-        jbe     .covered
-        mov     bx, cx
-.covered:
-        pop     di
-        ret
-
-; Copy [mlen] bytes from [msrc] to [mdst], linear; with the BIOS, at most
-; 64 KB at a time. A target above an overlapping source: from the end
-copy:   mov     ax, 0                   ; step: 64 KB
-        mov     dx, 1
-        mov     byte [back], 0
-        mov     bx, [mdst]              ; source < target < source + length?
-        mov     cx, [mdst + 2]
-        sub     bx, [msrc]
-        sbb     cx, [msrc + 2]
-        jb      .loop
-        mov     si, bx
-        or      si, cx
-        jz      .loop
-        cmp     cx, [mlen + 2]
-        jne     .cmp
-        cmp     bx, [mlen]
-.cmp:   jae     .loop
-        inc     byte [back]
-        or      cx, cx                  ; less than 64 KB apart: that
-        jnz     .loop                   ; at a time
-        and     bl, 0xFE
-        jz      .loop
-        mov     ax, bx
-        xor     dx, dx
-.loop:  mov     [step], ax
-        mov     [step + 2], dx
-.chunk: mov     ax, [mlen]
-        mov     dx, [mlen + 2]
-        mov     cx, ax
-        or      cx, dx
-        jz      .done
-        cmp     dx, [step + 2]          ; this time: the rest or a step
-        jne     .less
-        cmp     ax, [step]
-.less:  jbe     .size
-        mov     ax, [step]
-        mov     dx, [step + 2]
-.size:  sub     [mlen], ax
-        sbb     [mlen + 2], dx
-        mov     cx, ax                  ; bytes, 0 for 64 KB
-        mov     si, msrc
-        call    .addr
-        mov     di, gdt + 0x12
-        call    .desc
-        mov     si, mdst
-        call    .addr
-        mov     di, gdt + 0x1A
-        call    .desc
-        cmp     byte [back], 0
-        jne     .bios
-        add     [msrc], cx
-        adc     word [msrc + 2], 0
-        add     [mdst], cx
-        adc     word [mdst + 2], 0
-        or      cx, cx
-        jnz     .bios
-        inc     word [msrc + 2]
-        inc     word [mdst + 2]
-.bios:  shr     cx, 1
-        jnz     .words
-        mov     ch, 0x80
-.words: mov     si, gdt
-        mov     ah, 0x87
         pushf
-        call    far [old15]
-        pushf
-        call    want                    ; the BIOS may have turned A20 off
-        jz      .a20
-        call    a20on
-.a20:   popf
-        jnc     .chunk
-        ret
-.done:  clc
-        ret
-; DX:AX = the address at [SI] for this chunk: from the end, the rest after it
-.addr:  mov     ax, [si]
-        mov     dx, [si + 2]
-        cmp     byte [back], 0
-        je      .ret
-        add     ax, [mlen]
-        adc     dx, [mlen + 2]
-.ret:   ret
-.desc:  mov     [di], ax                ; base 0-15, 16-23, 24-31
-        mov     [di + 2], dl
-        mov     [di + 5], dh
-        ret
+        push    ax
+        push    ds
+        push    cs
+        pop     ds
+        mov     al, 1
+        call    a20
+        pop     ds
+        pop     ax
+        popf
+.ret:   retf    2                       ; the BIOS's flags
+
+int2f:  cmp     ax, 0x4300
+        jne     .entry
+        mov     al, 0x80
+        iret
+.entry: cmp     ax, 0x4310
+        jne     .other
+        push    cs
+        pop     es
+        mov     bx, entry
+        iret
+.other: jmp     far [cs:old2f]
 
 ; ---- A20 --------------------------------------------------------------------
+
+; for the core, far: AL = 0 off, 1 on (carry: it did not work), 2 test
+; (carry: off)
+sa20:   push    ds
+        push    cs
+        pop     ds
+        cmp     al, 2
+        je      .test
+        call    a20
+        jmp     short .out
+.test:  call    a20test
+.out:   pop     ds
+        retf
 
 ; Carry: A20 is off, memory wraps at 1 MB
 a20test:
@@ -680,42 +192,23 @@ a20:    pusha
         loopnz  .busy
         ret
 
-; ---- interrupts -------------------------------------------------------------
-
-int15:  cmp     ah, 0x88                ; no extended memory but ours
-        je      .none
-        jmp     far [cs:old15]
-.none:  xor     ax, ax
-        push    bp
-        mov     bp, sp
-        and     byte [bp + 6], 0xFE     ; carry clear
-        pop     bp
-        iret
-
-int2f:  cmp     ax, 0x4300
-        jne     .entry
-        mov     al, 0x80
-        iret
-.entry: cmp     ax, 0x4310
-        jne     .other
-        push    cs
-        pop     es
-        mov     bx, entry
-        iret
-.other: jmp     far [cs:old2f]
-
 ; ---- unloading --------------------------------------------------------------
 
 exit:   mov     dx, m_inuse
-        cmp     byte [hmaused], 0
+        cmp     byte [high], 0
         jne     .no
-        call    want
-        jnz     .no
-        mov     si, handles
-.each:  cmp     byte [si + H.used], 0
+        les     di, [core]              ; nothing open in the core?
+        cmp     byte [es:di + CORE.hmaused], 0
+        jne     .no
+        cmp     byte [es:di + CORE.on], 0
+        jne     .no
+        cmp     word [es:di + CORE.locals], 0
+        jg      .no
+        mov     si, [es:di + CORE.handles]
+.each:  cmp     byte [es:si + H.used], 0
         jne     .no
         add     si, H_size
-        cmp     si, handles_end
+        cmp     si, [es:di + CORE.hend]
         jb      .each
         mov     dx, m_hooked
         mov     ax, 0x3515
@@ -750,25 +243,13 @@ exit:   mov     dx, m_inuse
 
 m_inuse:        db 'XMS is in use', 0
 m_hooked:       db 'XMS: another program took its interrupts', 0
+stub_end:
 
-cds:    dw      0                       ; the caller's DS
-back:   db      0
-step:   dd      0
-mlen:   dd      0                       ; function 0Bh's structure
-        dw      0
-msrc:   dd      0
-        dw      0
-mdst:   dd      0
-gdt:    times 0x10 db 0                 ; for INT 15h AH=87h
-        dw      0xFFFF, 0
-        db      0, 0x93, 0, 0
-        dw      0xFFFF, 0
-        db      0, 0x93, 0, 0
-        times 0x10 db 0
+; ---- the core, if it stays here ---------------------------------------------
 
-handles:
-        times HANDLES * H_size db 0
-handles_end:
+        align   16, db 0
+low:    incbin  "xmslow.bin"
+low_end:
 
 ; ---- not kept ---------------------------------------------------------------
 
@@ -795,13 +276,18 @@ init:   pushf                           ; a 286 at least: on an 8086 the
         jc      .fail
         or      ax, ax
         jz      .fail
-        mov     word [poolkb], 1024
+        mov     word [core + 2], cs     ; the core here, for now
+        add     word [core + 2], (low - $$) / 16
+        les     di, [core]
+        mov     word [es:di + CORE.stub], sa20
+        mov     [es:di + CORE.stub + 2], cs
+        mov     word [es:di + CORE.poolkb], 1024
         cmp     ax, 64
         jb      .nohma
-        mov     byte [hma], 1           ; its first 64 KB are the HMA
+        mov     byte [es:di + CORE.hma], 1      ; its first 64 KB are the HMA
         sub     ax, 64
-        mov     word [poolkb], 1024 + 64
-.nohma: mov     [pool], ax
+        mov     word [es:di + CORE.poolkb], 1024 + 64
+.nohma: mov     [es:di + CORE.pool], ax
         mov     ax, 0x3515
         int     0x21
         mov     [old15], bx
@@ -827,8 +313,46 @@ init:   pushf                           ; a 286 at least: on an 8086 the
         mov     dx, int2f
         mov     ax, 0x252F
         int     0x21
-        mov     ax, init                ; keep what is before init
-        clc
+        mov     ax, 0x4A01              ; room behind DOS in the HMA?
+        xor     bx, bx
+        int     0x2F
+        mov     ax, low_end             ; no: keep the core here
+        cmp     bx, hcore_end - hcore
+        jb      .keep
+        cmp     di, HIGH_ORG            ; (its segment cannot be above FFFFh)
+        ja      .keep
+        test    di, 15
+        jnz     .keep
+        mov     ax, 0x4A02              ; (A20 on for good, through us)
+        mov     bx, hcore_end - hcore
+        int     0x2F
+        mov     ax, low_end
+        cmp     di, 0xFFFF
+        je      .keep
+        mov     dx, di                  ; there, its variables as here
+        mov     si, hcore
+        mov     cx, hcore_end - hcore
+        rep     movsb
+        mov     di, dx
+        push    ds
+        lds     si, [core]
+        add     si, CORE.stub
+        add     di, CORE.stub
+        mov     cx, CORE_size - CORE.stub
+        rep     movsb
+        pop     ds
+        mov     di, dx
+        mov     byte [es:di + CORE.high], 1
+        mov     byte [high], 1
+        mov     ax, HIGH_ORG            ; FFFF:DX as HIGH_ORG's segment
+        sub     ax, dx
+        shr     ax, 4
+        neg     ax
+        dec     ax
+        mov     word [core], HIGH_ORG
+        mov     [core + 2], ax
+        mov     ax, stub_end            ; and keep only what is before it
+.keep:  clc
         retf
 .fail:  stc
         retf
@@ -837,4 +361,6 @@ m_cpu:          db 'XMS needs a 286', 0
 m_there:        db 'XMS is there already', 0
 m_none:         db 'XMS: no extended memory', 0
 m_a20:          db 'XMS cannot switch A20', 0
+hcore:  incbin  "xmshigh.bin"           ; the core for the HMA
+hcore_end:
 kmd_end:

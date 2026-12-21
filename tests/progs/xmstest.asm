@@ -54,6 +54,46 @@ start:  mov     ax, 0x4300
         mov     ah, 7
         call    xcall
         call    crlf
+        mov     si, t_a20b              ; counted, and with global
+        call    say
+        mov     ah, 5
+        call    xcall
+        mov     ah, 5
+        call    xcall
+        mov     ah, 6
+        call    xcall
+        mov     ah, 7
+        call    xcall
+        mov     ah, 6
+        call    xcall
+        mov     ah, 7
+        call    xcall
+        mov     ah, 3
+        call    xcall
+        mov     ah, 6
+        call    xcall
+        mov     ah, 7
+        call    xcall
+        call    crlf
+        mov     si, t_a20c
+        call    say
+        mov     ah, 4
+        call    xcall
+        mov     ah, 7
+        call    xcall
+        mov     ah, 5
+        call    xcall
+        mov     ah, 3
+        call    xcall
+        mov     ah, 4
+        call    xcall
+        mov     ah, 7
+        call    xcall
+        mov     ah, 6
+        call    xcall
+        mov     ah, 7
+        call    xcall
+        call    crlf
 
         ; blocks
         mov     si, t_free
@@ -368,6 +408,8 @@ crlf:   mov     al, 13
 
 t_hma:          db 'hma ', 0
 t_a20:          db 'a20 ', 0
+t_a20b:         db 'a20b ', 0
+t_a20c:         db 'a20c ', 0
 t_free:         db 'free ', 0
 t_alloc:        db 'alloc ', 0
 t_move:         db 'move ', 0
