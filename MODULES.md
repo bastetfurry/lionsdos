@@ -1,32 +1,41 @@
 # Kernel modules
 
 An **extension** of ours, not in MS-DOS: parts of the system that only some
-want are loaded when wanted, with `LOADMOD`, instead of making the kernel
-bigger for everyone. Planned: a console on a VESA screen (`SVGA.KMD`), a
-CD-ROM drive without a driver and MSCDEX (`CDROM.KMD`), long file names.
+want are loaded when wanted, instead of making the kernel bigger for
+everyone. Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive
+without a driver and MSCDEX (`CDROM.KMD`), long file names.
+
+    MODULE=file [arguments]             in CONFIG.SYS, among the drivers
 
     LOADMOD file[.KMD] [arguments]      load a module
     LOADMOD                             list the modules loaded
     LOADMOD /U name                     unload one
 
-What it costs: 304 bytes of kernel, the three calls below. A module costs what
-it keeps of itself, rounded up to paragraphs, and its memory block's 16-byte
-header.
+What it costs: nothing in the resident kernel but the pointer to the first
+module and the call that returns it. The work is done by `LOADMOD` and by
+the start-up code for `MODULE=`, which is dropped after the start; both use
+[utils/kmdlink.inc](utils/kmdlink.inc). A module costs what it keeps of
+itself, rounded up to paragraphs, and its memory block's 16-byte header.
 
 ## Memory
 
-A module goes as low in memory as it can, not to the top: `COMMAND.COM` keeps
-its transient part there (as MS-DOS's does) and would load it over the module.
-`LOADMOD` first frees its environment and moves itself to the top, so the
-module takes the environment's place if it fits, or the place right behind
-`LOADMOD`'s PSP. What stays free below it is only that: 352 bytes with an
-environment of 64 bytes. The block belongs to the module itself (its owner is
-its own segment) and carries its name, so `MEM /V` shows it by name.
+`MODULE=` puts the module among the drivers, below `COMMAND.COM`: nothing is
+left free around it. That is the way for modules that are always wanted.
+
+`LOADMOD` loads at any time, as low in memory as it can. Not at the top:
+`COMMAND.COM` keeps its transient part there (as MS-DOS's does) and would
+load it over the module. `LOADMOD` first frees its environment and moves
+itself to the top, so the module takes the environment's place if it fits,
+or the place right behind `LOADMOD`'s PSP. What stays free below it is only
+that: 352 bytes with an environment of 64 bytes.
+
+The block belongs to the module itself (its owner is its own segment) and
+carries its name, so `MEM /V` shows it by name.
 
 ## The file
 
 A module is a flat binary assembled at offset 0 of its own segment, so it
-needs no relocations. It starts with a header of 24 bytes
+needs no relocations. It starts with a header of 26 bytes
 ([utils/kmd.inc](utils/kmd.inc) makes it):
 
 | offset | | |
@@ -35,26 +44,46 @@ needs no relocations. It starts with a header of 24 bytes
 | 4 | word | paragraphs it needs to start, its BSS too |
 | 6 | word | offset of init |
 | 8 | word | offset of exit, 0 if it cannot be unloaded |
-| 10 | 8 bytes | its name, in capitals, blanks after it |
-| 18 | dword | the next module; set by `LOADMOD` |
-| 22 | word | paragraphs it keeps; set by `LOADMOD` |
+| 10 | word | offset of a character device header in it, 0 for none |
+| 12 | 8 bytes | its name, in capitals, blanks after it |
+| 20 | dword | the next module; set by the loader |
+| 24 | word | paragraphs it keeps; set by the loader |
 
-`LOADMOD` calls init far, with CS = DS = the module's segment and ES:SI = the
-arguments (they end with 0). With carry the module is not loaded, and DX is a
-message in its segment (ends with 0, DX = 0 for none). Otherwise AX is how
-many bytes it keeps from offset 0 (0: all), so start-up code goes at the end
-and is dropped. `LOADMOD /U` calls exit the same way; with carry the module
-stays.
+The loader calls init far, with CS = DS = the module's segment and ES:SI =
+the arguments (they end with 0). With carry the module is not loaded, and DX
+is a message in its segment (ends with 0, DX = 0 for none). Otherwise AX is
+how many bytes it keeps from offset 0 (0: all), so start-up code goes at the
+end and is dropped. From `MODULE=`, init may use only what INT 21h offers to
+drivers loaded by `DEVICE=`.
 
-## Kernel calls
+Then the loader links the module's device into the chain right behind
+`NUL`, so it is found before one of the same name. With the console bits (0
+and 1 of its attributes) it is the console from now on, and handles open on
+the old one go over to it.
 
-INT 2Fh AX=4C44h, with BX:
+## Unloading
 
-| BX | |
-|---|---|
-| 5 | ES:DI = a character device header: into the chain right behind `NUL`, so it is found before one of the same name. With the console bits (0 and 1) it is the console from now on: handles open on the old one go over to it. Carry and AX = 1 for a block device |
-| 6 | ES:DI = such a header: out of the chain again. If it is the console, the next console in the chain takes over, open handles too. Carry and AX = 5 if a handle is open on it otherwise, AX = 1 if it is not in the chain |
-| 7 | ES:DI = the list of modules: a far pointer to the first one's header (0:0 = none); each header leads to the next |
+`LOADMOD /U name`:
+
+1. A module whose exit is 0 stays.
+2. Its device comes out of the chain, but not while a handle is open on it
+   ("In use"). If it is the console, the next console in the chain takes
+   over, open handles too.
+3. Exit is called like init. It must undo what init did, such as hooked
+   interrupts, and refuse (carry, DX = a message) when it cannot, for example
+   when another program hooked the same interrupt after it. Then the device
+   goes back into the chain and the module stays.
+4. Its memory is freed.
+
+A module that has drives or a file system will have more pointing into it
+(open files, buffers, drive tables): such a module should not be unloaded,
+exit = 0.
+
+## The kernel call
+
+INT 2Fh AX=4C44h, BX = 5: ES:DI = the kernel's pointer to the first
+module's header (0:0 = none); each header leads to the next. Without it
+(MS-DOS) the call returns DI unchanged.
 
 The kernel's own console is CON with the fast-output bit: characters go
 through INT 29h. A console module that takes INT 29h over gets them all.
@@ -65,3 +94,4 @@ through INT 29h. A console module that takes INT 29h over gets them all.
 - Calls into the file system for a module that brings its own: the buffer
   cache, a directory search, and the redirector interface of INT 2Fh AH=11h,
   which MSCDEX uses.
+- Loading into upper memory, once there is any.

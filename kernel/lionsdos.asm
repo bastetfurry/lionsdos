@@ -18,6 +18,7 @@
 
         cpu     8086
         %include "defs.inc"
+        %include "kmd.inc"               ; kernel modules (MODULES.md)
 
         section HEAD start=0 vstart=0 align=16
 image_begin:
@@ -39,7 +40,6 @@ dosds:  dw      DOSSEG                  ; the only way to find our data
         %include "driver.asm"
         %include "disk.asm"
         %include "parts.asm"
-        %include "module.asm"
         %include "fat.asm"
         %include "file.asm"
         %include "write.asm"

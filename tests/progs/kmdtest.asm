@@ -5,6 +5,8 @@
 ;                            back from it (up to 64 bytes), then its end
 ;   LOADMOD KMDTEST /C       the console instead: everything in capitals,
 ;                            keys from INT 16h
+;   LOADMOD KMDTEST /S       it refuses to be unloaded
+;   LOADMOD KMDTEST /F       it refuses to be loaded
 ;   LOADMOD /U KMDTEST       gone again
 ;
 ; Its start-up code is not kept: only what is before "init" stays.
@@ -13,7 +15,7 @@
 
 %include "kmd.inc"
 
-        kmd     'KMDTEST', init, exit
+        kmd     'KMDTEST', init, exit, dev
 
 dev:    dd      -1                      ; the device header
 attr:   dw      0x8000
@@ -156,44 +158,43 @@ write:  push    cx
 .done:  pop     cx
         jmp     count
 
-exit:   push    cs
-        pop     es
-        mov     di, dev
-        mov     ax, 0x4C44
-        mov     bx, KM_UNLINKDEV
-        int     0x2F
-        mov     dx, m_busy
-        retf
+exit:   cmp     byte [stay], 0          ; nothing to undo: a device only
+        je      .ret
+        mov     dx, m_stay
+        stc
+.ret:   retf
 
-m_busy:         db      'KMDTEST is in use', 0
+stay:   db      0
+m_stay: db      'KMDTEST stays', 0
 
 ; ---- not kept ---------------------------------------------------------------
 
-init:   mov     al, [es:si]             ; /C: the console
+init:   mov     al, [es:si]             ; the switches
         inc     si
         or      al, al
-        jz      .link
+        jz      .done
         cmp     al, '/'
         jne     init
         mov     al, [es:si]
         and     al, 0xDF
-        cmp     al, 'C'
+        cmp     al, 'F'
+        je      .fail
+        cmp     al, 'S'
+        jne     .con
+        mov     byte [stay], 1
+.con:   cmp     al, 'C'
         jne     init
         mov     byte [con], 1
         mov     word [attr], 0x8003
         mov     word [name], 'CO'
         mov     word [name + 2], 'N '
+        mov     word [name + 4], '  '
         jmp     init
-.link:  push    cs
-        pop     es
-        mov     di, dev
-        mov     ax, 0x4C44
-        mov     bx, KM_LINKDEV
-        int     0x2F
-        mov     dx, m_nolink
-        jc      .ret
-        mov     ax, init                ; keep what is before init
-.ret:   retf
+.done:  mov     ax, init                ; keep what is before init
+        retf
+.fail:  mov     dx, m_fail
+        stc
+        retf
 
-m_nolink:       db      'The kernel took no device', 0
+m_fail:         db      'KMDTEST does not want to', 0
 kmd_end:

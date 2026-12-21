@@ -643,6 +643,7 @@ i_call:         resw 2
 i_plist:        resb 26 * 10
 i_call2:        resw 2
 i_req:          resb 26
+i_khdr:         resb KMD_size           ; MODULE=: its header
 i_path:         resb 128
 i_tail:         resb 130
 i_text:         resb MAXLINE + 2

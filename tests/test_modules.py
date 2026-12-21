@@ -8,6 +8,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
 from reference import mt
 from test_dos import MSDOS5
+from vm import VM
 
 B = reference.B
 
@@ -27,14 +28,45 @@ def used(mem):
 
 
 class Modules(unittest.TestCase):
-    def run_ours(self, commands, tools=("loadmod", "mem")):
+    def boot(self, tmp, config=None, tools=("loadmod", "mem")):
+        kmd = tmp / "KMDTEST.KMD"
+        shutil.copyfile(B / "kmdtest.kmd", kmd)
+        files = list(tools) + [kmd]
+        if config:
+            (tmp / "CONFIG.SYS").write_bytes(config.replace("\n", "\r\n").encode())
+            files.append(tmp / "CONFIG.SYS")
+        return reference.lionsdos(tmp, files)
+
+    def run_ours(self, commands, config=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             work = tmp / "work.img"
             disk(work)
-            kmd = tmp / "KMDTEST.KMD"
-            shutil.copyfile(B / "kmdtest.kmd", kmd)
-            return reference.run(reference.lionsdos(tmp, list(tools) + [kmd]), work, commands)
+            return reference.run(self.boot(tmp, config), work, commands)
+
+    def test_config(self):
+        """MODULE= in CONFIG.SYS: among the drivers, no hole below it. It can
+        be unloaded like one LOADMOD loaded."""
+        out = self.run_ours(["loadmod", "echo hi>kmddev", "type kmddev", "mem /v",
+                             "loadmod /u kmdtest", "loadmod"],
+                            config="MODULE=A:\\KMDTEST.KMD\n")
+        self.assertRegex(out[0], r"\nKMDTEST   [0-9A-F]{4}    432$")
+        self.assertEqual(out[2], "hi")
+        self.assertRegex(out[3], r"\n +\d+  system\n      448  KMDTEST   program\n")
+        self.assertEqual(out[4:], ["KMDTEST unloaded", "No modules loaded"])
+        out = self.run_ours(["echo hello"], config="MODULE=A:\\KMDTEST.KMD /C\n")
+        self.assertEqual(out, ["B:\\>ECHO HELLO\nHELLO"])
+
+    def test_config_messages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            img = self.boot(tmp, "MODULE=A:\\KMDTEST.KMD /F\nMODULE=A:\\NOTHERE.KMD\n"
+                                 "MODULE=A:\\MEM.COM\nMODULE=\n")
+            with VM(img) as vm:
+                screen = vm.wait_for("CONFIG.SYS line 4")
+        self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen), [
+            "1: KMDTEST does not want to", "2: bad or missing file", "3: not a kernel module",
+            "4: bad or missing file"])
 
     def test_device(self):
         out = self.run_ours(["loadmod", "loadmod a:kmdtest", "loadmod a:kmdtest", "loadmod",
@@ -46,7 +78,7 @@ class Modules(unittest.TestCase):
                                    "Already loaded: KMDTEST",
                                    "Module    Segment   Bytes\n" + out[3].splitlines()[1]])
         self.assertRegex(out[3], r"\nKMDTEST   [0-9A-F]{4}    432$")
-        self.assertEqual(out[5:8], ["hello there", "", "KMDTEST is in use"])
+        self.assertEqual(out[5:8], ["hello there", "", "In use: KMDTEST"])
         self.assertEqual(out[8], out[3])
         self.assertEqual(out[9:12], ["KMDTEST unloaded", "Not loaded: KMDTEST",
                                      "No modules loaded"])
@@ -60,6 +92,15 @@ class Modules(unittest.TestCase):
         self.assertEqual(out, ["KMDTEST LOADED", "B:\\>ECHO HELLO\nHELLO",
                                "B:\\>TYPE A.TXT\nFROM A FILE", "B:\\>LOADMOD /U KMDTEST\n"
                                "KMDTEST unloaded", "hello"])
+
+    def test_refused(self):
+        """A module that does not want to be loaded, or unloaded: its device
+        stays linked in and works."""
+        out = self.run_ours(["loadmod a:kmdtest /f", "if errorlevel 1 echo EL", "loadmod",
+                             "loadmod a:kmdtest /s", "loadmod /u kmdtest",
+                             "if errorlevel 1 echo EL", "echo still>kmddev", "type kmddev"])
+        self.assertEqual(out[:3], ["KMDTEST does not want to", "EL", "No modules loaded"])
+        self.assertEqual(out[3:], ["KMDTEST loaded", "KMDTEST stays", "EL", "", "still"])
 
     def test_memory(self):
         """Resident: only what the module keeps; all of it free again after

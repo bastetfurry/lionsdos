@@ -9,7 +9,8 @@
 ; keeps its transient part there. LOADMOD first frees its environment and
 ; moves itself to the top, so that the module takes the environment's place
 ; or the one right behind LOADMOD's PSP: all that is left free below it is
-; those 272 bytes. Errorlevel 1 if something failed.
+; those 272 bytes. It links the module's device in and out itself
+; (kmdlink.inc). Errorlevel 1 if something failed.
         cpu     8086
         org     0x100
 
@@ -38,6 +39,10 @@ start:  cld
 .kernel:
         mov     [head], di
         mov     [head + 2], es
+        mov     ah, 0x52                ; for kmdlink.inc
+        int     0x21
+        mov     [kl_lol], bx
+        mov     [kl_lol + 2], es
         push    cs
         pop     es
         call    skip
@@ -280,7 +285,12 @@ load:   push    si                      ; out of the way, see above
         mov     ax, [3]
         pop     ds
         mov     [es:KMD.keep], ax
-        lds     si, [head]              ; first in the list
+        mov     di, [es:KMD.dev]        ; its device
+        or      di, di
+        jz      .list
+        mov     dx, es
+        call    kl_link
+.list:  lds     si, [head]              ; first in the list
         cli
         mov     ax, [si]
         mov     [es:KMD.next], ax
@@ -326,16 +336,32 @@ unload: call    skip
         call    putname
         jmp     fail
 .found: mov     [mod + 2], es
+        cmp     word [es:KMD.exit], 0
+        je      .stays
+        mov     dx, es                  ; its device out first: not while
+        mov     di, [es:KMD.dev]        ; it is open
+        or      di, di
+        jz      .exit
+        call    kl_unlink
+        jnc     .exit
+        call    say
+        db      'In use: ', 0
+        jmp     short .named
+.exit:  mov     es, [mod + 2]
         mov     ax, [es:KMD.exit]
-        or      ax, ax
-        jz      .stays
         call    callmod
         jnc     .gone
-        call    modmsg
-        jmp     fail
+        call    modmsg                  ; it stays: its device again
+        mov     es, [mod + 2]
+        mov     dx, es
+        mov     di, [es:KMD.dev]
+        or      di, di
+        jz      .fail
+        call    kl_link
+.fail:  jmp     fail
 .stays: call    say
         db      'Cannot be unloaded: ', 0
-        call    putname
+.named: call    putname
         jmp     fail
 .gone:  les     di, [mod]
         lds     bx, [link]
@@ -502,11 +528,14 @@ decw:   xor     dx, dx                  ; AX, as long as it is
         add     al, '0'
         jmp     putc
 
+%include "kmdlink.inc"
+
 ; ---- data -------------------------------------------------------------------
 
         align   2
 bss:
         absolute bss
+kl_lol: resd    1                       ; the List of Lists
 head:   resd    1                       ; the kernel's pointer to the list
 mod:    resd    1                       ; a module: offset to call, segment
 link:   resd    1                       ; the pointer that leads to it

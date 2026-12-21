@@ -160,6 +160,7 @@ The letter in use is kept at 0000:0504, as in MS-DOS.
 | `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
 | `BREAK` | partly: stored, no effect |
 | `DEVICEHIGH` | loads low |
+| `MODULE` | an **extension** of ours: `MODULE=file [arguments]` loads a kernel module among the drivers, see [MODULES.md](MODULES.md) |
 | `REM`, `;` | done |
 | `DOS`, `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
 | `COUNTRY`, `DRIVPARM` | missing, says so |
@@ -232,9 +233,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | 2 | DL = drive: forget what is known of its disk (after formatting) |
 | 3 | DL = drive: AL = BIOS disk (FF none, FE a loaded driver's), DX:CX = first sector, SI:DI = sectors |
 | 4 | DS:SI = a path: ES:DI = it complete as the program sees it, drive as named, `SUBST` and `JOIN` not resolved (AH=60h resolves them). `DIR` shows it, as MS-DOS 5's |
-| 5 | ES:DI = a character device header: linked in right behind `NUL`. With the console bits it is the console from now on, open handles go over to it. Carry and AX = 1 for a block device. For kernel modules, see [MODULES.md](MODULES.md) |
-| 6 | ES:DI = such a header: out of the chain again; the next console takes over the handles of one that was the console. Carry and AX = 5 if a handle is open on another device, AX = 1 if it is not in the chain |
-| 7 | ES:DI = the list of kernel modules: a far pointer to the first one's header (0:0 = none) |
+| 5 | ES:DI = the kernel's pointer to the first kernel module (0:0 = none), see [MODULES.md](MODULES.md) |
 
 ## Disks
 

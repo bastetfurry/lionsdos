@@ -666,6 +666,187 @@ i_linkdrv:
         pop     bx
         jmp     .more
 
+; ---- kernel modules (MODULES.md) ---------------------------------------
+; MODULE=file [arguments]. As LOADMOD does it, but into the memory that
+; DEVICE= drivers get: no hole is left below.
+i_domodule:
+        cmp     bl, 2
+        je      .go
+        ret
+.go:    mov     di, i_path
+        call    i_getpath
+        mov     di, i_tail              ; the rest: its arguments, end with 0
+.arg:   lodsb
+        cmp     al, 13
+        je      .end
+        stosb
+        cmp     di, i_tail + 127
+        jb      .arg
+.end:   mov     byte [di], 0
+        mov     dx, i_path
+        mov     ax, 0x3D00
+        int     0x21
+        jc      i_missing
+        mov     bx, ax
+        mov     dx, i_khdr
+        mov     cx, KMD_size
+        mov     ah, 0x3F
+        int     0x21
+        jc      .bad
+        cmp     ax, cx
+        jne     .bad
+        cmp     word [i_khdr], 'KM'
+        jne     .bad
+        cmp     word [i_khdr + 2], 'D' + 256 * KMD_VERSION
+        jne     .bad
+        xor     cx, cx                  ; its size: within the memory it
+        xor     dx, dx                  ; asks for, and 64 KB
+        mov     ax, 0x4202
+        int     0x21
+        or      dx, dx
+        jnz     .bad
+        mov     [i_size], ax
+        add     ax, 15
+        rcr     ax, 1
+        mov     cl, 3
+        shr     ax, cl
+        cmp     ax, [i_khdr + KMD.paras]
+        ja      .bad
+        cmp     word [i_khdr + KMD.paras], 0x1000
+        ja      .bad
+        xor     cx, cx
+        xor     dx, dx
+        mov     ax, 0x4200
+        int     0x21
+        push    bx
+        mov     bx, [i_khdr + KMD.paras]
+        mov     ah, 0x48
+        int     0x21
+        pop     bx
+        jc      .nomem
+        mov     [i_start], ax
+        mov     cx, [i_size]
+        push    ds
+        mov     ds, ax
+        xor     dx, dx
+        mov     ah, 0x3F
+        int     0x21
+        pop     ds
+        pushf
+        mov     ah, 0x3E
+        int     0x21
+        popf
+        jc      .badfree
+        mov     ax, [i_start]           ; its block: its own, named
+        dec     ax
+        mov     es, ax
+        inc     ax
+        mov     [es:1], ax
+        mov     si, i_khdr + KMD.name
+        mov     di, 8
+        mov     cx, 4
+        rep     movsw
+        mov     [i_call + 2], ax        ; its init, far
+        mov     ax, [i_khdr + KMD.init]
+        mov     [i_call], ax
+        push    cs
+        pop     es
+        mov     si, i_tail
+        push    ds
+        mov     ds, [i_call + 2]
+        call    far [cs:i_call]
+        pop     ds
+        cld
+        mov     es, [i_start]
+        jc      .refused
+        or      ax, ax                  ; what it keeps
+        jz      .all
+        add     ax, 15
+        rcr     ax, 1
+        mov     cl, 3
+        shr     ax, cl
+        cmp     ax, 2                   ; (its header at least)
+        jae     .shrink
+        mov     ax, 2
+.shrink:
+        cmp     ax, [i_khdr + KMD.paras]
+        jae     .all
+        mov     bx, ax
+        mov     ah, 0x4A
+        int     0x21
+.all:   mov     ax, es                  ; its size now, from its MCB
+        dec     ax
+        push    ds
+        mov     ds, ax
+        mov     ax, [3]
+        pop     ds
+        mov     [es:KMD.keep], ax
+        mov     di, [es:KMD.dev]        ; its device
+        or      di, di
+        jz      .list
+        mov     dx, es
+        call    kl_link
+        mov     es, [i_start]
+.list:  push    ds                      ; first in the list
+        mov     ax, DOSSEG
+        mov     ds, ax
+        mov     ax, [mod_head]
+        mov     [es:KMD.next], ax
+        mov     ax, [mod_head + 2]
+        mov     [es:KMD.next + 2], ax
+        mov     word [mod_head], 0
+        mov     [mod_head + 2], es
+        pop     ds
+        push    cs
+        pop     es
+        ret
+.refused:                               ; its message, DX in its segment
+        mov     si, dx
+        mov     di, i_tail
+        push    cs
+        pop     es
+        push    ds
+        mov     ds, [cs:i_start]
+        or      si, si
+        jz      .copied
+.copy:  lodsb
+        or      al, al
+        jz      .copied
+        stosb
+        cmp     di, i_tail + 120
+        jb      .copy
+.copied:
+        pop     ds
+        mov     al, '$'
+        stosb
+        call    .free
+        mov     dx, i_tail
+        cmp     di, i_tail + 1
+        jne     .error
+        mov     dx, i_mrefused
+.error: jmp     i_error
+.nomem: mov     ah, 0x3E
+        int     0x21
+        mov     dx, i_mmemory
+        jmp     i_error
+.badfree:
+        call    .free
+        jmp     short .notkmd
+.bad:   mov     ah, 0x3E
+        int     0x21
+.notkmd:
+        mov     dx, i_mnotkmd
+        jmp     i_error
+.free:  mov     es, [i_start]
+        mov     ah, 0x49
+        int     0x21
+        push    cs
+        pop     es
+        ret
+
+kl_lol: dw      lol, DOSSEG
+        %include "kmdlink.inc"
+
 ; ------------------------------------------------------------------------
 i_words:
         db      'DEVICE', 0
@@ -674,6 +855,8 @@ i_words:
         dw      i_dodevice
         db      'INSTALL', 0
         dw      i_doinstall
+        db      'MODULE', 0
+        dw      i_domodule
         db      'SHELL', 0
         dw      i_doshell
         db      'FILES', 0
@@ -711,6 +894,8 @@ i_munknown:     db 'unknown command$'
 i_mvalue:       db 'bad value$'
 i_mlater:       db 'not supported yet$'
 i_mmissing:     db 'bad or missing file$'
+i_mnotkmd:      db 'not a kernel module$'
+i_mrefused:     db 'the module refused$'
 i_mmemory:      db 'not enough memory$'
 i_mletters:     db 'no drive letter left$'
 i_msectors:     db 'only sectors of 512 bytes are supported$'

@@ -395,7 +395,7 @@ def kernel_asm():
     are numbers already"""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
-        subprocess.run(["nasm", "-f", "bin", "-I", "kernel/", "-w-reloc-abs-word",
+        subprocess.run(["nasm", "-f", "bin", "-I", "kernel/", "-I", "utils/", "-w-reloc-abs-word",
                         "-l", tmp / "k.lst", "-o", tmp / "k.sys", "kernel/lionsdos.asm"],
                        check=True, cwd=ROOT)
         code = []                       # (address, bytes) of each instruction
