@@ -66,16 +66,14 @@ init:
         mov     cl, 4
         shr     bx, cl
         add     bx, DOSSEG
-        mov     es, bx                  ; ES = CODE
+        lea     ax, [bx - CODE_ORG / 16]
+        mov     es, ax                  ; ES = CODE
         mov     si, section.CODE.start
-        xor     di, di
+        mov     di, code_begin
         mov     cx, code_end - code_begin
         rep     movsb
         mov     ax, DOSSEG
         mov     ds, ax
-        mov     [drv_codeseg], es
-        mov     [upcase_seg], es
-        mov     [cs:i_code], es
 
         ; tables, buffers and memory blocks follow, see i_layout
         mov     ax, code_end - code_begin + 15
@@ -86,7 +84,7 @@ init:
         mov     byte [switchar], '/'
 
         ; interrupt vectors
-        mov     dx, [cs:i_code]
+        mov     dx, es
         call    i_setvecs
         xor     ax, ax
         mov     es, ax
@@ -129,6 +127,7 @@ init:
         call    i_layout
         mov     al, 2
         call    i_parse
+        call    i_unpark
         ; a driver may have taught INT 13h to use a second floppy drive
         int     0x11
         test    al, 0xC0                ; drives - 1 in bits 6 and 7
@@ -316,15 +315,30 @@ i_layout:
         ; one free block, and one for this code at the end of memory
         mov     [first_mcb], ax
         mov     es, ax
+        mov     bx, [cs:i_park]         ; up to the code that waits there
+        or      bx, bx
+        jnz     .park
         mov     bx, cs
         dec     bx
-        mov     byte [es:0], 'M'
+.park:  mov     byte [es:0], 'M'
         mov     word [es:1], 0
         mov     cx, bx
         sub     cx, ax
         dec     cx
         mov     [es:3], cx
-        mov     es, bx
+        cmp     word [cs:i_park], 0
+        je      .init
+        mov     es, bx                  ; DOS's, named LIONSDOS for MEM
+        mov     byte [es:0], 'M'
+        mov     word [es:1], 8
+        mov     word [es:3], I_KPARAS
+        mov     word [es:8], 'LI'
+        mov     word [es:10], 'ON'
+        mov     word [es:12], 'SD'
+        mov     word [es:14], 'OS'
+        mov     bx, cs
+        dec     bx
+.init:  mov     es, bx
         mov     byte [es:0], 'Z'
         mov     word [es:1], 8
         mov     ax, [cs:i_top]
@@ -564,8 +578,9 @@ i_bcd:  mov     ah, al                  ; AL from BCD, AH = 0
 %macro vector 2
         dw      (%1) * 4, %2
 %endmacro
-; Our interrupt vectors and CALL 5 to the code at DX (again by DOS=HIGH)
+; Our interrupt vectors, to the stubs in DATA, which go to the code at DX
 i_setvecs:
+        call    i_codeseg               ; (first: an interrupt may come)
         push    es
         xor     ax, ax
         mov     es, ax
@@ -575,45 +590,64 @@ i_setvecs:
         js      .vecend
         mov     ax, [cs:si + 2]
         stosw
-        mov     ax, dx
+        mov     ax, DOSSEG
         stosw
         add     si, 4
         jmp     .vec
 .vecend:
+        pop     es
+        ret
+
+; The code is at DX now: the stubs, the drivers' jump, CALL 5 and what else
+; knows where it is
+i_codeseg:
+        push    ds
+        push    es
+        mov     [cs:i_code], dx
+        mov     ax, DOSSEG
+        mov     ds, ax
+        mov     [drv_codeseg], dx
+        mov     [upcase_seg], dx
+        mov     bx, stubs + 3
+.stub:  mov     [bx], dx
+        add     bx, 5
+        cmp     bx, stubs_end
+        jb      .stub
+        xor     ax, ax
+        mov     es, ax
         mov     byte [es:0x30 * 4], 0xEA        ; CALL 5
         mov     word [es:0x30 * 4 + 1], cpm_entry
         mov     [es:0x30 * 4 + 3], dx
         ; CALL 5 goes to an address that wraps around to INT 30h on an XT. With
         ; A20 on it is just above 1 MB: put the same jump there. If memory
         ; wraps, this writes the vector once more.
-        push    es
-        mov     ax, 0xFFFF
+        dec     ax
         mov     es, ax
         mov     byte [es:0x30 * 4 + 16], 0xEA
         mov     word [es:0x30 * 4 + 17], cpm_entry
         mov     [es:0x30 * 4 + 19], dx
         pop     es
-        pop     es
+        pop     ds
         ret
 
 i_vectors:
-        vector  0x00, int0_entry
-        vector  0x01, iret_entry
-        vector  0x03, iret_entry
-        vector  0x1B, int1b_entry
-        vector  0x20, int20_entry
-        vector  0x21, int21_entry
-        vector  0x22, int20_entry
-        vector  0x23, int23_default
-        vector  0x24, int24_default
-        vector  0x25, int25_entry
-        vector  0x26, int26_entry
-        vector  0x27, int27_entry
-        vector  0x28, iret_entry
-        vector  0x29, int29_entry
-        vector  0x2A, iret_entry
-        vector  0x2E, iret_entry
-        vector  0x2F, int2f_entry
+        vector  0x00, s_int0_entry
+        vector  0x01, d_iret
+        vector  0x03, d_iret
+        vector  0x1B, s_int1b_entry
+        vector  0x20, s_int20_entry
+        vector  0x21, s_int21_entry
+        vector  0x22, s_int20_entry
+        vector  0x23, s_int23_default
+        vector  0x24, s_int24_default
+        vector  0x25, s_int25_entry
+        vector  0x26, s_int26_entry
+        vector  0x27, s_int27_entry
+        vector  0x28, d_iret
+        vector  0x29, s_int29_entry
+        vector  0x2A, d_iret
+        vector  0x2E, d_iret
+        vector  0x2F, s_int2f_entry
         dw      0xFFFF
 
 i_con:  db      'CON', 0
@@ -657,6 +691,7 @@ i_khdr:         resb KMD_size           ; MODULE=: its header
 i_umb:          resb 1                  ; DOS=UMB
 i_numb:         resb 1                  ; how many UMB= gave
 i_kcode:        resw 1                  ; DOS=HIGH: the code's block up there
+i_park:         resw 1                  ; or where it waits for the HMA
 i_dhigh:        resb 1                  ; DOS=HIGH
 i_hi:           resb 1                  ; this line: upper memory if it can
 I_UMBS          equ 8

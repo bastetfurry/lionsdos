@@ -1006,17 +1006,19 @@ i_umbs: cmp     byte [i_umb], 0
 .ret:   ret
 
 ; DOS=HIGH, after pass 1: the code into the first upper block of UMB= that
-; has room for it, before any driver can take a vector. The tables go where
-; it was. Pass 2 finds the upper blocks again.
+; has room for it, before any driver can take a vector. Else it waits at the
+; end of memory for the HMA, which HIMEM may bring (i_unpark). Either way the
+; tables go where it was. Pass 2 finds the upper blocks again.
 I_KPARAS        equ (code_end - code_begin + 15) / 16
 i_tohigh:
         mov     cl, [i_numb]
         mov     byte [i_numb], 0
         xor     ch, ch
         cmp     byte [i_dhigh], 0
-        je      .ret
-        mov     si, i_umbtab
-        jcxz    .ret
+        jne     .high
+        ret
+.high:  mov     si, i_umbtab
+        jcxz    .park
 .find:  mov     ax, [si + 2]
         sub     ax, I_KPARAS + 1        ; and a block after it
         jb      .next
@@ -1024,31 +1026,99 @@ i_tohigh:
         jae     .fit
 .next:  add     si, 4
         loop    .find
-.ret:   ret
+.park:  push    es
+        mov     ax, DOSSEG              ; HIMEM may ask for room behind it
+        mov     es, ax
+        mov     word [es:hma_next], (code_end - code_begin + CODE_ORG + 15) & 0xFFF0
+        pop     es
+        mov     ax, cs                  ; under this code's block
+        sub     ax, I_KPARAS + 2
+        mov     [i_park], ax
+        jmp     short .move
 .fit:   mov     ax, [si]
         mov     [i_kcode], ax
-        inc     ax
+.move:  inc     ax                      ; AX = the code's first paragraph
+        mov     bx, [i_code]
+        add     bx, CODE_ORG / 16
+        mov     [i_tables], bx
+        sub     ax, CODE_ORG / 16
+i_move:                                 ; the code to segment AX
         push    ds
         push    es
         mov     es, ax
         mov     ds, [i_code]
-        xor     si, si
-        xor     di, di
+        mov     si, code_begin
+        mov     di, si
         mov     cx, code_end - code_begin
         rep     movsb
         pop     es
         pop     ds
-        mov     bx, [i_code]
-        mov     [i_tables], bx
-        mov     [i_code], ax
         mov     dx, ax
-        push    es
-        mov     ax, DOSSEG
-        mov     es, ax
-        mov     [es:drv_codeseg], dx
-        mov     [es:upcase_seg], dx
+        jmp     i_codeseg
+.ret:   ret
+
+; After pass 2: the code that waits at the end of memory into the HMA if
+; HIMEM gives it to us, else into upper memory, else low after the drivers.
+; Its block there is DOS's, named LIONSDOS for MEM.
+i_unpark:
+        mov     dx, [i_park]
+        or      dx, dx
+        jz      .ret
+        mov     ax, 0x4300
+        int     0x2F
+        cmp     al, 0x80
+        jne     .block
+        mov     ax, 0x4310
+        int     0x2F
+        mov     [i_xms], bx
+        mov     [i_xms + 2], es
+        push    cs
         pop     es
-        jmp     i_setvecs
+        mov     ah, 1                   ; the HMA, all of it
+        mov     dx, 0xFFFF
+        call    far [i_xms]
+        cmp     ax, 1
+        jne     .block
+        mov     ah, 3                   ; and A20 on for good
+        call    far [i_xms]
+        cmp     ax, 1
+        je      .hma
+        mov     ah, 2
+        call    far [i_xms]
+.block: push    es
+        mov     ax, DOSSEG              ; no HMA after all
+        mov     es, ax
+        mov     word [es:hma_next], 0
+        pop     es
+        mov     byte [i_hi], 1
+        mov     bx, I_KPARAS
+        call    i_alloc
+        jc      .ret                    ; then it stays where it is
+        dec     ax
+        mov     es, ax
+        mov     word [es:1], 8
+        mov     word [es:8], 'LI'
+        mov     word [es:10], 'ON'
+        mov     word [es:12], 'SD'
+        mov     word [es:14], 'OS'
+        push    cs
+        pop     es
+        inc     ax
+        sub     ax, CODE_ORG / 16
+        jmp     short .move
+.hma:   mov     ax, DOSSEG
+        mov     es, ax
+        mov     byte [es:in_hma], 0x10
+        push    cs
+        pop     es
+        mov     ax, 0xFFFF
+.move:  call    i_move
+        mov     ax, [i_park]            ; its old block is free
+        mov     es, ax
+        mov     word [es:1], 0
+        push    cs
+        pop     es
+.ret:   ret
 
 ; Upper block BX, DX paragraphs, into i_umbtab, which holds CX of them, in
 ; the order of their segments. CX one more.

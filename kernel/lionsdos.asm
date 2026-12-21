@@ -5,7 +5,8 @@
 ; lays memory out like this and is discarded:
 ;
 ;   0060:0000   DATA + BSS      DOS data segment
-;   after it    CODE            never written to once set up
+;   after it    CODE            never written to once set up; DOS=HIGH moves
+;                               it into the HMA or upper memory
 ;   after it    sector buffers
 ;   after it    first memory control block
 ;
@@ -19,6 +20,7 @@
         cpu     8086
         %include "defs.inc"
         %include "kmd.inc"               ; kernel modules (MODULES.md)
+CODE_ORG        equ 0xE0
 
         section HEAD start=0 vstart=0 align=16
 image_begin:
@@ -32,7 +34,9 @@ image_begin:
         push    bx
         retf                            ; AX = segment of this image
 
-        section CODE vstart=0 align=16 follows=HEAD
+        ; CODE starts at offset E0h of its segment, so that it fits into the
+        ; HMA at FFFF:00E0 (DOS=HIGH) behind CALL 5's jump at FFFF:00D0
+        section CODE vstart=CODE_ORG align=16 follows=HEAD
 code_begin:
 dosds:  dw      DOSSEG                  ; the only way to find our data
         %include "int21.asm"

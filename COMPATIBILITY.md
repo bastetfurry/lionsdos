@@ -60,7 +60,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 2E, 54 | VERIFY | partly: stored, no effect |
 | 30 | version 5.00 | partly: with AL=0 the OEM number is 00h, MS-DOS 5.00 says FFh |
 | 31 | stay resident | done, with CuteMouse and SideKick |
-| 33 | BREAK, boot drive, version | partly: BREAK has no effect; AL=02h and 03h missing |
+| 33 | BREAK, boot drive, version | partly: BREAK has no effect; AL=02h and 03h missing. AL=06h: DH bit 4 set with the kernel in the HMA, as MS-DOS 5 |
 | 34 | InDOS flag | done |
 | 37 | switch character | **same** |
 | 38 | country | partly: United States only |
@@ -117,7 +117,7 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 25, 26 | 25 **same**; 26 done |
 | 28, 29 | done, SideKick uses 28 |
 | 2E | missing, does nothing |
-| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI, CD-ROM and HMA; AH=12h (DOS internals) missing |
+| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h (DOS internals) missing |
 | CALL 5 | done, also with A20 on |
 
 ## Structures that programs look at
@@ -139,7 +139,7 @@ answer. The path `\DEV\NUL` does not work, `NUL` does.
 | Free for programs on a 640 KB PC | about 610 KB, nothing loaded high |
 | XMS, EMS | with a loaded driver |
 | Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them. Without XMS, as on an XT with memory on a card, `UMB=` says where it is |
-| `DOS=HIGH` | with `UMB=`: the kernel's code, about 18 KB, goes into the first upper block that has room for it, so 625 KB stay free on a 640 KB XT. Not into the HMA yet: with `HIMEM` the kernel stays low. Memory that a driver brings comes too late for it, the code then stays low too |
+| `DOS=HIGH` | the kernel's code, about 18 KB: into the first upper block of `UMB=` that has room for it, so 625 KB stay free on a 640 KB XT. Else it waits at the end of memory while the drivers load, then goes into the HMA if `HIMEM` gives it, else into upper memory, else low after the drivers. With `HIMEM` alone: 623 KB free (MS-DOS 5: 622.7 KB), tested side by side, also with `EMM386` and `DOS=HIGH,UMB`. Our interrupt vectors point at jumps in DOS's data (56 bytes), as MS-DOS's do, so the code can move after a driver took one |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
 
 ## Floppy drives
@@ -176,7 +176,7 @@ Drivers of MS-DOS 5.00 tried in QEMU, with the same `CONFIG.SYS` on MS-DOS:
 | Driver | Seen |
 |---|---|
 | `ANSI.SYS` | cursor, colours, position report, screen size; on the emulated XT, too |
-| `HIMEM.SYS` | `MEM` finds XMS; takes 10 KB more than on MS-DOS if it is the first driver, as it cannot run below 40 KB |
+| `HIMEM.SYS` | `MEM` finds XMS. With `DOS=HIGH` its code goes into the HMA, as on MS-DOS: 1168 bytes stay low. Without, it takes 10 KB more than on MS-DOS if it is the first driver: below 32 KB it keeps its code at 40 KB |
 | `EMM386.EXE` | starts, `MEM` finds EMS; its upper memory with `DOS=UMB` |
 | `RAMDRIVE.SYS` | conventional and extended memory, files copied |
 | `SETVER.EXE`, `PRINTER.SYS`, `DISPLAY.SYS` | load; what they do was not tried |

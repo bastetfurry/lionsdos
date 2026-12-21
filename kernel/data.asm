@@ -108,6 +108,27 @@ msg_noshell:    db 'Bad or missing $'
 msg_ended:      db ' has ended, press a key to restart it', 13, 10, '$'
 msg_crlf:       equ $ - 3
 
+; Our interrupt vectors point here, not into CODE, which DOS=HIGH moves
+; when a driver may have taken a vector already (HIMEM: INT 2Fh)
+%macro stub 1
+s_%1:   db      0xEA                    ; jmp CODE:%1
+        dw      %1, 0
+%endmacro
+stubs:
+        stub    int0_entry
+        stub    int1b_entry
+        stub    int20_entry
+        stub    int21_entry
+        stub    int23_default
+        stub    int24_default
+        stub    int25_entry
+        stub    int26_entry
+        stub    int27_entry
+        stub    int29_entry
+        stub    int2f_entry
+stubs_end:
+d_iret: iret
+
 ; ------------------------------------------------------------------------
 ; Swappable data area, INT 21h AX=5D06h. All state of a running call must be
 ; inside, so that a resident program can save it and call DOS again.
@@ -218,6 +239,8 @@ con_column:     resb 1
 con_pending:    resb 1                  ; scan code after a 0 byte
 con_havepend:   resb 1
 break_hit:      resb 1
+in_hma:         resb 1                  ; 10h: the code is in the HMA
+hma_next:       resw 1                  ; the HMA's free part, 0 for none
 line_pos:       resw 1                  ; unread part of linebuf
 line_left:      resw 1
 days:           resw 1                  ; since 1980-01-01

@@ -32,7 +32,7 @@ def boot(which, tmp, config, tools=()):
     cfg = tmp / "CONFIG.SYS"
     cfg.write_bytes(config.replace("\n", "\r\n").encode())
     if which == "ms":
-        img = reference.msdos(tmp, [B / "umb.com"])
+        img = reference.msdos(tmp, [B / "umb.com", B / "mem.com"])
         mt("mcopy", str(img), "-o", cfg, "::CONFIG.SYS")
         return img
     return reference.lionsdos(tmp, [B / "umb.com", cfg, *tools])
@@ -69,6 +69,20 @@ class Upper(unittest.TestCase):
     def test_devicehigh(self):
         got = self.same(UMB + "DEVICEHIGH=B:\\ANSI.SYS\n", self.COMMANDS[:1])
         self.assertIn("\nCC01 M 0008 0107 SD", got[0])
+
+    def test_high(self):
+        """DOS=HIGH: the kernel in the HMA, the upper blocks the same. Ours
+        has HIMEM put its own code there too, as MS-DOS does (INT 2Fh AX=
+        4A01h, 4A02h). MEM tells from AX=3306h."""
+        got = self.same(UMB.replace("DOS=UMB", "DOS=HIGH,UMB") + "DEVICEHIGH=B:\\ANSI.SYS\n",
+                        self.COMMANDS[:3])
+        self.assertIn("\nCC01 M 0008 0107 SD", got[0])
+        want, got = (run(w, "DEVICE=B:\\HIMEM.SYS\nDOS=HIGH\n", ["a:mem", "a:mem /v"],
+                         [B / "mem.com"]) for w in ("ms", "ours"))
+        self.assertTrue(want[0].endswith("\n  DOS is in the high memory area"), want[0])
+        self.assertTrue(got[0].endswith("\n  DOS is in the high memory area"), got[0])
+        self.assertIn("\n     1168  HIMEM     driver\n", got[1])
+        self.assertIn("free, 623 KB\n", got[0])
 
     def test_none(self):
         """DOS=UMB without upper memory, and upper memory without DOS=UMB:
@@ -180,13 +194,15 @@ class Probe(unittest.TestCase):
         self.assertIn("free, 625 KB\n", screen)
 
     def test_qemu_high(self):
-        """Memory a driver brings comes too late for the code: it stays
-        low, upper memory is there all the same."""
+        """Memory a driver brings: the code waits for it at the end of
+        memory, then goes into the first upper block with room."""
         screen = self.boot("DEVICE=A:\\PAM.SYS\nDOS=HIGH\nUMB=CC00-CDFF,D000-DFFF\n",
                            batch=self.HIGH)
-        [low] = self.works(screen)
-        self.assertGreater(low, 15000)
+        low, up = self.works(screen)
+        self.assertLess(low, 4000)
+        self.assertGreater(up, 15000)
         self.assertIn("\n    73728  bytes of upper memory, 72 KB\n", screen)
+        self.assertIn("free, 624 KB\n", screen)
 
 
 if __name__ == "__main__":

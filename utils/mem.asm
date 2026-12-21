@@ -477,6 +477,12 @@ extended:
         mov     ax, dx
         mov     si, t_xms
         call    kbytes
+        mov     ax, 0x3306              ; DOS=HIGH: DOS in the HMA
+        int     0x21
+        test    dh, 0x10
+        jz      .ret
+        mov     dx, t_hma
+        jmp     puts
 .ret:   ret
 
 expanded:
@@ -650,6 +656,7 @@ t_free:         db '  free, ', 0
 t_largest:      db '  for the largest program, ', 0
 t_extended:     db '  extended memory, ', 0
 t_xms:          db '  of it free (XMS), ', 0
+t_hma:          db '  DOS is in the high memory area', 13, 10, '$'
 t_expanded:     db '  expanded memory (EMS), ', 0
 t_ems:          db '  of it free, ', 0
 t_kb:           db ' KB', 0

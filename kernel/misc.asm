@@ -26,7 +26,8 @@ fn_break:                               ; 33, also runs on the caller's stack
         ret
 .version:
         mov     bx, 0x0005
-        mov     dx, 0
+        xor     dl, dl
+        mov     dh, [in_hma]            ; 10h: DOS=HIGH, in the HMA
         ret
 
 fn_setvec:                              ; 25: DS:DX
@@ -552,8 +553,58 @@ fn_parse:
 
 int2f_entry:                            ; only our own calls
         cmp     ax, 0x4C44
-        jne     iret_entry
+        jne     .hma
         jmp     lionsfn
+; AX=4A01h: BX = bytes free in the HMA, ES:DI = where; 4A02h: BX of them,
+; ES:DI = where, DI = FFFFh if they are not there. As MS-DOS 5 has it with
+; DOS=HIGH, and already while the code waits for HIMEM: HIMEM puts its own
+; code there then, behind ours.
+.hma:   cmp     ax, 0x4A01
+        jb      iret_entry
+        cmp     ax, 0x4A02
+        ja      iret_entry
+        push    ax
+        push    ds
+        mov     ds, [cs:dosds]
+        mov     di, [hma_next]
+        je      .alloc
+        mov     bx, di
+        neg     bx
+        jmp     short .where
+.alloc: or      di, di
+        jz      .where
+        cmp     byte [in_hma], 0        ; while the code waits: A20 on for
+        jne     .on                     ; good first (HIMEM is there now)
+        push    bx
+        push    bp
+        mov     ax, 0x4310
+        int     0x2F
+        push    es
+        push    bx
+        mov     bp, sp
+        mov     ah, 3
+        call    far [ss:bp]
+        add     sp, 4
+        pop     bp
+        pop     bx
+        dec     ax
+        jnz     .none
+.on:    add     bx, 15
+        jc      .none
+        and     bl, 0xF0
+        mov     ax, di
+        add     ax, bx
+        jc      .none
+        mov     [hma_next], ax
+        jmp     short .where
+.none:  xor     di, di
+.where: or      di, di                  ; none: FFFF:FFFF
+        jnz     .es
+        dec     di
+.es:    mov     ax, 0xFFFF
+        mov     es, ax
+        pop     ds
+        pop     ax
 iret_entry:
         iret
 
