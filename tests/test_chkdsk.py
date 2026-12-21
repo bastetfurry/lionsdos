@@ -54,6 +54,9 @@ def broken(path, fault):
     if fault == "lost":                     # two chains nobody owns
         for a, b in (300, 301), (301, 302), (302, 0xFFF), (310, 0xFFF):
             fat12_set(fat, a, b)
+    elif fault == "ring":                   # a lost chain that goes round
+        for a, b in (300, 301), (301, 302), (302, 300):
+            fat12_set(fat, a, b)
     elif fault == "cross":                  # C.TXT goes on into B.TXT after its size
         fat12_set(fat, start["CTXT"], start["BTXT"] + 1)
     elif fault == "cross2":                 # the same, inside C.TXT's size
@@ -155,7 +158,8 @@ class Chkdsk(unittest.TestCase):
                                ("short", "chkdsk b:"), ("invalid", "chkdsk b:"),
                                ("cross2", "chkdsk b:"), ("dots", "chkdsk b:"),
                                ("lost", "chkdsk b: /f"), ("zero", "chkdsk b:"),
-                               ("zerocross", "chkdsk b: /f"), ("zerocross", "chkdsk b:")):
+                               ("zerocross", "chkdsk b: /f"), ("zerocross", "chkdsk b:"),
+                               ("ring", "chkdsk b:")):
             with self.subTest(fault=fault, command=command):
                 disk = self.disk(fault)
                 copy = self.tmp / "copy.img"
@@ -196,6 +200,16 @@ class Chkdsk(unittest.TestCase):
         mt("mformat", big, "-t", "80", "-h", "2", "-s", "18", "-c", "128", "::")
         screen = self.chkdsk(self.lionsdos(), "chkdsk b:", b=big)
         self.assertIn("Clusters of 64 KB are not known", screen)
+
+    def test_ring(self):
+        """Lost clusters that go round (MS-DOS 5's CHKDSK /F hangs there):
+        one file, and the disk is clean afterwards"""
+        disk = self.disk("ring")
+        screen = self.chkdsk(self.lionsdos(), "chkdsk b: /f", b=disk)
+        self.assertIn("3072 bytes in 1 recovered files", screen)
+        screen = self.chkdsk(self.lionsdos(), "chkdsk b:", b=disk)
+        self.assertNotIn("lost", screen)
+        self.assertIn("14336 bytes in 5 user files", screen)
 
     def test_cycle(self):
         """A directory that holds itself: followed as far as DOS's paths go,

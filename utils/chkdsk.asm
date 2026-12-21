@@ -1438,9 +1438,10 @@ lost:   mov     ax, 2                   ; count them, and mark where they lead
 
 ; Each lost chain becomes FILEnnnn.CHK in the root directory
 recover:
-        mov     ax, 2
-.head:  call    claimed
-        jnz     .next
+        mov     byte [rings], 0         ; first the chains with a head; what
+.pass:  mov     ax, 2                   ; is left then goes round: a file
+.head:  call    claimed                 ; from anywhere in it (newfile ends
+        jnz     .next                   ; it where it meets itself)
         push    ax
         call    getfat
         mov     dx, ax
@@ -1449,15 +1450,20 @@ recover:
         jz      .next
         cmp     dx, BAD
         je      .next
+        cmp     byte [rings], 0
+        jne     .file
         call    pointed
         jnz     .next
-        push    ax
+.file:  push    ax
         call    newfile
         pop     ax
         jc      .full
 .next:  inc     ax
         cmp     ax, [maxclus]
         jbe     .head
+        not     byte [rings]
+        cmp     byte [rings], 0
+        jne     .pass
 .full:  mov     word [lostclus], 0
         ret
 
@@ -1889,6 +1895,7 @@ fatstart:       resw 1
 datasec:        resw 1
 maxclus:        resw 1
 cbytes:         resw 1
+rings:          resb 1
 fatseg:         resw 1
 mapseg:         resw 1
 ptrseg:         resw 1

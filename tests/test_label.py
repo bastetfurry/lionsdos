@@ -22,6 +22,18 @@ def disk(path, label="WORK"):
     mt("mformat", str(path), "-f", "720", *(["-v", label] if label else []), "::")
 
 
+def longnames(path):
+    """Long names (VFAT) before the label, and in a directory"""
+    path.write_bytes(bytes(737280))
+    mt("mformat", str(path), "-f", "720", "::")
+    f = path.with_name("x")
+    f.write_bytes(b"x\r\n")
+    mt("mcopy", str(path), f, "::A long file name.txt")
+    mt("mmd", str(path), "::Long directory")
+    mt("mcopy", str(path), f, "::Long directory/Another long one.txt")
+    mt("mlabel", str(path), "::WORK")
+
+
 def unlabelled(path):
     disk(path, None)
 
@@ -54,6 +66,12 @@ class Label(unittest.TestCase):
 
     def test_unlabelled(self):
         self.compare(unlabelled, ["vol", "label||", "vol", "label|new|", "vol"])
+
+    def test_longnames(self):
+        """VFAT's entries for long names are no files, and VOL finds the label
+        (MS-DOS 5's LABEL takes one of them for the label: FCB search with
+        attribute 8 finds it there as here)"""
+        self.compare(longnames, ["vol", "dir", "dir longdi~1", "dir /a", "type along~1.txt"])
 
     def test_wrong(self):
         self.compare(disk, WRONG)

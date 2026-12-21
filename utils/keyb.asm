@@ -583,7 +583,7 @@ int9:   push    ax
         cmp     al, 1
         ja      .key
         mov     [active], al
-        ret
+        jmp     .none                   ; a waiting accent: out alone
 .bios:  or      bp, bp                  ; not ours: the BIOS's key, if any
         jz      .r
         mov     bx, cx
@@ -668,7 +668,6 @@ int9:   push    ax
 .leave: or      bp, bp
         jz      .none
         mov     bx, cx
-        jmp     .word
 .word:  mov     al, 0                   ; after a dead key
         xchg    al, [pending]
         or      al, al
@@ -737,6 +736,6 @@ code:   resb    80
 page:   resw    1
 most:   resw    1
 badat:  resw    1
-file:   resb    80
+file:   resb    128 + 16                ; a directory and KEYBOARD.SYS
 FBUF    equ     8192
 fbuf:   resb    FBUF

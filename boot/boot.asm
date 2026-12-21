@@ -80,6 +80,8 @@ start:
 
         ; data area = root directory + its length
         mov     si, [V(bpb_rootents)]
+        or      si, si                  ; (none: no kernel either)
+        jz      missing
         mov     bx, si
         mov     cl, 4
         shr     bx, cl
@@ -115,6 +117,8 @@ no_match:
 
 found:
         mov     si, [di + 26]           ; SI = current cluster
+        cmp     si, 2                   ; (none: an empty file)
+        jb      missing
         mov     di, KERNEL_SEG          ; DI = load segment
 
 next_cluster:

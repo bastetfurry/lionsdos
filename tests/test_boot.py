@@ -52,6 +52,12 @@ class Boot(unittest.TestCase):
             with self.subTest(fmt=fmt):
                 self.boot(fmt, [], "No LIONSDOSSYS")
 
+    def test_empty(self):
+        """A LIONSDOS.SYS of no bytes (no cluster): not loaded from cluster 0"""
+        empty = pathlib.Path(self.img).with_name("empty")
+        empty.write_bytes(b"")
+        self.boot("1440", [(empty, "LIONSDOS.SYS")], "No LIONSDOSSYS")
+
     def test_kernel(self):
         self.boot("1440", [(B / "lionsdos.sys", "LIONSDOS.SYS")], "missing A:\\COMMAND.COM")
 

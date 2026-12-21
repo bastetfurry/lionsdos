@@ -103,7 +103,9 @@ class Keys(unittest.TestCase):
         gives it alone, another key gives it and then itself"""
         self.same([("gr,850", dead("grave_accent", "equal", "shift+equal")),
                    ("fr", dead("bracket_left", "shift+bracket_left")),
-                   ("gr", dead("grave_accent", "equal", "shift+equal")[::7])])
+                   ("gr", dead("grave_accent", "equal", "shift+equal")[::7]),
+                   # a dead key, then US: no accent waits there
+                   ("gr", ["equal ctrl+alt+f1 e ctrl+alt+f2", "e"])])
 
     def test_grey(self):
         """Keys of two bytes (E0h first): the BIOS and KEYB see each byte
