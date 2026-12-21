@@ -430,8 +430,23 @@ ex_imagesize:
         mov     [ex_image], ax
         ret
 
-; Allocate memory for PSP and program. Sets ex_psp, ex_size, ex_load.
+; Allocate memory for PSP and program. Sets ex_psp, ex_size, ex_load. With
+; upper memory first (strategy 80h, LH), the program goes there if it fits.
 ex_getmem:
+        mov     al, [memstrat]
+        test    al, 0x80
+        jz      .getmem
+        cmp     byte [umb_link], 0
+        je      .getmem
+        push    ax
+        xor     al, 0xC0                ; 80h becomes 40h: there only
+        mov     [memstrat], al
+        call    .getmem
+        pop     ax
+        mov     [memstrat], al
+        jc      .getmem
+        ret
+.getmem:
         mov     bx, 0xFFFF
         call    mem_alloc               ; fails, but finds the largest block
         mov     dx, [largest]

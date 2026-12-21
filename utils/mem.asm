@@ -4,6 +4,8 @@
 ;   MEM        totals
 ;   MEM /V     everything in memory, and what each setting of CONFIG.SYS costs
 ;
+; Upper memory (DOS=UMB) comes after the rest, as much again.
+;
 ; Runs on other versions of DOS, too, which tell a little less.
         cpu     8086
         org     0x100
@@ -39,6 +41,14 @@ parsed:
         mov     [lol + 2], es
         mov     ax, [es:bx - 2]
         mov     [firstmcb], ax
+        push    word [es:bx + 0x66]     ; upper memory, from DOS 5 on
+        mov     ah, 0x30
+        int     0x21
+        pop     bx
+        cmp     al, 5
+        jb      .noupper
+        mov     [umb], bx
+.noupper:
         int     0x12
         mov     cl, 6
         shl     ax, cl
@@ -72,6 +82,7 @@ parsed:
         mov     ax, [largest]
         mov     si, t_largest
         call    total
+        call    upper
         call    extended
         call    expanded
         mov     ax, 0x4C00
@@ -201,8 +212,60 @@ each_:  push    ax
         mov     si, t_each
         jmp     puts_si
 
+; ---- upper memory ------------------------------------------------------
+upper:  mov     ax, [umb]
+        cmp     ax, 0xFFFF
+        je      .ret
+        xor     bx, bx                  ; its own totals
+        mov     [free], bx
+        mov     [largest], bx
+        mov     [size], bx
+        mov     word [umb], 0xFFFF      ; (no end to stop at)
+        mov     es, ax
+        add     ax, [es:3]
+        inc     ax
+        push    ax
+        call    nl
+        pop     ax
+        cmp     byte [verbose], 0
+        je      .walk
+        push    ax
+        mov     dx, t_upper
+        call    puts
+        mov     dx, t_head
+        call    puts
+        pop     ax
+.walk:  call    walk.from
+        cmp     byte [verbose], 0
+        je      .totals
+        call    nl
+.totals:
+        mov     ax, [size]
+        mov     si, t_utotal
+        call    total
+        mov     ax, [size]
+        sub     ax, [free]
+        mov     si, t_used
+        call    total
+        mov     ax, [free]
+        mov     si, t_free
+        call    total
+        mov     ax, [largest]
+        mov     si, t_ulargest
+        call    total
+.ret:   ret
+
 ; ---- memory blocks -----------------------------------------------------
 walk:   mov     ax, [firstmcb]
+.from:  cmp     ax, [umb]               ; upper memory begins: its first
+        jne     .block                  ; header is DOS's
+        cmp     byte [verbose], 0
+        je      endrun
+        call    endrun
+        mov     ax, 1
+        mov     si, t_system
+        call    line
+        jmp     nl
 .block: mov     es, ax
         mov     [block], ax
         cmp     byte [es:0], 'M'
@@ -213,6 +276,14 @@ walk:   mov     ax, [firstmcb]
         jmp     puts
 .good:  mov     dx, [es:3]
         inc     dx                      ; DX = paragraphs with the header
+        cmp     word [es:1], 8          ; between two upper blocks: only its
+        jne     .sized                  ; header is memory
+        cmp     word [es:8], 'SC'
+        jne     .sized
+        cmp     word [block], 0xA000
+        jb      .sized
+        mov     dx, 1
+.sized: add     [size], dx
         mov     ax, [es:1]
         or      ax, ax
         jz      .free
@@ -271,7 +342,7 @@ walk:   mov     ax, [firstmcb]
         add     ax, [block]
         inc     ax
         cmp     byte [es:0], 'M'
-        je      .block
+        je      .from
 
 ; A run of free blocks ends: its first header is needed to use it
 endrun: push    ax
@@ -579,11 +650,15 @@ t_xms:          db '  of it free (XMS), ', 0
 t_expanded:     db '  expanded memory (EMS), ', 0
 t_ems:          db '  of it free, ', 0
 t_kb:           db ' KB', 0
+t_upper:        db 'Upper memory', 13, 10, '$'
+t_utotal:       db '  bytes of upper memory, ', 0
+t_ulargest:     db '  in the largest block, ', 0
 t_broken:       db 'Memory blocks are damaged', 13, 10, '$'
 t_lions:        db 'LIONSDOS'
 t_emm:          db 'EMMXXXX0'
 verbose:        db 0
         align   2, db 0
+umb:            dw 0xFFFF               ; DOS's header in front of it
 free:           dw 0                    ; paragraphs
 largest:        dw 0
 run:            dw 0
@@ -599,4 +674,5 @@ top:            resw 1
 rest:           resw 2
 block:          resw 1
 blockend:       resw 1
+size:           resw 1
 xms:            resw 2

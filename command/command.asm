@@ -41,6 +41,9 @@ r_flags:        db 0
 r_first:        db 1
 r_echo:         db 1
 r_child:        db 0                    ; a program is running
+r_lh:           db 0                    ; LH: the strategy and upper memory
+r_lhstrat:      db 0                    ; link to go back to
+r_lhlink:       db 0
 r_break:        db 0                    ; Ctrl-C was pressed
 r_in:           db 0xFF                 ; handle table entries put aside
 r_out:          db 0xFF

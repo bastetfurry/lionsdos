@@ -2,17 +2,40 @@
 ; Memory control blocks: 'M' or 'Z' (last), owner PSP, size in paragraphs.
 
 ; Allocate BX paragraphs for [cur_psp]. Returns AX = segment; on failure
-; carry, AX = error, [largest] = biggest free block. Keeps all else.
+; carry, AX = error, [largest] = biggest free block. Keeps all else. With
+; upper memory linked in, strategy bit 40h takes only from it, 80h first from
+; it; unlinked, as MS-DOS 5, they do nothing.
 mem_alloc:
         push    cx
         push    dx
         push    es
         mov     word [largest], 0
+        test    byte [memstrat], 0xC0
+        jz      .low
+        cmp     byte [umb_link], 0
+        je      .low
+        mov     es, [umb_head]          ; the blocks after it
+        mov     ax, es
+        add     ax, [es:3]
+        inc     ax
+        call    mem_search
+        jnc     .out
+        test    byte [memstrat], 0x40   ; (clears the carry)
+        stc
+        jnz     .out
+.low:   mov     ax, [first_mcb]
+        call    mem_search
+.out:   pop     es
+        pop     dx
+        pop     cx
+        ret
+
+; mem_alloc from the block at AX on
+mem_search:
         mov     word [best], 0
-        mov     ax, [first_mcb]
 .block: mov     es, ax
         call    mcb_check
-        jc      .out
+        jc      .ret
         cmp     word [es:1], 0
         jne     .next
         call    mcb_join
@@ -70,13 +93,25 @@ mem_alloc:
         mov     ax, es
         inc     ax
         clc
-        jmp     short .out
+        ret
 .none:  mov     ax, E_MEMORY
         stc
+.ret:   ret
+
+; Upper memory linked in (AL = 1) or not (0): the block in front of it is
+; the last one or not. Nothing without upper memory.
+umb_set:
+        cmp     word [umb_head], 0xFFFF
+        je      .ret
+        push    es
+        mov     es, [umb_head]
+        mov     [umb_link], al
+        mov     byte [es:0], 'Z'
+        or      al, al
+        jz      .out
+        mov     byte [es:0], 'M'
 .out:   pop     es
-        pop     dx
-        pop     cx
-        ret
+.ret:   ret
 
 ; Carry and AX if ES is not a memory control block
 mcb_check:
@@ -142,10 +177,17 @@ mcb_split:
         pop     ax
         ret
 
-; Free everything that belongs to PSP AX
+; Free everything that belongs to PSP AX, in upper memory too
 mem_freeall:
         mov     bx, ax
-        mov     ax, [first_mcb]
+        mov     al, [umb_link]
+        push    ax
+        mov     al, 1
+        call    umb_set
+        call    .walk
+        pop     ax
+        jmp     umb_set
+.walk:  mov     ax, [first_mcb]
 .block: mov     es, ax
         call    mcb_check
         jc      .ret
@@ -232,7 +274,8 @@ fn_strategy:                            ; 58
         jz      .set
         dec     al
         jz      .getlink
-
+        dec     al
+        jz      .setlink
 .bad:   jmp     fn_invalid
 .get:   mov     ax, [memstrat]
         jmp     ok_ax
@@ -242,6 +285,15 @@ fn_strategy:                            ; 58
         ja      .bad
         mov     [memstrat], bl
         jmp     ok
-.getlink:                               ; no upper memory
-        mov     byte [bp + R.ax], 0
+.getlink:
+        mov     al, [umb_link]
+        mov     [bp + R.ax], al
+        jmp     ok
+.setlink:                               ; BX = 1: linked in, 0: not
+        cmp     word [umb_head], 0xFFFF
+        je      .bad
+        cmp     bx, 1
+        ja      .bad
+        mov     al, bl
+        call    umb_set
         jmp     ok

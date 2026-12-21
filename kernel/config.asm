@@ -104,7 +104,9 @@ i_command:
         mov     si, bx
         call    i_skip                  ; SI = value, AL = its first character
         mov     bl, [i_pass]
-        jmp     [di]
+        call    [di]
+        cmp     byte [i_pass], 2        ; a driver may have brought upper
+        je      i_umbs                  ; memory
 .ret:   ret
 
 ; SI to the first character that is not a delimiter, also in AL
@@ -334,8 +336,12 @@ i_missing:
         jmp     i_error
 
 ; ---- drivers -----------------------------------------------------------
+i_dodevhigh:
+        mov     byte [i_hi], 1
+        jmp     short i_dodevice.dev
 i_dodevice:
-        cmp     bl, 2
+        mov     byte [i_hi], 0
+.dev:   cmp     bl, 2
         je      .go
         ret
 .go:    cmp     word [si], 'SI'         ; DEVICEHIGH SIZE=n file
@@ -377,16 +383,24 @@ i_dodevice:
         or      ax, ax
         jz      i_missing
         inc     ax
-        mov     cx, ax                  ; load it into the largest block
+        mov     cx, ax                  ; load it into the largest block,
+        call    i_high                  ; in upper memory if it fits there
+        mov     bx, 0xFFFF
+        mov     ah, 0x48
+        int     0x21
+        cmp     bx, cx
+        jae     .room
+        call    i_low
         mov     bx, 0xFFFF
         mov     ah, 0x48
         int     0x21
         mov     dx, i_mmemory
         cmp     bx, cx
         jb      i_error
-        mov     [i_size], bx
+.room:  mov     [i_size], bx
         mov     ah, 0x48
         int     0x21
+        call    i_low
         inc     ax                      ; a paragraph for its name, see below
         dec     word [i_size]
         mov     [i_start], ax
@@ -720,8 +734,8 @@ i_domodule:
         int     0x21
         push    bx
         mov     bx, [i_khdr + KMD.paras]
-        mov     ah, 0x48
-        int     0x21
+        mov     byte [i_hi], 1          ; in upper memory if it fits there
+        call    i_alloc
         pop     bx
         jc      .nomem
         mov     [i_start], ax
@@ -847,12 +861,201 @@ i_domodule:
 kl_lol: dw      lol, DOSSEG
         %include "kmdlink.inc"
 
+; ---- upper memory ------------------------------------------------------
+; DOS=[HIGH|LOW][,UMB|,NOUMB]: read in both passes, errors said in pass 2
+i_dodos:
+        cmp     bl, 3
+        je      i_ignore
+.word:  call    i_skip
+        cmp     al, 13
+        je      i_ignore
+        mov     di, i_doswords
+.try:   mov     bx, si
+.char:  mov     al, [di]
+        inc     di
+        or      al, al
+        jz      .end
+        cmp     al, [bx]
+        jne     .not
+        inc     bx
+        jmp     .char
+.not:   mov     al, [di]                ; to the end of this word
+        inc     di
+        or      al, al
+        jnz     .not
+        inc     di
+        cmp     byte [di], 0
+        jne     .try
+        jmp     i_badvalue
+.end:   mov     al, [bx]
+        call    i_isdelim
+        jne     .not
+        mov     si, bx
+        mov     al, [di]
+        mov     ah, al
+        and     al, 1
+        test    ah, 2
+        jnz     .high
+        mov     [i_umb], al
+        jmp     .word
+.high:  mov     [i_dhigh], al
+        jmp     .word
+
+; Upper memory from XMS (DOS=UMB): linked into the chain as MS-DOS 5 does
+; it, once there is some. The last paragraph below 640 KB becomes a block
+; of DOS's, SC, that reaches to the first upper block; another SC fills the
+; gap between two of them, in the last paragraph of the lower one.
+i_umbs: cmp     byte [i_umb], 0
+        je      .ret
+        mov     ax, DOSSEG
+        mov     es, ax
+        cmp     word [es:umb_head], 0xFFFF
+        jne     .out
+        mov     ax, 0x4300
+        int     0x2F
+        cmp     al, 0x80
+        jne     .out
+        mov     ax, 0x4310
+        int     0x2F
+        mov     [i_xms], bx
+        mov     [i_xms + 2], es
+        xor     cx, cx                  ; CX = how many in i_umbtab
+.ask:   cmp     cx, I_UMBS
+        jae     .got
+        mov     ah, 0x10                ; the largest left
+        mov     dx, 0xFFFF
+        call    far [i_xms]
+        cmp     bl, 0xB0
+        jne     .got
+        mov     ah, 0x10
+        call    far [i_xms]
+        cmp     ax, 1
+        jne     .got
+        mov     di, cx                  ; in the order of their segments
+        shl     di, 1
+        shl     di, 1
+        add     di, i_umbtab
+.sort:  cmp     di, i_umbtab
+        je      .put
+        cmp     bx, [di - 4]
+        jae     .put
+        mov     ax, [di - 4]
+        mov     [di], ax
+        mov     ax, [di - 2]
+        mov     [di + 2], ax
+        sub     di, 4
+        jmp     .sort
+.put:   mov     [di], bx
+        mov     [di + 2], dx
+        inc     cx
+        jmp     .ask
+.got:   or      cx, cx
+        jnz     .chain
+        jmp     .out
+.chain: mov     ax, cs                  ; this code's block ends one sooner
+        dec     ax                      ; (where it ends now: EMM386 may
+        mov     es, ax                  ; have moved the BIOS's data away
+        dec     word [es:3]             ; and given us that too)
+        mov     byte [es:0], 'M'
+        add     ax, [es:3]
+        inc     ax
+        push    ds
+        mov     dx, DOSSEG
+        mov     ds, dx
+        mov     [umb_head], ax
+        pop     ds
+        mov     si, i_umbtab
+.each:  mov     es, ax                  ; ES = the SC block in front
+        mov     dx, [si]
+        mov     byte [es:0], 'M'
+        mov     word [es:1], 8
+        sub     dx, ax
+        dec     dx
+        mov     [es:3], dx
+        mov     word [es:8], 'SC'
+        xor     ax, ax
+        mov     di, 10
+        push    cx
+        mov     cx, 3
+        rep     stosw
+        pop     cx
+        mov     es, [si]                ; the upper block, free
+        mov     ax, [si + 2]
+        dec     ax
+        mov     byte [es:0], 'Z'
+        mov     word [es:1], 0
+        mov     [es:3], ax
+        add     si, 4
+        loop    .more
+        jmp     short .done
+.more:  dec     word [es:3]             ; its last paragraph: the next SC
+        mov     byte [es:0], 'M'
+        mov     ax, es
+        add     ax, [es:3]
+        inc     ax
+        jmp     .each
+.done:  mov     ax, DOSSEG              ; not linked in, as in MS-DOS
+        mov     es, ax
+        mov     es, [es:umb_head]
+        mov     byte [es:0], 'Z'
+.out:   push    cs
+        pop     es
+.ret:   ret
+
+; For DEVICEHIGH and MODULE= ([i_hi] = 1): upper memory linked in and taken
+; only from it, if there is any. i_low: as before. Both keep all but BX.
+i_high: cmp     byte [i_hi], 0
+        je      .ret
+        push    ax
+        mov     ax, 0x5803
+        mov     bx, 1
+        int     0x21
+        jc      .out
+        mov     ax, 0x5801
+        mov     bx, 0x40
+        int     0x21
+.out:   pop     ax
+.ret:   ret
+i_low:  pushf
+        push    ax
+        mov     ax, 0x5801
+        xor     bx, bx
+        int     0x21
+        mov     ax, 0x5803
+        int     0x21
+        pop     ax
+        popf
+        ret
+
+; BX paragraphs, in upper memory if [i_hi] and they fit there: AX = segment,
+; or carry
+i_alloc:
+        push    bx
+        call    i_high
+        pop     bx
+        push    bx
+        mov     ah, 0x48
+        int     0x21
+        call    i_low
+        pop     bx
+        jnc     .ret
+        mov     ah, 0x48
+        int     0x21
+.ret:   ret
+
+i_doswords:
+        db      'UMB', 0, 1
+        db      'NOUMB', 0, 0
+        db      'HIGH', 0, 3
+        db      'LOW', 0, 2
+        db      0
+
 ; ------------------------------------------------------------------------
 i_words:
         db      'DEVICE', 0
         dw      i_dodevice
         db      'DEVICEHIGH', 0
-        dw      i_dodevice
+        dw      i_dodevhigh
         db      'INSTALL', 0
         dw      i_doinstall
         db      'MODULE', 0
@@ -875,8 +1078,8 @@ i_words:
         dw      i_ignore
         db      'COMMENT', 0
         dw      i_ignore
-        db      'DOS', 0                ; harmless: there is nothing to do
-        dw      i_ignore
+        db      'DOS', 0
+        dw      i_dodos
         db      'FCBS', 0
         dw      i_ignore
         db      'STACKS', 0

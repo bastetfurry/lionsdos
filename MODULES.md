@@ -22,7 +22,9 @@ itself, rounded up to paragraphs, and its memory block's 16-byte header.
 `MODULE=` puts the module among the drivers, below `COMMAND.COM`: nothing is
 left free around it. That is the way for modules that are always wanted.
 
-`LOADMOD` loads at any time, as low in memory as it can. Not at the top:
+With upper memory (`DOS=UMB`), both put a module there if it fits.
+
+Otherwise `LOADMOD` loads as low in memory as it can. Not at the top:
 `COMMAND.COM` keeps its transient part there (as MS-DOS's does) and would
 load it over the module. `LOADMOD` first frees its environment and moves
 itself to the top, so the module takes the environment's place if it fits,
@@ -94,4 +96,3 @@ through INT 29h. A console module that takes INT 29h over gets them all.
 - Calls into the file system for a module that brings its own: the buffer
   cache, a directory search, and the redirector interface of INT 2Fh AH=11h,
   which MSCDEX uses.
-- Loading into upper memory, once there is any.

@@ -10,7 +10,7 @@ init:
         shl     ax, cl
         push    ax                      ; written into the copy: this one
         push    dx                      ; may be ROM
-        mov     bx, i_cfg + CFGMAX + 1 + 15
+        mov     bx, i_cfg + CFGMAX + 1 + 15 + 16    ; and the SC block
         mov     cl, 4
         shr     bx, cl
         sub     ax, bx
@@ -644,6 +644,12 @@ i_plist:        resb 26 * 10
 i_call2:        resw 2
 i_req:          resb 26
 i_khdr:         resb KMD_size           ; MODULE=: its header
+i_umb:          resb 1                  ; DOS=UMB
+i_dhigh:        resb 1                  ; DOS=HIGH
+i_hi:           resb 1                  ; this line: upper memory if it can
+I_UMBS          equ 8
+i_umbtab:       resw 2 * I_UMBS         ; upper blocks: segment, size
+i_xms:          resw 2
 i_path:         resb 128
 i_tail:         resb 130
 i_text:         resb MAXLINE + 2

@@ -5,7 +5,8 @@
 ;   LOADMOD                             list the modules loaded
 ;   LOADMOD /U name                     unload one
 ;
-; A module goes as low in memory as it can. Not at the top: COMMAND.COM
+; A module goes into upper memory if there is room (DOS=UMB), else as low
+; in memory as it can. Not at the top: COMMAND.COM
 ; keeps its transient part there. LOADMOD first frees its environment and
 ; moves itself to the top, so that the module takes the environment's place
 ; or the one right behind LOADMOD's PSP: all that is left free below it is
@@ -225,9 +226,14 @@ load:   push    si                      ; out of the way, see above
         xor     dx, dx
         int     0x21
         mov     bx, [hdr + KMD.paras]
-        mov     al, 0                   ; first fit
+        mov     al, 0x40                ; in upper memory if it fits there
+        call    alloc
+        jnc     .got
+        mov     bx, [hdr + KMD.paras]
+        mov     al, 0                   ; else low, first fit
         call    alloc
         jc      nomem
+.got:
         mov     [mod + 2], ax
         mov     bx, [handle]
         mov     cx, [size]
@@ -402,25 +408,34 @@ find:   les     bx, [head]
 .none:  stc
 .ret:   ret
 
-; BX paragraphs with strategy AL: AX = the segment, or carry
+; BX paragraphs with strategy AL, upper memory linked in for it: AX = the
+; segment, or carry
 alloc:  push    bx
         xor     ah, ah
         push    ax
+        mov     ax, 0x5802
+        int     0x21
+        mov     cl, al                  ; CL = link state, CH = strategy
         mov     ax, 0x5800
         int     0x21
+        mov     ch, al
+        mov     ax, 0x5803
+        mov     bx, 1
+        int     0x21
         pop     bx
-        push    ax
         mov     ax, 0x5801
         int     0x21
-        pop     dx
         pop     bx
         mov     ah, 0x48
         int     0x21
         pushf
         push    ax
-        mov     bx, dx
+        mov     bl, ch
         xor     bh, bh
         mov     ax, 0x5801
+        int     0x21
+        mov     bl, cl
+        mov     ax, 0x5803
         int     0x21
         pop     ax
         popf

@@ -61,6 +61,9 @@ drv_common:     db 0xEA                 ; jmp CODE:driver_entry
                 dw driver_entry
 drv_codeseg:    dw 0
 reqptr:         dd 0
+        pad_to lol - data_begin + 0x66  ; (the drivers' code above fits in)
+umb_head:       dw 0xFFFF               ; LoL+66h: the first upper memory
+                dw 0                    ; block, see umb_set in mem.asm
 
 ; Called while waiting for a key. Programs like SideKick search this segment
 ; for exactly these instructions to learn where the critical error flag is.
@@ -219,6 +222,7 @@ line_pos:       resw 1                  ; unread part of linebuf
 line_left:      resw 1
 days:           resw 1                  ; since 1980-01-01
 memstrat:       resw 1
+umb_link:       resb 1                  ; upper memory linked in: 1
 verify:         resb 1
 switchar:       resb 1
 buf_seg:        resw 1                  ; buffers: 32 paragraphs each

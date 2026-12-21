@@ -116,7 +116,7 @@ w_echo:                                 ; (its name, for the dispatcher)
         command 'BREAK', cmd_break
         command 'VERIFY', cmd_verify
         command 'CTTY', cmd_ctty
-        command 'LH', dispatch
-        command 'LOADHIGH', dispatch
+        command 'LH', cmd_lh
+        command 'LOADHIGH', cmd_lh
         command 'EXIT', cmd_exit
         db 0

@@ -50,6 +50,7 @@ t_entry:                                ; BX = segment of RES
         int     0x21
         pop     ds
         call    endredir
+        call    lhend
         mov     es, [rseg]
         cmp     byte [es:r_break], 0
         je      .nobreak
@@ -345,6 +346,41 @@ execute:
         jc      .ret
         jmp     dispatch
 .ret:   ret
+
+; LH, LOADHIGH: the command at SI with upper memory linked in and taken
+; first, as MS-DOS 5 does it. Set back here, or when TRANS starts again
+; after a program.
+cmd_lh: mov     es, [rseg]
+        mov     ax, 0x5800
+        int     0x21
+        mov     [es:r_lhstrat], al
+        mov     ax, 0x5802
+        int     0x21
+        mov     [es:r_lhlink], al
+        mov     byte [es:r_lh], 1
+        mov     ax, 0x5803              ; (none: only the strategy)
+        mov     bx, 1
+        int     0x21
+        mov     ax, 0x5801
+        mov     bx, 0x80
+        int     0x21
+        push    ds
+        pop     es
+        call    dispatch
+lhend:  push    es
+        mov     es, [rseg]
+        cmp     byte [es:r_lh], 0
+        je      .ret
+        mov     byte [es:r_lh], 0
+        mov     bl, [es:r_lhstrat]
+        xor     bh, bh
+        mov     ax, 0x5801
+        int     0x21
+        mov     bl, [es:r_lhlink]
+        mov     ax, 0x5803
+        int     0x21
+.ret:   pop     es
+        ret
 
 ; Run the command at SI; pipes and redirection have been dealt with
 dispatch:

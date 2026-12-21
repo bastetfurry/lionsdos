@@ -20,7 +20,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 
 1. **More drivers of our own.** `ANSI.SYS` exists. Microsoft's `HIMEM`, `EMM386`
    and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
-   `DOS=HIGH`, upper memory, `COUNTRY=`.
+   `DOS=HIGH`, a provider of upper memory for an XT, `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
    such drive. It is to hook INT 13h for drive 1 only, see `PLAN.md`.
 3. **Countries and keyboards.** US only, code page 437: AH=38h and AH=65h know
@@ -75,7 +75,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 52 | List of Lists | partly: our sector buffers are not in it |
 | 53 | parameter block for drivers | missing, changes nothing |
 | 56, 57, 5A | rename, file date, temporary file | **same** |
-| 58 | allocation strategy | **same** for a PC without upper memory, as that is all there is |
+| 58 | allocation strategy, upper memory link | **same** as MS-DOS 5, tested side by side with `HIMEM`, `EMM386` and `DOS=UMB` and without: which values are taken, the link state, where a block lands with each strategy linked and unlinked (unlinked, 40h and 80h do nothing, as in MS-DOS) |
 | 59 | extended error | **same** in the cases tested |
 | 5C | lock | **same** as MS-DOS without `SHARE`: an error |
 | 5D | internals | partly: AL=06h done, 0Ah (set extended error) and the rest missing |
@@ -138,7 +138,8 @@ answer. The path `\DEV\NUL` does not work, `NUL` does.
 | Conventional memory, all three allocation strategies | done |
 | Free for programs on a 640 KB PC | about 610 KB, nothing loaded high |
 | XMS, EMS | with a loaded driver |
-| Upper memory, `DOS=HIGH` | missing; `DEVICEHIGH` loads low |
+| Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them |
+| `DOS=HIGH` | missing: the kernel stays low |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
 
 ## Floppy drives
@@ -159,10 +160,11 @@ The letter in use is kept at 0000:0504, as in MS-DOS.
 | `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 140 bytes per letter |
 | `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
 | `BREAK` | partly: stored, no effect |
-| `DEVICEHIGH` | loads low |
+| `DEVICEHIGH` | **same**: into upper memory if it fits there, else low. `SIZE=` is ignored |
 | `MODULE` | an **extension** of ours: `MODULE=file [arguments]` loads a kernel module among the drivers, see [MODULES.md](MODULES.md) |
 | `REM`, `;` | done |
-| `DOS`, `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
+| `DOS` | `UMB`, `NOUMB`; `HIGH` and `LOW` are accepted, nothing happens yet |
+| `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
 | `COUNTRY`, `DRIVPARM` | missing, says so |
 
 Loaded disks need 512-byte sectors, and beyond `H:` a higher `LASTDRIVE`; MS-DOS
@@ -174,7 +176,7 @@ Drivers of MS-DOS 5.00 tried in QEMU, with the same `CONFIG.SYS` on MS-DOS:
 |---|---|
 | `ANSI.SYS` | cursor, colours, position report, screen size; on the emulated XT, too |
 | `HIMEM.SYS` | `MEM` finds XMS; takes 10 KB more than on MS-DOS if it is the first driver, as it cannot run below 40 KB |
-| `EMM386.EXE` | starts, `MEM` finds EMS |
+| `EMM386.EXE` | starts, `MEM` finds EMS; its upper memory with `DOS=UMB` |
 | `RAMDRIVE.SYS` | conventional and extended memory, files copied |
 | `SETVER.EXE`, `PRINTER.SYS`, `DISPLAY.SYS` | load; what they do was not tried |
 | `SMARTDRV.SYS` | starts, but had no hard disk to work with |
@@ -188,7 +190,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 
 | | Status |
 |---|---|
-| `MEM` | own output: totals, XMS, EMS; `/V` lists everything in memory and what each setting of `CONFIG.SYS` costs. Not `/C`, `/P`, `/D`. Runs on MS-DOS, too, and agrees with its `MEM` |
+| `MEM` | own output: totals, XMS, EMS; `/V` lists everything in memory and what each setting of `CONFIG.SYS` costs. Upper memory after the rest, the same way. Not `/C`, `/P`, `/D`. Runs on MS-DOS, too, and agrees with its `MEM` |
 | `FDISK` | a prompt in the manner of Linux's fdisk (`p n d t a o w q`), not MS-DOS's menus. Primary, extended and logical partitions: **same** tables, byte for byte, as MS-DOS 5's FDISK writes. FAT partitions end at 2 GB. The new drive letters are there at once, no restart. Writing a table for the first disk with a DOS partition but none active asks first: it would not start |
 | `FORMAT` | `/S /Q /V /F /U`. Hard disk partitions: **same** parameters, FATs and root directory as MS-DOS 5's FORMAT, from 1 MB to 256 MB; 2 GB with 32 KB clusters works. Diskettes: 1.44 MB **same**; 160 KB to 1.2 MB by the usual tables. Marks bad clusters. Needs LionsDOS |
 | `SYS` | `SYS d:`: the two files and our boot sector, keeping the disk's parameters |
@@ -266,7 +268,7 @@ whole piece. The count returned is too small on both.
 | `DIR` | partly: `/W /P /B /A`. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/S /O /L`, `/A:` with attributes, `DIRCMD` |
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
-| `LH`, `LOADHIGH` | just run the program |
+| `LH`, `LOADHIGH` | **same** as MS-DOS 5's, tested side by side: the program runs with upper memory linked in and strategy 80h, so it and its environment go up there if they fit; both set back afterwards |
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X`. Lines are read through `DOSKEY` when it is there. **Different:** in `a | b`, when a's redirection fails, b and the deletion of the pipe file still run (two `File not found` more) |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
