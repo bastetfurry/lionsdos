@@ -403,7 +403,7 @@ class Dos(unittest.TestCase):
         with VM(img) as vm:
             vm.wait_log("KEYS\n", 60)
             for key in ("shift+a shift+b f1 f2 c d e x up home delete ctrl+up alt+a "
-                        "shift+tab f11 kp_enter q").split():
+                        "shift+tab f11 kp_enter q ctrl+pause").split():
                 vm.key(*key.split("+"))
                 time.sleep(0.12)
             return vm.wait_log("END\n")

@@ -76,8 +76,26 @@ start:  cld
         cmp     al, 'q'
         je      .keyend
         LOG     ' '
+        cmp     al, 't'                 ; in the middle of "two words" an
+        jne     .key                    ; entry before it changes size
+        mov     dx, t_redef
+        mov     cx, t_redeflen
+        call    output
         jmp     .key
 .keyend:
+        call    log_nl
+.brk:   mov     ah, 6                   ; then Ctrl-Break: what it leaves in
+        mov     dl, 0xFF                ; the BIOS is no key that waits
+        int     0x21
+        jz      .brk
+        mov     ah, 0
+        call    log_hex
+        LOG     ' '
+        mov     ah, 6
+        mov     dl, 0xFF
+        int     0x21
+        lahf
+        call    log_hex
         call    log_nl
         LOG     'END', 10
         jmp     $
@@ -288,9 +306,11 @@ t_29len equ     $ - t_29
 infos:  db      1, 4, 6, 0x0D, 0x12, 0x13, 3, 0
 ; A gives B, B gives a text, F1 a command, F2 nothing new, c is set and reset,
 ; then a report
-t_keys: db      E, '[65;66p', E, '[66;"two words";33p', E, "[0;59;'dir';13p"
+t_keys: db      E, '[120;120p', E, '[65;66p', E, '[66;"two words";33p', E, "[0;59;'dir';13p"
         db      E, '[99;100p', E, '[99p', E, '[100;100p', E, '[101;0;60p'
         db      E, '[65;67p', E, '[5;7H', E, '[6n', E, '[0n', E, '[5n'
 t_keyslen equ   $ - t_keys
+t_redef: db     E, '[120;"yy"p'
+t_redeflen equ  $ - t_redef
         align   2, db 0
 packet: times   18 db 0

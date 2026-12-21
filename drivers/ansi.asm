@@ -552,8 +552,9 @@ a_mode: cmp     dl, 7
 
 ; Key redefinition: key, or 0 and its scan code; then what it shall send.
 ; Each entry in keymem is: length of the text, key, scan code, text
+k_none: ret
 a_key:  mov     cx, [npar]
-        jcxz    .ret
+        jcxz    k_none
         mov     si, params
         push    cs
         pop     es
@@ -567,14 +568,30 @@ a_key:  mov     cx, [npar]
         dec     cx
         xchg    al, ah
 .key:   mov     dx, ax
-        push    si
+        cmp     word [qpos], queue      ; the rest of a text being read is
+        je      .scan                   ; gone, as in MS-DOS: it may move
+        mov     word [qlen], 0
+.scan:  push    si
         push    cx
-        call    findkey                 ; forget the old text
-        jc      .new
-        mov     di, bx
+        call    findkey
+        mov     di, 0                   ; DI = size of the old entry
+        jc      .room
         mov     al, [bx]
         mov     ah, 0
         add     ax, 3
+        mov     di, ax
+.room:  mov     ax, keymem + KEYMEM     ; will the new one fit, once the old
+        sub     ax, [keyend]            ; one is gone? If not, both stay
+        add     ax, di
+        jcxz    .fits
+        sub     ax, 3
+        jb      .full
+        cmp     ax, cx
+        jb      .full
+.fits:  or      di, di
+        jz      .new
+        mov     ax, di                  ; forget the old text
+        mov     di, bx
         mov     si, bx
         add     si, ax
         mov     cx, [keyend]
@@ -597,6 +614,9 @@ a_key:  mov     cx, [npar]
         stosw
         rep     movsb
 .ret:   ret
+.full:  pop     cx
+        pop     si
+        ret
 
 ; Entry of key DX: BX; carry if there is none. Keeps DX.
 findkey:
@@ -648,15 +668,14 @@ c_flush:
 keybios:
         or      ah, [xkeys]
         int     0x16
-        jz      .test                   ; only means something for AH = 1
-        pushf
+        pushf                           ; ZF: a key waits (only for AH = 1)
         cmp     al, 0xE0
         jne     .ok
         or      ah, ah
         jz      .ok
         mov     al, 0
 .ok:    popf
-.test:  ret
+        ret
 
 ; Is there a byte to read? ZF set if not, else it is in AL.
 waiting:
@@ -673,7 +692,12 @@ waiting:
 .bios:  mov     ah, 1
         call    keybios
         jz      .ret
-        push    bx
+        or      ax, ax                  ; what Ctrl-Break leaves is no key
+        jnz     .key
+        mov     ah, 0
+        call    keybios
+        jmp     .bios
+.key:   push    bx
         push    dx
         call    lookup
         jc      .plain
