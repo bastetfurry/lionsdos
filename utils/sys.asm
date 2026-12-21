@@ -143,6 +143,7 @@ clusters:       resw 1
 hsrc:           resw 1
 hdst:           resw 1
 got:            resw 1
+chunk:          resw 1
 drive:          resb 1
 disk:           resb 1                  ; (lib.inc's sectors are not used)
 spt:            resw 1

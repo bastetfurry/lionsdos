@@ -59,6 +59,11 @@ def broken(path, fault):
     elif fault == "cross2":                 # the same, inside C.TXT's size
         fat12_set(fat, start["CTXT"], start["BTXT"] + 1)
         struct.pack_into("<I", d, entry["CTXT"] + 28, 2000)
+    elif fault == "zero":                   # C.TXT is empty, but has a cluster
+        struct.pack_into("<I", d, entry["CTXT"] + 28, 0)
+    elif fault == "zerocross":              # and that goes on into B.TXT
+        struct.pack_into("<I", d, entry["CTXT"] + 28, 0)
+        fat12_set(fat, start["CTXT"], start["BTXT"] + 1)
     elif fault == "loop":                   # B.TXT goes round
         fat12_set(fat, start["BTXT"] + 4, start["BTXT"] + 1)
         struct.pack_into("<I", d, entry["BTXT"] + 28, 9000)
@@ -71,6 +76,10 @@ def broken(path, fault):
     elif fault == "dots":                   # SUB's ".." points elsewhere
         sub = 512 * 14 + (start["SUB"] - 2) * 1024
         struct.pack_into("<H", d, sub + 32 + 26, 5)
+    elif fault == "cycle":                  # SUB\LOOP is SUB again
+        sub = 512 * 14 + (start["SUB"] - 2) * 1024
+        d[sub + 96:sub + 128] = (b"LOOP       \x10" + bytes(14) +
+                                 struct.pack("<HI", start["SUB"], 0))
     elif fault == "dirsize":
         struct.pack_into("<I", d, entry["SUB"] + 28, 512)
     d[512:512 * 4] = fat
@@ -145,7 +154,8 @@ class Chkdsk(unittest.TestCase):
                                ("lost", "chkdsk b:"), ("size", "chkdsk b:"),
                                ("short", "chkdsk b:"), ("invalid", "chkdsk b:"),
                                ("cross2", "chkdsk b:"), ("dots", "chkdsk b:"),
-                               ("lost", "chkdsk b: /f")):
+                               ("lost", "chkdsk b: /f"), ("zero", "chkdsk b:"),
+                               ("zerocross", "chkdsk b: /f"), ("zerocross", "chkdsk b:")):
             with self.subTest(fault=fault, command=command):
                 disk = self.disk(fault)
                 copy = self.tmp / "copy.img"
@@ -177,6 +187,25 @@ class Chkdsk(unittest.TestCase):
                 again = report(self.chkdsk(self.lionsdos(), "chkdsk b:", b=disk), "chkdsk b:")
                 for bad in "Errors", "lost", "cross", "Invalid", "differ":
                     self.assertNotIn(bad, again)
+
+    def test_big_clusters(self):
+        """Clusters of 64 KB (ours reads such disks, MS-DOS 5 does not): said,
+        not checked"""
+        big = self.tmp / "big.img"
+        big.write_bytes(bytes(1440 * 1024))
+        mt("mformat", big, "-t", "80", "-h", "2", "-s", "18", "-c", "128", "::")
+        screen = self.chkdsk(self.lionsdos(), "chkdsk b:", b=big)
+        self.assertIn("Clusters of 64 KB are not known", screen)
+
+    def test_cycle(self):
+        """A directory that holds itself: followed as far as DOS's paths go,
+        as MS-DOS 5's CHKDSK does (which then cannot change into it), no further"""
+        for command in "chkdsk b:", "chkdsk b: /f":
+            with self.subTest(command=command):
+                screen = self.chkdsk(self.lionsdos(), command, b=self.disk("cycle"))
+                self.assertIn("tree past this point not processed", screen)
+                self.assertIn("B:\\SUB" + "\\LOOP" * 12 + "\n", screen)
+                self.assertNotIn("\\LOOP" * 14, screen)
 
     @unittest.skipUnless(MSDOS5.exists() and MSCHKDSK.exists(), f"no {MSCHKDSK}")
     def test_harddisk(self):

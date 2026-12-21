@@ -52,7 +52,12 @@ start:  cld
         add     ax, dx
         and     al, 0xC0
         mov     [bufseg], ax
-        mov     dx, abort
+        add     ax, 64                  ; its 1 KB for the boot sector
+        cmp     ax, [2]
+        jbe     .room
+        mov     si, m_memory
+        jmp     die
+.room:  mov     dx, abort
         mov     ax, 0x2523
         int     0x21
         call    parse
@@ -410,7 +415,7 @@ sameunit:
         mov     al, [src + D_DRV]
         mov     ah, [dst + D_DRV]
         cmp     ax, 0xFFFF
-        je      .ret
+        je      .files
         mov     bx, dst
         cmp     al, 0xFF
         je      .file
@@ -422,12 +427,37 @@ sameunit:
         jne     .ret
         mov     byte [single], 1
 .ret:   ret
+.files:
+%ifdef COMP
+        ret
+%else
+        push    ds                      ; two files: not one, made empty
+        pop     es                      ; before it is read
+        mov     si, [src + D_NAME]
+        mov     di, full
+        mov     ah, 0x60
+        int     0x21
+        jc      .ret
+        mov     si, [dst + D_NAME]
+        mov     di, full2
+        mov     ah, 0x60
+        int     0x21
+        jc      .ret
+        mov     si, full
+.cmp:   lodsb
+        scasb
+        jne     .ret
+        or      al, al
+        jnz     .cmp
+        mov     si, m_self
+        jmp     die
+%endif
 .file:  push    bx                      ; BX = the drive's desc
         mov     si, [src + D_NAME]      ; the file's name
         cmp     bx, src
         jne     .name
         mov     si, [dst + D_NAME]
-.name:        mov     di, full
+.name:  mov     di, full
         push    ds
         pop     es
         mov     ah, 0x60
@@ -970,6 +1000,9 @@ m_drive:
         db      'Specified drive does not exist', 13, 10
         db      'or is non-removable', 13, 10, 0
 m_same: db      'The image file is on the diskette drive', 13, 10, 0
+%ifndef COMP
+m_self: db      'The source and the target are one file', 13, 10, 0
+%endif
 m_memory:
         db      13, 10, 'Insufficient memory', 13, 10, 0
 
@@ -1007,9 +1040,10 @@ fmt:    resb    1
 fmtsaid: resb   1
 newser: resb    1
 dpt:    resb    12
-name1:  resb    80
-name2:  resb    80
+name1:  resb    128                     ; (the command line's 127 at most)
+name2:  resb    128
 full:   resb    128
+full2:  resb    128
         resb    512
 stack_top:
 bss_end:

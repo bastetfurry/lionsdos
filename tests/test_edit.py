@@ -6,7 +6,7 @@ On the emulated 4.77 MHz 8088 with CGA, the time from a key to the last
 change on the screen is measured: a key in a line must not cost a whole
 screen.
 """
-import pathlib, subprocess, sys, tempfile, time, unittest
+import pathlib, re, subprocess, sys, tempfile, time, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from mkimage import build, mt
@@ -92,6 +92,24 @@ class Edit(unittest.TestCase):
         self.assertEqual(self.file(img, "UNIX.TXT"), b"one!\r\ntwo\r\nthree\r\n")
         self.assertNotIn(b"NOTHING", subprocess.run(["mdir", "-i", str(img), "::"],
                                                     capture_output=True).stdout)
+
+    def test_full_disk(self):
+        """Saving needs more room than the disk has: the file stays as it was
+        (it was emptied first, then written as far as it went)"""
+        big = b"".join(b"%050d\n" % i for i in range(400))     # LF only: CRs to come
+        img = self.disk({"big.txt": big})
+        free = subprocess.run(["mdir", "-i", str(img), "::"], check=True,
+                              capture_output=True, text=True).stdout
+        free = int(re.search(r"([\d ]+) bytes free", free).group(1).replace(" ", ""))
+        (self.tmp / "fill").write_bytes(bytes(free))
+        mt("mcopy", str(img), self.tmp / "fill", "::FILL.DAT")
+        with VM(img, keep=True) as vm:
+            vm.wait_for(">")
+            self.keys(vm, "edit big.txt|")
+            screen = self.keys(vm, "@ctrl+o", "|")
+            self.assertNotIn("Wrote", screen)
+            self.keys(vm, "@ctrl+x", "n")
+        self.assertEqual(self.file(img, "BIG.TXT"), big)
 
     def test_view(self):
         """Pages, the ends of the text, long lines, the help."""

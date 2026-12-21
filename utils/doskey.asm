@@ -43,7 +43,13 @@ new2f:  cmp     ah, 0x48
         or      al, al
         jz      .check
         cmp     al, 0x10
-        je      readline
+        jne     .on
+        push    bx                      ; no room at all: not ours (AX
+        mov     bx, dx                  ; as it came, as MS-DOS's)
+        cmp     byte [bx], 0
+        pop     bx
+        jne     readline
+        iret
 .on:    jmp     far [cs:old2f]
 .check: mov     ax, 0xAA02              ; here (as MS-DOS's), ES = us
         push    cs

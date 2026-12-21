@@ -105,6 +105,12 @@ class Keys(unittest.TestCase):
                    ("fr", dead("bracket_left", "shift+bracket_left")),
                    ("gr", dead("grave_accent", "equal", "shift+equal")[::7])])
 
+    def test_grey(self):
+        """Keys of two bytes (E0h first): the BIOS and KEYB see each byte
+        once (port 60h read twice took the next byte on an AT)"""
+        self.same([("gr", ["up", "down", "right", "home", "delete", "kp_divide",
+                           "ctrl+right", "shift+up", "alt_r+q", "kp_enter", "q"])])
+
 
 class Commands(unittest.TestCase):
     """Messages and errorlevels, KEYB alone telling the layout, a second KEYB

@@ -5,7 +5,7 @@
 Each run starts from a floppy with the tool and an empty hard disk next to it.
 The MS-DOS reference is testprograms/msdos5.img or $LIONSDOS_MSDOS5.
 """
-import pathlib, shutil, struct, subprocess, sys, tempfile, time, unittest, zlib
+import pathlib, re, shutil, struct, subprocess, sys, tempfile, time, unittest, zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from mkimage import build, mt
@@ -110,11 +110,15 @@ class Tools(unittest.TestCase):
         return img
 
     def dialog(self, vm, steps, timeout=600):
-        """Steps: keys to type, or ("text",) to wait until it is on the screen."""
+        """Steps: keys to type, or ("text",) to wait until it is on the screen
+        (("text", "end"): until the screen ends with it; (pattern,): until it
+        is found in the screen without its blanks at the end)."""
         for step in steps:
             if isinstance(step, tuple):
                 end = time.monotonic() + timeout
-                while step[0] not in vm.screen():
+                while not (step[0].search(vm.screen().rstrip()) if isinstance(step[0], re.Pattern)
+                           else step[0] in vm.screen() if len(step) == 1 else
+                           vm.screen().rstrip().endswith(step[0])):
                     if time.monotonic() > end:
                         raise AssertionError(f"no {step[0]!r} on screen:\n{vm.screen()}")
                     time.sleep(0.3)
@@ -172,6 +176,45 @@ class Tools(unittest.TestCase):
         self.assertIn("Invalid drive", screens[-1])
 
 
+    def test_fdisk_delete_logical(self):
+        """The first logical drive deleted: the table at the start of the
+        extended partition then only points to the next (else the deleted
+        one comes back), and DOS sees one logical drive"""
+        disk = self.blank("disk.img")
+        screens = self.run_keys(self.lionsdos("fdisk"), [disk], [
+            "fdisk|", "n|", "|", "|", "+10M|", "n|", "e|", "|", "|",
+            "n|", "l|", "|", "+5M|", "n|", "l|", "|", "|", "a|", "1|", "w|",
+            "cls|", "fdisk|", "d|", "5|", "w|", "cls|", "fdisk|", "q|"])
+        self.assertIn("C: disk 1    10552K\nD: disk 1    16096K", screens[-4])
+        self.assertIn(" 5           32     63    16096K  01 FAT12\n\n", screens[-2])
+        self.assertNotIn("E: disk", screens[-4])
+        out = tables(disk)
+        self.assertEqual(len(out), 3, out)
+        head, last = out[1][1], out[2][1]
+        self.assertEqual(head[4], 0)                  # no drive of its own
+        self.assertEqual(head[16 + 4], 5)             # the link
+        self.assertEqual(out[1][0] + struct.unpack_from("<I", head, 24)[0], out[2][0])
+        self.assertEqual(last[4], 1)
+        self.assertEqual(last[16 + 4], 0)
+
+    def test_fdisk_aligned(self):
+        """An extended partition on 1 MB boundaries (as Linux makes them), a
+        primary one right after it: a logical drive stays inside it"""
+        disk = self.blank("disk.img")
+        data = bytearray(disk.read_bytes())
+        total = CHS[0] * CHS[1] * CHS[2]
+        for i, (kind, start, size) in enumerate([(5, 2048, 20000), (6, 22048, total - 22048)]):
+            struct.pack_into("<B3sB3sII", data, 446 + 16 * i, 0, b"\xfe\xff\xff", kind,
+                             b"\xfe\xff\xff", start, size)
+        data[510:512] = data[2048 * 512 + 510:2048 * 512 + 512] = b"\x55\xaa"
+        disk.write_bytes(data)
+        screens = self.run_keys(self.lionsdos("fdisk"), [disk], ["fdisk|", "n|", "l|", "|", "|", "a|", "2|", "p|", "w|"])
+        out = tables(disk)
+        self.assertEqual(len(out), 2, screens[-2])
+        start, size = struct.unpack_from("<II", out[1][1], 8)
+        self.assertNotEqual(out[1][1][4], 0, screens[-2])
+        self.assertLessEqual(2048 + start + size, 22048)
+
     def format_hd(self, floppy, disk, keys):
         with VM(floppy, disks=[disk]) as vm:
             vm.wait_for(">")
@@ -194,6 +237,25 @@ class Tools(unittest.TestCase):
                 self.assertEqual(filesystem(theirs, start), filesystem(ours, start))
                 self.assertIn("Format complete.", screen)
                 fsck(self, ours, start)
+
+    def test_format_2g(self):
+        """Just under 2 GB: 32 KB clusters, but no more of them than FAT16 can
+        number (65524: FFF7h marks a bad one); fsck.fat agrees"""
+        disk = self.tmp / "big.img"
+        start = partition(disk, 4161)                   # 4194225 sectors
+        with VM(self.lionsdos("format"), disks=[disk]) as vm:
+            vm.wait_for(">")
+            self.dialog(vm, ["cls|format c: /q|", ("(Y/N)?",), "y|", ("Volume label",), "|",
+                             ("Serial Number",)])
+        with disk.open("rb") as f:
+            f.seek(start * 512)
+            boot = f.read(512)
+        bps, spc, reserved, fats, roots, total16, _, spf = struct.unpack_from("<HBHBHHBH", boot, 11)
+        total = total16 or struct.unpack_from("<I", boot, 32)[0]
+        clusters = (total - reserved - fats * spf - roots * 32 // bps) // spc
+        self.assertEqual(spc, 64)
+        self.assertLessEqual(clusters, 65524)
+        fsck(self, disk, start)
 
     def format_fd(self, floppy, size, keys):
         disk = self.tmp / "b.img"
@@ -228,6 +290,27 @@ class Tools(unittest.TestCase):
         mt("mformat", str(standard), "-f", "720", "::")
         self.assertEqual(filesystem(standard)["bpb"][:26 * 2], filesystem(ours)["bpb"][:26 * 2])
 
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_format_another(self):
+        """Format another: a label asked for each diskette, and afterwards the
+        diskette parameters (INT 1Eh) as before, on both"""
+        vector = re.compile(r"^([0-9A-F]{4}:[0-9A-F]{4})\s*$", re.M)
+        shown = re.compile(r"[0-9A-F]{4}:[0-9A-F]{4}\s+[A-Z][:\\]*>$")    # and the prompt
+        for floppy in (self.msdos(), self.lionsdos("format")):
+            mt("mcopy", str(floppy), "-o", B / "t.com", "::T.COM")
+            disk = self.tmp / "b.img"
+            disk.write_bytes(bytes(1440 * 1024))
+            with VM(floppy, b=disk, keep=True) as vm:
+                vm.wait_for(">")
+                before = self.dialog(vm, ["cls|t /G|", (shown,)])
+                after = self.dialog(vm, [
+                    "format b:|", ("ready...", "end"), "|", ("none)?", "end"), "one|",
+                    ("(Y/N)?", "end"), "y|", ("ready...", "end"), "|", ("none)?", "end"), "|",
+                    ("(Y/N)?", "end"), "n|", "cls|t /G|", (shown,)])
+            self.assertEqual(vector.findall(before), vector.findall(after), after)
+            self.assertEqual(len(vector.findall(after)), 1, after)
+            self.assertEqual(filesystem(disk)["label"], b"NO NAME    ")
+
     def test_sys(self):
         """A formatted diskette starts LionsDOS after SYS, and FORMAT /S."""
         for keys in (["format b: /f:720|", ("ENTER when ready",), "|", ("Volume label",), "|",
@@ -239,6 +322,25 @@ class Tools(unittest.TestCase):
             self.assertEqual(boot[62:], (B / "boot.bin").read_bytes()[62:])
             with VM(disk) as vm:
                 vm.wait_for("A:\\>")
+
+    def test_sys_readonly(self):
+        """SYS over a read-only LIONSDOS.SYS and COMMAND.COM: replaced"""
+        disk = self.tmp / "b.img"
+        disk.write_bytes(bytes(737280))
+        mt("mformat", str(disk), "-f", "720", "::")
+        old = self.tmp / "old"
+        old.write_bytes(b"old")
+        for name in "LIONSDOS.SYS", "COMMAND.COM":
+            mt("mcopy", str(disk), old, "::" + name)
+            subprocess.run(["mattrib", "-i", str(disk), "+r", "::" + name], check=True)
+        with VM(self.lionsdos("sys"), b=disk, keep=True) as vm:
+            vm.wait_for(">")
+            screen = self.dialog(vm, ["sys b:|", ("transferred",)], 60)
+        self.assertNotIn("Cannot", screen)
+        for name, built in ("LIONSDOS.SYS", "lionsdos.sys"), ("COMMAND.COM", "command.com"):
+            got = subprocess.run(["mtype", "-i", str(disk), "::" + name],
+                                 capture_output=True, check=True).stdout
+            self.assertEqual(got, (B / built).read_bytes(), name)
 
     def test_empty_drive(self):
         """An empty drive B: is removable for IOCTL 4408h without a disk error,

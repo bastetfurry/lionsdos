@@ -51,7 +51,8 @@ new14:  cmp     ah, 1                   ; sending a byte
         jnz     .again
         pop     bx
 .on:    jmp     far [cs:old14]
-.again: mov     al, bh
+.again: sti                             ; a long wait: the clock goes on
+        mov     al, bh
         mov     ah, 1
         pushf
         call    far [cs:old14]
@@ -96,7 +97,8 @@ new17:  cmp     dx, 3
 .back:  pop     bx
         iret
 .retry: push    ax
-.again: pushf
+.again: sti                             ; a long wait: the clock goes on
+        pushf
         call    far [cs:old17]
         mov     bl, ah                  ; BL = printer status
         pop     ax
@@ -996,6 +998,8 @@ com:    mov     word [keys], keys_com
         add     dx, 3
         mov     al, ah
         or      al, 0x80
+        pushf                           ; with DLAB set, no interrupt may
+        cli                             ; reach the port
         out     dx, al
         sub     dx, 3
         mov     al, [divisor]
@@ -1006,6 +1010,7 @@ com:    mov     word [keys], keys_com
         add     dx, 2
         mov     al, ah
         out     dx, al
+        popf
         mov     al, [try]
         or      al, al
         jz      .store
@@ -1067,8 +1072,8 @@ findbaud:
         je      .found
 .other: call    .skip
         jmp     .whole
-.two:   cmp     cx, 2
-        jb      .none
+.two:   cmp     cx, 2                   ; or its first two digits alone
+        jne     .none
         mov     bx, bauds
         mov     si, dx
         mov     ax, [si]
@@ -1098,6 +1103,8 @@ comstatus:
         db      ': ', 0
         mov     dx, [io]
         add     dx, 3
+        pushf
+        cli
         in      al, dx
         mov     ah, al                  ; AH = line control
         or      al, 0x80
@@ -1111,6 +1118,7 @@ comstatus:
         add     dx, 2
         mov     al, ah
         out     dx, al
+        popf
         push    ax
         mov     bx, bauds
 .find:  cmp     word [bx], 0

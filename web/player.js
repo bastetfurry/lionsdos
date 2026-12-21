@@ -173,11 +173,20 @@ const done = request => new Promise((ok, bad) => {
 });
 const mine = () => IDBKeyRange.bound([DATA.id], [DATA.id, []]);
 
+// Version 2: a first "Delete saved games" before any Power once made
+// version 1 without the store; opening it again makes the store
+function openDb() {
+  const request = indexedDB.open("lionsdos", 2);
+  request.onupgradeneeded = () => {
+    if (!request.result.objectStoreNames.contains("sectors"))
+      request.result.createObjectStore("sectors");
+  };
+  return done(request);
+}
+
 async function openStore() {
   try {
-    const request = indexedDB.open("lionsdos", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("sectors");
-    store = await done(request);
+    store = await openDb();
     const sectors = store.transaction("sectors").objectStore("sectors");
     const [keys, values] = await Promise.all([done(sectors.getAllKeys(mine())), done(sectors.getAll(mine()))]);
     keys.forEach(([, n], i) => {
@@ -205,8 +214,15 @@ function save() {
   if (!store || saving || !unsaved.size) return;
   saving = true;
   const list = [...unsaved];
+  let work;
+  try {
+    work = store.transaction("sectors", "readwrite");
+  } catch (e) {                         // closed by the browser, say
+    saving = false;
+    store = null;
+    return say("Not saved: " + e.message);
+  }
   unsaved.clear();
-  const work = store.transaction("sectors", "readwrite");
   const sectors = work.objectStore("sectors");
   let theirs = false;
   sectors.get([DATA.id, "turn"]).onsuccess = e => {
@@ -253,13 +269,15 @@ if ($("sound")) $("sound").onclick = e => {
   e.target.setAttribute("aria-pressed", !muted);
   screen_.focus();
 };
-if ($("full")) $("full").onclick = () => { screen_.requestFullscreen(); screen_.focus(); };
+if ($("full")) $("full").onclick = () => { screen_.requestFullscreen().catch(() => {}); screen_.focus(); };
 if ($("reset")) $("reset").onclick = () => { if (xt) { collect(0); boot(); } };
 if ($("forget")) $("forget").onclick = async () => {
   if (!confirm("Delete the saved games of this page and start anew?")) return;
-  const db = store ?? await done(indexedDB.open("lionsdos", 1));
+  const db = store ?? await openDb();
   store = null;                         // nothing more from the running PC
-  await done(db.transaction("sectors", "readwrite").objectStore("sectors").delete(mine()));
+  const tx = db.transaction("sectors", "readwrite");
+  tx.objectStore("sectors").delete(mine());
+  await new Promise((ok, bad) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => bad(tx.error); });
   location.reload();
 };
 for (const b of document.querySelectorAll("button[data-key]")) {

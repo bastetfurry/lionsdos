@@ -58,6 +58,11 @@ class Label(unittest.TestCase):
     def test_wrong(self):
         self.compare(disk, WRONG)
 
+    def test_redirected(self):
+        """Questions answered from an empty file"""
+        self.compare(disk, ["type nul > e.txt", "label < e.txt", "if errorlevel 1 echo EL",
+                            "vol"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -262,7 +262,8 @@ make:   call    drive
         mov     ah, 0x0D                ; nothing of it in the buffers
         int     0x21
 %endif
-.dir:
+.dir:   cmp     cx, 66                  ; more than a drive's path holds
+        ja      arg2bad
 %ifndef JOIN
         call    drive                   ; the drive now
         jc      arg1bad
@@ -275,8 +276,12 @@ make:   call    drive
 .free:  test    al, 0xF0                ; a drive already
         jnz     arg1bad
 %endif
+%ifndef JOIN
         mov     dl, [path]              ; the drive it is on
         sub     dl, 'A'
+%else
+        mov     dl, [drv]               ; its own (DOS finds it by number)
+%endif
         call    cdsof
         les     ax, [es:bx + CDS_DPB]
         mov     [dpbp], ax
@@ -496,7 +501,7 @@ cur:    resb 1
 drv:    resb 1
 del:    resb 1
 name:   resb 68
-path:   resb 80
+path:   resb 128 + 5                    ; (AH=60h, then JOIN's "\*.*")
 dpbp:   resd 1
 njoined: resd 1
 dta:    resb 43

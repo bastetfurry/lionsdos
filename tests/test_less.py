@@ -123,6 +123,23 @@ class Less(unittest.TestCase):
         self.assertEqual(nofile[0], "File not found - NOFILE.TXT")
         self.assertEqual(bare[0], "LESS file, or: command | LESS")
 
+    def test_help_40(self):
+        """The help in 40 columns: its lines cut at the edge, nothing else hit"""
+        work = self.tmp / "work.img"
+        disk(work)
+        bat = self.tmp / "l40.bat"
+        bat.write_bytes(b"@mode 40\r\n@less long.txt\r\n@mode 80\r\n@echo done\r\n")
+        mt("mcopy", str(work), bat, "::L40.BAT")
+        out = reference.run(reference.lionsdos(self.tmp, ["less", "mode"]), work,
+                            ["l40|!h|!q|!q"], snap=True)
+        def rows40(screen):                     # (read as 80 columns: two rows a line)
+            return [half.rstrip() for line in rows(screen)
+                    for half in (line.ljust(80)[:40], line.ljust(80)[40:])]
+        screens = out[0].split("\n=====\n")
+        self.assertIn("search forward", "\n".join(rows40(screens[1])))
+        self.assertEqual(rows40(screens[2])[0], "Line 1 of the long file")
+        self.assertIn("done", screens[-1])
+
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator")
     def test_xt_speed(self):
         """On a 4.77 MHz 8088 one row down or up scrolls and draws one row."""

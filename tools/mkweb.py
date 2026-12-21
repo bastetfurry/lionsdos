@@ -71,10 +71,11 @@ def page(folder, title, run=None, credit="", template=ROOT / "web/player.html",
         if command:
             files["AUTOEXEC.BAT"] = tmp / "autoexec.bat"
             lines = ["@ECHO OFF"] + ["CTMOUSE>NUL"] * mouse
-            *path, program = command.replace("/", "\\").split(" ")[0].split("\\")
+            first, _, rest = command.strip().partition(" ")
+            *path, program = first.replace("/", "\\").split("\\")
             if path and path != [""]:
                 lines.append("CD " + "\\".join(path))
-            lines.append(" ".join([program, *command.split(" ")[1:]]))
+            lines.append(program + (" " + rest if rest else ""))
             files["AUTOEXEC.BAT"].write_bytes(("\r\n".join(lines) + "\r\n").encode("cp437"))
         system = [(ROOT / "build/lionsdos.sys", "LIONSDOS.SYS"),
                   (ROOT / "build/command.com", "COMMAND.COM")]
@@ -106,7 +107,7 @@ def page(folder, title, run=None, credit="", template=ROOT / "web/player.html",
     fill = {
         "MHZ": "7.16" if turbo else "4.77", "TITLE": html.escape(title), "CREDIT": html.escape(credit),
         "HINT": "Click on the screen to use the mouse; Esc releases it." if mouse else "",
-        "PLAYER": "\n".join("<script>" + s.replace("</script", "<\\/script") + "</script>" for s in scripts),
+        "PLAYER": "\n".join("<script>" + re.sub("</(script)", r"<\/\1", s, flags=re.I) + "</script>" for s in scripts),
         "MIT": html.escape((ROOT / ".emu/martypc/LICENSE").read_text().strip()),
     }
     # in one pass, so that nothing inside a title or a file is replaced again

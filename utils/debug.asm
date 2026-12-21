@@ -1350,6 +1350,7 @@ cmd_s:  mov     bx, [r_ds]
         pop     dx
         pop     bx
         mov     es, bx
+        jcxz    .look                   ; (0: all 64 KB)
         cmp     cx, ax
         jb      .done
 .look:  push    cx

@@ -27,6 +27,8 @@ FILES = {
                        for i in range(1, 30)),
     "BIG1.BIN": bytes(70000),
     "BIG2.BIN": bytes(69999) + b"\x01",
+    "N1.TXT": b"aa\r\nbb\r\ncc\r\ndd\r\n",          # a line end that differs
+    "N2.TXT": b"aa\r*bb\r\ncX\r\ndd\r\n",
     "Z1.TXT": b"abc\x1a",
     "Z2.TXT": b"abd\x1a",
     "A.BAK": TEXT,
@@ -54,7 +56,8 @@ COMPARE = [c + N for c in [
     "comp a.txt b.txt /n=0", "comp a.txt b.txt /n", "comp l1.txt l2.txt /l",
     "comp l1.txt l2.txt /n=2", "comp l1.txt l2.txt /n=5 /l", "comp big1.bin big2.bin",
     "comp z1.txt z2.txt", "comp a.txt empty.txt", "comp a.txt c.txt /n=9",
-    "comp c.txt a.txt /n=9", "comp a.txt/a b.txt"]]
+    "comp c.txt a.txt /n=9", "comp a.txt/a b.txt", "comp n1.txt n2.txt /l",
+    "comp n1.txt n2.txt /n=3"]]
 
 FILENAMES = [c + N for c in [
     "comp a.txt nofile", "comp nofile a.txt", "comp *.xyz a.txt", "comp *.txt sub",

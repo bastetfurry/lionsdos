@@ -351,7 +351,9 @@ files:  mov     dx, full1
         call    upper
 .case:  cmp     al, ah
         je      .same
+        push    dx                      ; (DL: is it a line's end)
         call    report
+        pop     dx
         cmp     word [errors], 10
         jae     .ten
 .same:  add     word [offset], 1

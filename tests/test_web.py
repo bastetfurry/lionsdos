@@ -77,6 +77,29 @@ class Browser:
                   "=void(turn+=5)", "KeyM", "KeyD", "Space", "KeyZ", "Enter", "?store===null&&unsaved.size>0", "quit",
                   "click", shows("third start"), "KeyC", "KeyD", "Space", "KeyZ", "Enter", shows("nvalid directory"))
 
+    def test_forget_first(self):
+        """"Delete saved games" before the first Power: saving still works"""
+        (self.game / "autoexec.bat").write_bytes(b"@echo off\r\necho ready\r\n")
+        self.assertEqual(self.pack().returncode, 0)
+        *_, kept = self.play("=(window.confirm=()=>true, document.getElementById('forget').click(), 1)",
+                             "2000", "click", shows("ready"), "=store!==null")
+        self.assertEqual(kept, "true")
+
+    def test_no_table(self):
+        """A program wiped the partition table: Restart still makes a PC (the
+        disk's geometry came from it, and a division by its zero stopped the
+        page)"""
+        (self.game / "autoexec.bat").write_bytes(b"@echo off\r\necho ready\r\n")
+        self.assertEqual(self.pack().returncode, 0)
+        *_, made = self.play("click", shows("ready"),
+                             "=(disk.fill(0, 446, 510), boot(), 1)", "1000", "=typeof xt.frame")
+        self.assertEqual(made, '"function"')
+
+    def test_run_spaced(self):
+        """--run as a shell may pass it, with blanks around"""
+        self.assertEqual(self.pack("--run", "  bin/t.com  /C ").returncode, 0)
+        self.play("click", shows("Hello from CP/M"))
+
     def test_cards(self):
         """VGA, AdLib, turbo and the mouse driver."""
         shutil.copy(ROOT / "build/mouse.com", self.game / "m.com")

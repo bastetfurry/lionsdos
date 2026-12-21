@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """DOSKEY, compared with MS-DOS 5's: its messages, the macros, and the keys
 (screen by screen). Then what is ours alone: Tab completes file names."""
-import pathlib, sys, tempfile, unittest
+import pathlib, shutil, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
-from reference import mt
+from reference import B, mt
 from test_dos import MSDOS5
 
 
@@ -53,6 +53,15 @@ class Doskey(unittest.TestCase):
     def test_keys(self):
         reference.compare(self, disk, KEYS, [reference.MSTOOLS / "DOSKEY.COM"], ["doskey"],
                           snap=True)
+
+    def test_no_room(self):
+        """INT 2Fh 4810h with a buffer that takes nothing: refused, AX as it
+        was, nothing written behind the buffer's head (T /K)"""
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp) / "T.COM"
+            shutil.copyfile(B / "t.com", t)
+            reference.compare(self, disk, ["doskey", "t /K|!abc|"],
+                              [reference.MSTOOLS / "DOSKEY.COM", t], ["doskey", t])
 
 
 class Ours(unittest.TestCase):

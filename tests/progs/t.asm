@@ -10,6 +10,11 @@
 ;   T /F name  open name by FCB, show its first line (or "FCB?")
 ;   T /D name  open name with the direction flag set, show its first line
 ;   T /Q       PRINT's INT 2Fh 0104h, 0105h, 0107h: IF and CF after each
+;   T /K       DOSKEY's INT 2Fh 4810h with a buffer of length 0: AX, and
+;              the four bytes behind its header
+;   T /G       the INT 1Eh vector, the diskette parameters (hex)
+;   T /J d     the drive number in the DPB of drive d's CDS (hex)
+;   T /B       a line by INT 21h AH=0Ah, then its length (hex)
 ;   T /V       video mode, columns and rows from the BIOS data (hex)
 ;   T /S       COM1's line control register and baud rate divisor (hex)
 ;   T /A       the segment it was loaded at (hex)
@@ -41,6 +46,14 @@
         je      backline
         cmp     al, 'Q'
         je      queue2f
+        cmp     al, 'K'
+        je      zeroline
+        cmp     al, 'G'
+        je      dpt
+        cmp     al, 'J'
+        je      cdsdpb
+        cmp     al, 'B'
+        je      bufin
         cmp     al, 'V'
         je      video
         cmp     al, 'S'
@@ -177,6 +190,73 @@ fcbline:
         call    putc
         jmp     nl
 
+bufin:  mov     dx, inbuf
+        mov     ah, 0x0A
+        int     0x21
+        mov     al, [inbuf + 1]
+        call    hex
+        jmp     nl
+inbuf:  db      20, 0
+        times 21 db 0
+
+cdsdpb: lodsb                           ; the letter after a blank
+        lodsb
+        and     al, 0xDF
+        sub     al, 'A'
+        mov     cl, 0x58                ; CDS size
+        mul     cl
+        push    ax
+        mov     ah, 0x52
+        int     0x21
+        pop     ax
+        les     bx, [es:bx + 0x16]
+        add     bx, ax
+        les     bx, [es:bx + 0x45]      ; its DPB
+        mov     al, [es:bx]
+        call    hex
+        jmp     nl
+
+dpt:    xor     ax, ax
+        mov     ds, ax
+        mov     ax, [0x1E * 4 + 2]
+        mov     bx, [0x1E * 4]
+        push    cs
+        pop     ds
+        push    bx
+        push    ax
+        mov     al, ah
+        call    hex
+        pop     ax
+        call    hex
+        mov     al, ':'
+        call    putc
+        pop     ax
+        push    ax
+        mov     al, ah
+        call    hex
+        pop     ax
+        call    hex
+        jmp     nl
+
+zeroline:
+        mov     dx, kbuf
+        mov     ax, 0x4810
+        int     0x2F
+        push    ax
+        mov     al, ah
+        call    hex
+        pop     ax
+        call    hex
+        mov     al, ' '
+        call    putc
+        mov     si, kbuf + 2
+        mov     cx, 4
+.guard: lodsb
+        call    putc
+        loop    .guard
+        jmp     nl
+kbuf:   db      0, 0, 'GGGG'
+
 queue2f:
         mov     bx, 0x0104
         call    .one
@@ -295,10 +375,10 @@ hex:    push    cx                      ; AL as two digits
         add     al, 7
 .put:   jmp     putc
 
-hog:    mov     bx, [2]                 ; up to the top of memory
-        mov     ax, cs
-        add     ax, 0x40
-        mov     sp, 0x400
+hog:    mov     bx, [2]                 ; up to the top of memory, from
+        mov     ax, cs                  ; past this program and its stack
+        add     ax, (hogstack - $$ + 0x100 + 15) / 16
+        mov     sp, hogstack
 .seg:   mov     es, ax
         xor     di, di
         mov     cx, 8
@@ -314,3 +394,5 @@ hog:    mov     bx, [2]                 ; up to the top of memory
 char:   db      0
 fcb:    times 37 db 0
 record: times 128 db 0
+        times 256 db 0                  ; the stack for /M
+hogstack:

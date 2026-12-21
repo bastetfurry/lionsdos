@@ -109,7 +109,14 @@ new21:  cmp     byte [cs:on], 0
         popf
         pop     bp
         pop     word [cs:junk]          ; the record (no flags changed)
-        retf    2
+        push    bp                      ; DOS's flags, the caller's IF
+        mov     bp, sp
+        push    ax
+        lahf
+        mov     [bp + 6], ah
+        pop     ax
+        pop     bp
+        iret
 .chain: jmp     far [cs:old21]
 rec:    dw      0
 junk:   dw      0

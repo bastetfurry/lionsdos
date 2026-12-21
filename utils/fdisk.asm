@@ -493,6 +493,8 @@ cmd_n:  call    say
         mov     ax, [bx + 8]
         add     ax, [bx + 12]
         adc     dx, [bx + 14]
+        mov     [extend], ax            ; (where it ends: not always at a
+        mov     [extend + 2], dx        ; cylinder)
         sub     ax, 1
         sbb     dx, 0
         call    cylof
@@ -742,6 +744,19 @@ makepart:
         inc     ax
         jmp     .made
 .logical:
+        push    dx
+        push    ax
+        mov     ax, [extend]            ; not past the extended partition
+        mov     dx, [extend + 2]
+        cmp     dx, [pend + 2]
+        ja      .in
+        jb      .clip
+        cmp     ax, [pend]
+        jae     .in
+.clip:  mov     [pend], ax
+        mov     [pend + 2], dx
+.in:    pop     ax
+        pop     dx
         cmp     dx, [extstart + 2]      ; its table: at the cylinder, but not
         ja      .table                  ; in front of the extended partition
         jb      .atext
@@ -756,7 +771,15 @@ makepart:
         mov     [lstart], ax
         mov     [lstart + 2], dx
         call    lengthto
-        mov     [lsize], ax
+        or      dx, dx                  ; nothing left after its table
+        js      .none
+        jnz     .size
+        or      ax, ax
+        jnz     .size
+.none:  call    say
+        db      'No free space.', 13, 10, 0
+        ret
+.size:  mov     [lsize], ax
         mov     [lsize + 2], dx
         call    sizetype
         mov     [ltype], bl
@@ -1055,9 +1078,22 @@ cmd_w:  call    startable
         mov     [extstart + 2], dx
         mov     si, logs
         mov     cx, [nlog]
-        or      cx, cx
-        jnz     .log
-        jmp     .empty
+        jcxz    .empty
+        mov     ax, [si + L_ebr]        ; the first one's table not at the
+        cmp     ax, [extstart]          ; start: one there that only links
+        jne     .head                   ; to it
+        mov     ax, [si + L_ebr + 2]
+        cmp     ax, [extstart + 2]
+        je      .log
+.head:  call    clearebr
+        call    linkto
+        mov     ax, [extstart]
+        mov     dx, [extstart + 2]
+        push    si
+        mov     si, ebr
+        call    writesec
+        pop     si
+        jc      .error
 .log:   call    clearebr
         mov     ax, [si + L_start]
         mov     dx, [si + L_start + 2]
@@ -1077,25 +1113,9 @@ cmd_w:  call    startable
         mov     [ebr + 446 + 10], ax
         cmp     cx, 1
         je      .wlog
-        mov     ax, [si + LREC + L_ebr] ; the next one, as a whole
-        mov     dx, [si + LREC + L_ebr + 2]
-        mov     bx, [si + LREC + L_start]
-        mov     di, [si + LREC + L_start + 2]
-        add     bx, [si + LREC + L_size]
-        adc     di, [si + LREC + L_size + 2]
-        sub     bx, ax
-        sbb     di, dx
-        push    si
-        mov     si, ebr + 446 + 16
-        call    setentry
-        pop     si
-        mov     byte [ebr + 446 + 16 + 4], 5
-        mov     ax, [si + LREC + L_ebr] ; relative to the extended partition
-        sub     ax, [extstart]
-        mov     [ebr + 446 + 16 + 8], ax
-        mov     ax, [si + LREC + L_ebr + 2]
-        sbb     ax, [extstart + 2]
-        mov     [ebr + 446 + 16 + 10], ax
+        add     si, LREC                ; the next one
+        call    linkto
+        sub     si, LREC
 .wlog:  mov     ax, [si + L_ebr]
         mov     dx, [si + L_ebr + 2]
         push    si
@@ -1120,6 +1140,28 @@ cmd_w:  call    startable
         db      'Cannot write to the disk.', 13, 10, 0
         mov     ax, 0x4C01
         int     0x21
+
+; The second entry of [ebr]: the link to logical drive SI, as a whole
+linkto: push    si
+        mov     ax, [si + L_ebr]
+        mov     dx, [si + L_ebr + 2]
+        mov     bx, [si + L_start]
+        mov     di, [si + L_start + 2]
+        add     bx, [si + L_size]
+        adc     di, [si + L_size + 2]
+        sub     bx, ax
+        sbb     di, dx
+        mov     si, ebr + 446 + 16
+        call    setentry
+        pop     si
+        mov     byte [ebr + 446 + 16 + 4], 5
+        mov     ax, [si + L_ebr]        ; relative to the extended partition
+        sub     ax, [extstart]
+        mov     [ebr + 446 + 16 + 8], ax
+        mov     ax, [si + L_ebr + 2]
+        sbb     ax, [extstart + 2]
+        mov     [ebr + 446 + 16 + 10], ax
+        ret
 
 clearebr:
         push    cx
@@ -1244,6 +1286,7 @@ first:          resw 1
 last:           resw 1
 maxlast:        resw 1
 extstart:       resd 1
+extend:         resd 1
 pend:           resd 1
 lrec:                                   ; the new logical drive
 lebr:           resd 1

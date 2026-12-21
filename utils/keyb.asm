@@ -176,7 +176,9 @@ install:
         xor     al, al                  ; the same places)
         jmp     quit
 
-.new:   jmp     resident
+.new:   push    cs                      ; another one's AD80h may have
+        pop     es                      ; changed ES
+        jmp     resident
 
 ; KEYB alone: the layout in memory
 status: mov     ax, 0xAD80
@@ -416,7 +418,24 @@ resident:
         mov     [bufbeg], ax
         mov     ax, [es:0x482]
         mov     [bufend], ax
-.vec:   mov     ax, 0x3509
+.vec:   mov     ah, 0xC0                ; does INT 9 tell INT 15h AH=4Fh?
+        stc                             ; then the byte comes from there:
+        int     0x15                    ; on an AT, reading port 60h
+        jc      .xt                     ; again may take the next one
+        or      ah, ah
+        jnz     .xt
+        test    byte [es:bx + 5], 0x10
+        jz      .xt
+        mov     ax, 0x3515
+        int     0x21
+        mov     [old15], bx
+        mov     [old15 + 2], es
+        mov     dx, int15
+        mov     ax, 0x2515
+        int     0x21
+        jmp     short .nine
+.xt:    mov     word [int9.xt], 0x9090  ; an XT: the port, which keeps it
+.nine:  mov     ax, 0x3509
         int     0x21
         mov     [old9], bx
         mov     [old9 + 2], es
@@ -445,9 +464,12 @@ resident:
 ; (high, as resident: the table goes where the low code is)
 ; the table (CX bytes at SI), the code and the code page to the KEYB at ES
 settle: mov     di, tbl
+        pushf                           ; no key while the table is half
+        cli                             ; old, half new
         rep     movsb
         mov     byte [es:active], 1
         mov     byte [es:pending], 0
+        popf
         mov     ax, [code]
         mov     [es:kbcode], ax
         mov     ax, [page]
@@ -462,12 +484,14 @@ kbcode: dw      0
 kbpage: dw      0
 pending: db     0                       ; a dead key's accent
 prefix: db      0                       ; E0h or E1h before this key
-ralt:   db      0                       ; the right Alt key is down
+ralt:   db      0                       ; bit 7: the right Alt key is down
 room:   dw      0                       ; for a table, from tbl on
 bufbeg: dw      0x1E                    ; the BIOS's key buffer
 bufend: dw      0x3E
 old9:   dd      0
 old2f:  dd      0
+old15:  dd      0
+scan:   db      0                       ; the byte from port 60h, 0: none
 
 int2f:  cmp     ax, 0xAD80
         jne     .chain
@@ -478,6 +502,16 @@ int2f:  cmp     ax, 0xAD80
         iret
 .chain: jmp     far [cs:old2f]
 
+; the byte the BIOS takes from port 60h, after the other handlers
+int15:  cmp     ah, 0x4F
+        jne     .chain
+        pushf
+        call    far [cs:old15]
+        jnc     .eaten                  ; (CF clear: someone took it)
+        mov     [cs:scan], al
+.eaten: retf    2
+.chain: jmp     far [cs:old15]
+
 int9:   push    ax
         push    bx
         push    cx
@@ -486,40 +520,59 @@ int9:   push    ax
         push    di
         push    bp
         push    ds
-        in      al, 0x60
-        mov     ah, 0
-        xchg    ah, [cs:prefix]         ; DH: E0h for a grey key
+        push    es
+        mov     ax, 0x40                ; ES: the BIOS's data, DS: ours
+        mov     es, ax
+        push    cs
+        pop     ds
+        mov     di, [es:0x1C]
+.xt:    jmp     short .bios9            ; an XT: NOPs, the port keeps its
+        in      al, 0x60                ; byte (an AT: from INT 15h AH=4Fh)
+        mov     [scan], al
+.bios9: pushf                           ; the BIOS first
+        call    far [old9]
+        call    .key9
+        pop     es
+        pop     ds
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        iret
+.key9:  xor     ax, ax                  ; the byte, the next time none
+        xchg    al, [scan]
+        or      al, al                  ; no byte for us
+        jz      .r
+        xchg    ah, [prefix]            ; DH: E0h for a grey key
         cmp     al, 0xE0
         je      .pre
         cmp     al, 0xE1
         jne     .go
-.pre:   mov     [cs:prefix], al
+.pre:   mov     [prefix], al
 .go:    mov     dx, ax
-        mov     ax, 0x40
-        mov     ds, ax
-        mov     di, [0x1C]
-        pushf                           ; the BIOS first
-        call    far [cs:old9]
         cmp     dh, 0xE0                ; the right Alt key: AltGr
         jne     .notr
         mov     al, dl
         and     al, 0x7F
         cmp     al, 0x38
         jne     .notr
-        rol     dl, 1                   ; (up: bit 7)
-        not     dl
-        and     dl, 1
-        mov     [cs:ralt], dl
-        jmp     .done
+        not     dl                      ; (up: bit 7)
+        mov     [ralt], dl
+.r:     ret
 .notr:  test    dl, 0x80
-        jnz     .done                   ; let go, E0h, E1h
+        jnz     .r                      ; let go, E0h, E1h
+        cmp     dl, 0x46                ; Ctrl+Break empties the buffer:
+        je      .r                      ; the BIOS's (Scroll Lock gives none)
         xor     bp, bp                  ; BP: the BIOS gave CX
-        cmp     di, [0x1C]
+        cmp     di, [es:0x1C]
         je      .hot
-        mov     cx, [di]
-        mov     [0x1C], di              ; out again, for now
+        mov     cx, [es:di]
+        mov     [es:0x1C], di           ; out again, for now
         inc     bp
-.hot:   mov     al, [0x17]              ; Ctrl+Alt+F1, F2
+.hot:   mov     al, [es:0x17]           ; Ctrl+Alt+F1, F2
         and     al, 0x0C
         cmp     al, 0x0C
         jne     .key
@@ -529,9 +582,13 @@ int9:   push    ax
         sub     al, 0x3B
         cmp     al, 1
         ja      .key
-        mov     [cs:active], al
-        jmp     .done
-.key:   cmp     byte [cs:active], 0
+        mov     [active], al
+        ret
+.bios:  or      bp, bp                  ; not ours: the BIOS's key, if any
+        jz      .r
+        mov     bx, cx
+        jmp     .word
+.key:   cmp     byte [active], 0
         je      .bios
         or      dh, dh
         jnz     .bios
@@ -548,12 +605,12 @@ int9:   push    ax
         mul     ah
         add     ax, tbl + 1
         mov     si, ax
-        test    byte [cs:si + 5], 0x80
+        test    byte [si + 5], 0x80
         jnz     .bios
-        mov     al, [0x17]              ; Shift, Ctrl, Alt, Caps Lock
-        cmp     byte [cs:ralt], 0       ; right Alt: AltGr
-        jne     .altgr
-        test    byte [0x96], 0x10       ; an enhanced keyboard: Ctrl+Alt is
+        mov     al, [es:0x17]           ; Shift, Ctrl, Alt, Caps Lock
+        test    byte [ralt], 0x80       ; right Alt: AltGr
+        jnz     .altgr
+        test    byte [es:0x96], 0x10    ; an enhanced keyboard: Ctrl+Alt is
         jnz     .alt                    ; not AltGr
         mov     ah, al
         and     ah, 0x0C
@@ -563,20 +620,20 @@ int9:   push    ax
         jz      .ctrl
         test    al, 4
         jnz     .leave                  ; Ctrl+Alt: the BIOS's
-        mov     bh, [cs:si + 3]
+        mov     bh, [si + 3]
         mov     bl, 0
         or      bh, bh
         jz      .none
         jmp     .word
 .ctrl:  test    al, 4
         jz      .plain
-        mov     bl, [cs:si + 2]
+        mov     bl, [si + 2]
         cmp     bl, 0xFF
         je      .none
         jmp     .scan
 .altgr: test    al, 3
         jnz     .leave                  ; Shift+AltGr: the BIOS's
-        mov     bl, [cs:si + 4]
+        mov     bl, [si + 4]
         or      bl, bl
         jz      .leave
         mov     ah, 8
@@ -587,9 +644,9 @@ int9:   push    ax
         inc     bx
 .caps:  test    al, 0x40
         jz      .pick
-        test    byte [cs:tbl], 1        ; a Shift Lock
+        test    byte [tbl], 1        ; a Shift Lock
         jnz     .lock
-        test    byte [cs:si + 5], 1     ; a letter
+        test    byte [si + 5], 1     ; a letter
         jz      .pick
         xor     bl, 1
         jmp     .pick
@@ -598,24 +655,22 @@ int9:   push    ax
         or      bl, bl
         jz      .get
         mov     ah, 4
-.get:   mov     bl, [cs:bx + si]
+.get:   mov     bl, [bx + si]
         or      bl, bl
         jz      .none
-.char:  test    [cs:si + 5], ah
+.char:  test    [si + 5], ah
         jz      .scan
-        mov     [cs:pending], bl        ; a dead key: waits for the next
-        jmp     .done
+        mov     [pending], bl           ; a dead key: waits for the next
+        ret
 .scan:  mov     bh, dl
         jmp     .word
+
 .leave: or      bp, bp
         jz      .none
         mov     bx, cx
         jmp     .word
-.bios:  or      bp, bp                  ; not ours: the BIOS's key, if any
-        jz      .done
-        mov     bx, cx
 .word:  mov     al, 0                   ; after a dead key
-        xchg    al, [cs:pending]
+        xchg    al, [pending]
         or      al, al
         jz      .put
         call    combine
@@ -625,49 +680,35 @@ int9:   push    ax
         push    bx                      ; the accent, then the key
         mov     bl, al
         mov     bh, 0
-        call    put
+        call    .put
         pop     bx
         jmp     .put
-.acc:   mov     bl, al
-.one:   mov     bh, 0
-.put:   call    put
-        jmp     .done
 .none:  mov     bl, 0                   ; nothing: a dead key's accent alone
-        xchg    bl, [cs:pending]
+        xchg    bl, [pending]
         or      bl, bl
-        jz      .done
-        mov     bh, 0
-        call    put
-.done:  pop     ds
-        pop     bp
-        pop     di
-        pop     si
-        pop     dx
-        pop     cx
-        pop     bx
-        pop     ax
-        iret
-
-; BX into the BIOS's key buffer (DS: 40h), if there is room
-put:    mov     di, [0x1C]
+        jnz     .one
+.done:  ret
+.acc:   mov     bl, al
+.one:   mov     bh, 0                   ; BX into the BIOS's key buffer
+.put:   mov     di, [es:0x1C]           ; (ES: 40h), if there is room
         lea     ax, [di + 2]
-        cmp     ax, [cs:bufend]
+        cmp     ax, [bufend]
         jb      .in
-        mov     ax, [cs:bufbeg]
-.in:    cmp     ax, [0x1A]
+        mov     ax, [bufbeg]
+.in:    cmp     ax, [es:0x1A]
         je      .full
-        mov     [di], bx
-        mov     [0x1C], ax
+        mov     [es:di], bx
+        mov     [es:0x1C], ax
 .full:  ret
 
 ; the letter BL with the accent AL: CF and BL
 combine:
         mov     si, tbl + 1 + KEYS * 6
 .accent:
-        mov     ah, [cs:si]
+        mov     ah, [si]
         or      ah, ah
         jz      .no
-        mov     cl, [cs:si + 1]
+        mov     cl, [si + 1]
         mov     ch, 0
         inc     si
         inc     si
@@ -677,14 +718,14 @@ combine:
         add     si, cx
         jmp     .accent
 .pair:  jcxz    .no
-.next:  cmp     bl, [cs:si]
+.next:  cmp     bl, [si]
         je      .hit
         inc     si
         inc     si
         loop    .next
 .no:    clc
         ret
-.hit:   mov     bl, [cs:si + 1]
+.hit:   mov     bl, [si + 1]
         stc
         ret
 

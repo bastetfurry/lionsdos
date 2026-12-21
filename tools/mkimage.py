@@ -21,7 +21,7 @@ def build(out, fmt, boot, mbr, files, fragment=False, chs=HD, serial=None):
         # one active FAT16 partition starting at cylinder 0, head 1, sector 1
         sector[446:462] = struct.pack(
             "<8B2I", 0x80, 1, 1, 0, 6 if size >= 65536 else 4,
-            heads - 1, spt | (cyls - 1 >> 8) << 6, cyls - 1 & 255, spt, size)
+            heads - 1, spt | (min(cyls, 1024) - 1 >> 8) << 6, min(cyls, 1024) - 1 & 255, spt, size)
         with out.open("wb") as f:
             f.write(sector)
             f.truncate(total * 512)
@@ -58,5 +58,6 @@ if __name__ == "__main__":
     p.add_argument("--mbr", default="build/mbr.bin")
     p.add_argument("files", nargs="*", help="HOSTPATH[=DOSNAME]")
     a = p.parse_args()
-    pairs = [(s.split("=")[0], s.split("=")[-1].split("/")[-1].upper()) for s in a.files]
+    # HOST=DOSPATH keeps the path, HOST alone gives the name in the root
+    pairs = [(h, (d if sep else h.split("/")[-1]).upper()) for h, sep, d in (f.partition("=") for f in a.files)]
     build(a.out, a.format, a.boot, a.mbr, pairs)

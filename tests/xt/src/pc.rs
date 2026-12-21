@@ -63,11 +63,20 @@ impl VhdFile {
     fn new(disk: Rc<RefCell<HardDisk>>) -> VhdFile {
         let mut footer = [0; 512];
         {
-            // the first partition reaches to the end of the disk
+            // the types tools/mkweb.py makes, told apart by their size: not
+            // by the partition table, which a program may have changed.
+            // Another image: its first partition reaches to the end.
             let data = &disk.borrow().data;
             let entry = &data[446..462];
-            let (heads, sectors) = (entry[5] + 1, entry[6] & 63);
-            let cylinders = (data.len() / 512 / heads as usize / sectors as usize) as u16;
+            let (cylinders, heads, sectors) = match data.len() / 512 {
+                n if n == 615 * 4 * 17 => (615u16, 4u8, 17u8),
+                n if n == 1024 * 8 * 17 => (1024, 8, 17),
+                n if n == 1024 * 16 * 17 => (1024, 16, 17),
+                n => {
+                    let (heads, sectors) = (entry[5].saturating_add(1).min(255), (entry[6] & 63).max(1));
+                    ((n / heads as usize / sectors as usize).min(65535) as u16, heads, sectors)
+                }
+            };
             footer[0..8].copy_from_slice(b"conectix");
             footer[8..16].copy_from_slice(&[0, 0, 0, 2, 0, 1, 0, 0]); // features, version
             footer[16..24].fill(0xFF);
@@ -274,6 +283,10 @@ pub fn picture(machine: &mut Machine) -> (usize, usize, Vec<u8>) {
     let buf = card.get_display_buf();
     let mut out = Vec::with_capacity(w * h * 4);
     let size = if vga { 4 } else { 1 };
+    // between modes the extents may not fit the buffer yet: no picture
+    if extents.row_stride == 0 || x + w > extents.row_stride {
+        return (0, 0, out);
+    }
     for row in buf.chunks_exact(extents.row_stride * size).skip(y).take(h) {
         let row = &row[x * size..(x + w) * size];
         if vga {

@@ -141,6 +141,7 @@ params: push    ds
         cmp     ax, 512
         jne     .size
         inc     cl
+        js      .big                    ; 128: 64 KB, more than a word holds
         mov     [spc], cl
         mov     [fatstart], dx
         mov     [nfats], ch
@@ -166,6 +167,9 @@ params: push    ds
         jmp     quit1
 .size:  call    say
         db      'Only sectors of 512 bytes are known', 13, 10, 0
+        jmp     quit1
+.big:   call    say
+        db      'Clusters of 64 KB are not known', 13, 10, 0
         jmp     quit1
 
 ; Room after our 64 KB for the FAT, two maps of a bit per cluster and a
@@ -895,6 +899,8 @@ checkentry:
         mov     ax, [first]
         or      ax, ax
         jz      .ret
+        call    deep
+        jc      .ret
         mov     [subdir], ax
         mov     byte [recurse], 1
         mov     al, [pathlen]
@@ -916,6 +922,9 @@ postpone:
 shared: test    byte [attr], 0x10
         jnz     .ret
         push    ax
+        mov     ax, [count]             ; (past its size, as an empty file
+        cmp     ax, [needed]            ; with a cluster: as MS-DOS, left)
+        jae     recfull
         mov     bx, copyrecs
         mov     si, ncopies
         jmp     short record
@@ -952,6 +961,7 @@ record: mov     ax, [si]
         mov     si, path
         mov     cx, T_PATHLEN
         rep     movsb
+        mov     byte [di - 1], 0        ; (a longer path cut)
         pop     di
         pop     ax
         clc
@@ -1263,6 +1273,8 @@ crossreport:
         mov     ax, [di + 26]
         or      ax, ax
         jz      .ret
+        call    deep
+        jc      .ret
         mov     [subdir], ax
         mov     byte [recurse], 1
         mov     al, [pathlen]
@@ -1270,6 +1282,17 @@ crossreport:
         mov     bx, ax
         mov     byte [path + bx], '\'
         inc     byte [pathlen]
+.ret:   ret
+
+; Carry if the directory [path] is deeper than DOS goes (64 characters
+; after B:), as MS-DOS's CHKDSK stops there; [path] has room for no more.
+; Also where a directory that holds itself ends.
+deep:   cmp     byte [pathlen], 2 + 64 + 1
+        cmc
+        jnc     .ret
+        call    say
+        db      '   Path too long, tree past this point not processed', 13, 10, 0
+        stc
 .ret:   ret
 
 ; "." and "..": the directory itself and the one it is in

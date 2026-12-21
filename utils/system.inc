@@ -77,6 +77,17 @@ transfer:
 
 ; Copy the file named at src to dst, with its date. Carry if it failed.
 copyfile:
+        mov     ax, [2]                 ; what memory there is above the
+        mov     dx, cs                  ; 64 KB of this program: up to
+        add     dx, 0x1000              ; COPYBUF at a time
+        sub     ax, dx
+        jbe     .nomem
+        cmp     ax, COPYBUF >> 4
+        jb      .room
+        mov     ax, COPYBUF >> 4
+.room:  mov     cl, 4
+        shl     ax, cl
+        mov     [chunk], ax
         mov     dx, src
         mov     ax, 0x3D00
         int     0x21
@@ -84,7 +95,7 @@ copyfile:
         mov     [hsrc], ax
         mov     word [hdst], 0
 .chunk: mov     bx, [hsrc]
-        mov     cx, COPYBUF
+        mov     cx, [chunk]
         push    ds
         mov     ax, cs
         add     ax, 0x1000              ; the 64 KB above this program
@@ -98,7 +109,9 @@ copyfile:
         cmp     word [hdst], 0          ; made once something was read: with
         jne     .write                  ; one drive for A: and B: that means
         mov     dx, dst                 ; fewer diskette changes
-        xor     cx, cx
+        xor     cx, cx                  ; (an old one: not read-only)
+        mov     ax, 0x4301
+        int     0x21
         mov     ah, 0x3C
         int     0x21
         jc      .nodst
@@ -117,7 +130,7 @@ copyfile:
         jc      .full
         cmp     ax, [got]
         jb      .full
-        cmp     ax, COPYBUF
+        cmp     ax, [chunk]
         je      .chunk
 .end:   mov     bx, [hsrc]              ; the same date
         mov     ax, 0x5700
@@ -131,6 +144,10 @@ copyfile:
         mov     ah, 0x3E
         int     0x21
         clc
+        ret
+.nomem: call    say
+        db      'Not enough memory', 13, 10, 0
+        stc
         ret
 .full:  call    say
         db      'Not enough room on the disk for ', 0

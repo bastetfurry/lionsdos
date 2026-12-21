@@ -134,7 +134,24 @@ puthex: push    ax                      ; AL as two digits
 %define LINEMAX 78                      ; (a tool may want shorter lines)
 %endif
 getline:
-        mov     dx, linebuf
+        mov     ax, 0x4400              ; input from a file at its end: no
+        xor     bx, bx                  ; line will come (DOS would wait for
+        int     0x21                    ; one), so the end, as MS-DOS's
+        test    dl, 0x80                ; LABEL does it (by EOFEXIT, if the
+        jnz     .read                   ; includer defines it)
+        mov     ax, 0x4406
+        int     0x21
+        or      al, al
+        jnz     .read
+        call    say
+        db      'Unexpected End of File', 13, 10, 0
+%ifdef EOFEXIT
+        jmp     EOFEXIT
+%else
+        mov     ax, 0x4C01
+        int     0x21
+%endif
+.read:  mov     dx, linebuf
         mov     byte [linebuf], LINEMAX
         mov     byte [linebuf + 1], 0
         mov     ah, 0x0A
@@ -144,18 +161,6 @@ getline:
         mov     bl, [linebuf + 1]
         xor     bh, bh
         mov     byte [si + bx], 0
-        or      bx, bx
-        jnz     .blank
-        mov     ax, 0x4400              ; input from a file at its end?
-        xor     bx, bx
-        int     0x21
-        test    dl, 0x80
-        jnz     .blank
-        mov     ax, 0x4406
-        int     0x21
-        or      al, al
-        jnz     .blank
-        mov     word [si], 'q'
 .blank: cmp     byte [si], ' '
         jne     .done
         inc     si

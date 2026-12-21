@@ -21,6 +21,15 @@ start:  cld
         xor     al, al
         rep     stosb
         call    dmainit
+        mov     ax, cs                  ; Verify Track: a whole track that
+        mov     cl, 4                   ; DMA reaches (no 64 KB boundary)
+        shl     ax, cl
+        add     ax, vbufs
+        mov     bx, vbufs
+        add     ax, 18 * 512
+        jnc     .vbuf
+        add     bx, 18 * 512
+.vbuf:  mov     [vbuf], bx
         call    options
         mov     ax, 0x4C44              ; LionsDOS?
         xor     bx, bx
@@ -87,7 +96,12 @@ start:  cld
         db      13, 10, 'Format another (Y/N)? ', 0
         call    yesno
         jnz     quit0
-        mov     byte [quick], 0
+        call    restore                 ; each diskette from the start:
+        xor     ax, ax                  ; DOS's parameters, no bad
+        mov     [quick], al             ; clusters, a label asked for anew
+        mov     [nbad], ax              ; (unless /V gave it)
+        mov     [percent], ax
+        and     byte [haslabel], 2
         call    diskette.insert
         jmp     .go
 
@@ -165,7 +179,7 @@ options:
         jne     usage
         inc     si
         call    putlabel
-        mov     byte [haslabel], 1
+        mov     byte [haslabel], 2      ; (/V: for each diskette)
         jmp     .next
 .end:   cmp     byte [drive], 0xFF
         je      usage
@@ -409,7 +423,18 @@ layout:
         inc     word [spf]
         jmp     .try
 .data:  call    .clusters
-        ret
+        cmp     word [clusters], 65524  ; FAT16 numbers no more: FFF7h is a
+        jbe     .ret                    ; bad one. The rest stays unused.
+        mov     ax, 65524
+        mov     bl, [spc]
+        xor     bh, bh
+        mul     bx
+        add     ax, [datasec]
+        adc     dx, 0
+        mov     [total], ax
+        mov     [total + 2], dx
+        jmp     .data
+.ret:   ret
 .clusters:
         mov     ax, [spf]               ; first data sector
         shl     ax, 1
@@ -692,7 +717,10 @@ trackcall:
         mov     dl, [disk]
         mov     bx, [dmabuf]
         pop     ax
-        push    ax
+        cmp     ah, 4
+        jne     .buf
+        mov     bx, [vbuf]
+.buf:   push    ax
         int     0x13
         pop     bx
         jnc     .ret
@@ -913,8 +941,12 @@ markrange:
         je      .next
 .add:   mov     di, [nbad]
         cmp     di, MAXBAD
-        jae     .next
-        shl     di, 1
+        jb      .room
+        call    say                     ; (more would be left free)
+        db      13, 10, 'Too many bad sectors: the disk cannot be used', 13, 10, 0
+        stc
+        ret
+.room:  shl     di, 1
         mov     [badlist + di], ax
         inc     word [nbad]
 .next:  add     word [mr_pos], 1
@@ -1006,7 +1038,7 @@ getlabel:
         db      13, 10, 'Volume label (11 characters, ENTER for none)? ', 0
         call    getline
         call    putlabel
-        mov     byte [haslabel], 1
+        mov     byte [haslabel], 1      ; (asked: again for the next)
 .ret:   ret
 
 ; A serial number from the date and time, as MS-DOS makes it
@@ -1129,6 +1161,7 @@ summary:
         call    puthex
 .ret:   ret
 
+%define EOFEXIT quit1                   ; (INT 1Eh restored)
         %include "lib.inc"
         %include "system.inc"
 
@@ -1187,6 +1220,7 @@ dst:            resb 128
 hsrc:           resw 1
 hdst:           resw 1
 got:            resw 1
+chunk:          resw 1
 dpt:            resb 12
                 alignb 2
 numbuf:         resb 11
@@ -1197,3 +1231,5 @@ badlist:        resw MAXBAD
 scratch:        resb 512
 bss_end:
 dmabufs:        resb 1024
+vbuf:           resw 1
+vbufs:          resb 2 * 18 * 512

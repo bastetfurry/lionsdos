@@ -65,6 +65,16 @@ ERRORS = ["tree nodir", "tree b:nodir", "tree *.*", "tree gamma\\g.txt", "tree b
 VOLUMES = ["tree empty", "tree empty > o1.txt"]
 
 
+def deep(path):
+    """Past TREE's 32 levels: 40 directories, one in the other"""
+    disk(path)
+    for i in range(1, 41):
+        mt("mmd", str(path), "::" + "/".join(["D"] * i))
+
+
+DEEP = ["tree d > o1.txt", "tree d /a", "if errorlevel 1 echo one"]
+
+
 @unittest.skipUnless(MSDOS5.exists() and MSTREE.exists(), f"no {MSTREE}")
 class Tree(unittest.TestCase):
     def compare(self, commands, make=disk):
@@ -84,6 +94,9 @@ class Tree(unittest.TestCase):
 
     def test_noserial(self):
         self.compare(VOLUMES, noserial)
+
+    def test_deep(self):
+        self.compare(DEEP, deep)
 
 
 if __name__ == "__main__":

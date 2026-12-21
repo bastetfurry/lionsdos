@@ -1162,6 +1162,11 @@ help:   mov     es, [vseg]
         lodsb
         or      al, al
         jz      .fill
+        mov     cx, di                  ; not past the row's end (40
+        sub     cx, dx                  ; columns): the rest left out
+        shr     cx, 1
+        cmp     cx, [cols]
+        jae     .char
         stosw
         jmp     .char
 .fill:  mov     cx, [cols]              ; the rest of the row blank

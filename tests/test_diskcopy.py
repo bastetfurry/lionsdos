@@ -143,6 +143,7 @@ class Images(unittest.TestCase):
                 "diskcomp a:\\s.img b:|@B=S720|!<ret>|!n", "el",
                 "diskcopy b: b:\\x.img",
                 "diskcopy a:\\none.img b:|!n", "el",
+                "diskcopy a:\\s.img a:s.img", "el",
             ], timeout=120, media=media, ready=READY)
             self.assertIn("Insert SOURCE diskette in drive B:", out[0])
             self.assertNotIn("TARGET", out[0])
@@ -161,6 +162,8 @@ class Images(unittest.TestCase):
             self.assertIn("Cannot open A:\\NONE.IMG", out[9])
             self.assertNotIn("Insert", out[9])
             self.assertIn("level 3", out[10])
+            self.assertIn("The source and the target are one file", out[11])   # (ours)
+            self.assertIn("level 4", out[12])
             self.assertEqual(media["U360"].read_bytes(), source)
             copy = tmp / "s.img"
             mt("mcopy", str(image), "::S.IMG", copy)

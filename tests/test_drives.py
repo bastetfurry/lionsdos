@@ -17,12 +17,16 @@ TOOLS = ["SUBST.EXE", "JOIN.EXE", "ASSIGN.COM", "APPEND.EXE"]
 def disk(path):
     path.write_bytes(bytes(737280))
     mt("mformat", str(path), "-f", "720", "-v", "WORK", "-N", "12345678", "::")
-    for d in ["SUB", "SUB/DEEP", "EMPTY", "DATA"]:
+    for d in ["SUB", "SUB/DEEP", "EMPTY", "DATA"] + [LONG[:i] for i in range(4, 50, 9)] + [
+            LONG + "/FF", LONG + "/FFFFFFFF", LONG + "/FFFFFFFF/GGGGGGGG"]:
         mt("mmd", str(path), "::" + d)
     f = path.with_name("x")
     f.write_bytes(b"hello\r\n")
     for name in ["ROOT.TXT", "SUB/S.TXT", "SUB/DEEP/D.TXT", "DATA/FIND.ME"]:
         mt("mcopy", str(path), f, "::" + name)
+
+
+LONG = "LONG/AAAAAAAA/BBBBBBBB/CCCCCCCC/DDDDDDDD/EEEEEEEE"  # 49 characters
 
 
 def el(commands):
@@ -41,12 +45,15 @@ SUBST = el(["subst", "subst e: b:\\sub", "subst"]) + [
     "subst e: b:\\sub/deep", "subst e: ..", "subst e: nul", "subst e: b:\\*.*",
     "subst e: b:\\su?", "subst e: b:\\sub\\deep\\..\\..\\..", "subst e: /x"]) + [
     "e:", "subst e: /d", "b:"] + el(["subst e: /d", "subst e: /d", "subst e:/d",
-                                     "subst e: \"b:\\sub\"", "subst", "subst e: /d"])
+                                     "subst e: \"b:\\sub\"", "subst", "subst e: /d"]) + [
+    "cd \\" + LONG.replace("/", "\\")] + el([            # past what a drive's path holds
+    "subst e: b:ffffffff\\gggggggg", "subst e: b:ffffffff\\gggggggg\\hhhhhhhh\\iiiiiiii",
+    "subst e: b:ff", "subst", "subst e: /d"]) + ["cd \\"]
 
 JOIN = el(["join", "join b: a:\\mnt"]) + ["a:"] + el(["join b: a:\\mnt", "join"]) + [
     "dir /b a:\\mnt", "dir b:", "cd mnt", "cd", "cd sub", "cd", "dir /b", "type s.txt", "t /F s.txt",
     "cd \\", "md a:\\mnt\\new", "dir /b a:\\mnt", "copy a:\\mnt\\root.txt a:\\mnt\\data\\r2.txt",
-    "join b: /d", "join", "dir /b b:\\", "dir /b a:\\mnt"] + el([
+    "t /J b", "join b: /d", "t /J b", "join", "dir /b b:\\", "dir /b a:\\mnt"] + el([
     "join b: a:\\command.com", "join b: a:\\", "join b: a:\\autoexec.bat\\x"]) + [
     "md a:\\full", "copy a:\\autoexec.bat a:\\full"] + el([
     "join b: a:\\full", "join b: a:\\x\\y", "join e: a:\\x", "join b: a:\\x\\",

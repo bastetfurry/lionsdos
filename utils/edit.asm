@@ -244,8 +244,15 @@ lines_msg:
         mov     word [loadmsg], msgbuf
         ret
 
-; Write the text to [fname] with CR LF, and an end to the last line
-save:   mov     ah, 0x3C
+; Write the text to [fname] with CR LF, and an end to the last line. Not
+; begun without room for all of it: the file would be gone.
+save:   call    room
+        jnc     .room
+        mov     si, m_noroom
+        call    message
+        stc
+        ret
+.room:  mov     ah, 0x3C
         xor     cx, cx
         mov     dx, fname
         int     0x21
@@ -304,6 +311,65 @@ save:   mov     ah, 0x3C
         call    message
         stc
         ret
+
+; Carry if the disk has no room for the text as save writes it, with what
+; the file takes now
+room:   call    textlen
+        mov     bp, ax
+        xor     si, si
+        mov     bx, 2                   ; DI:BX = bytes: an end, CR LF
+        xor     di, di
+.count: cmp     si, bp
+        jae     .free
+        call    charat
+        inc     si
+        add     bx, 1
+        adc     di, 0
+        cmp     al, 10
+        jne     .count
+        add     bx, 1
+        adc     di, 0
+        jmp     .count
+.free:  mov     dl, 0                   ; its drive, or the current one
+        cmp     byte [fname + 1], ':'
+        jne     .drive
+        mov     dl, [fname]
+        and     dl, 0xDF
+        sub     dl, 'A' - 1
+.drive: push    bx
+        push    di
+        mov     ah, 0x36
+        int     0x21
+        pop     di
+        pop     si                      ; DI:SI = the bytes needed
+        cmp     ax, 0xFFFF
+        je      .yes                    ; (writing will say)
+        mul     cx                      ; DX:AX = a cluster's bytes
+        mov     cx, dx
+        mul     bx                      ; times the free ones
+        jcxz    .less
+        add     dx, bx                  ; (64 KB clusters)
+.less:  call    .minus
+        jbe     .yes
+        mov     ah, 0x4E                ; and the file's (the DTA is the PSP's)
+        mov     cx, 7
+        mov     dx, fname
+        int     0x21
+        jc      .no
+        mov     ax, [0x80 + 26]
+        mov     dx, [0x80 + 28]
+        call    .minus
+        jbe     .yes
+.no:    stc
+        ret
+.yes:   clc
+        ret
+.minus: sub     si, ax                  ; DI:SI - DX:AX; CF or ZF: it fits
+        sbb     di, dx
+        jc      .ret
+        mov     ax, si
+        or      ax, di
+.ret:   ret
 
 flush:  push    dx
         mov     cx, di
@@ -1784,6 +1850,7 @@ m_wrote:    db 'Wrote ', 0
 m_line:     db ' line', 0
 m_lines:    db ' lines', 0
 m_werror:   db 'Error writing the file', 0
+m_noroom:   db 'Not enough room on the disk: not written', 0
 m_full:     db 'The text is full (64 KB)', 0
 m_cutfull:  db 'The cut buffer is full', 0
 m_search:   db 'Search ', 0

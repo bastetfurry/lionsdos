@@ -116,6 +116,11 @@ start:  cld
         dec     di
 .shown: mov     byte [di], 0
         mov     [plen], di
+        call    truename                ; what the current directory adds
+        jc      .typed                  ; to it (as given: from the root)
+        sub     di, [plen]
+        mov     [extra], di
+.typed:
         mov     ax, 0x4409              ; is there such a drive?
         mov     bl, [drive]
         inc     bx
@@ -206,11 +211,34 @@ exit:   call    flush
 fail:   mov     byte [code], 1
         jmp     exit
 
+; [path] from the root to [full], DI at its end; carry if DOS cannot
+truename:
+        mov     si, path
+        mov     di, full
+        mov     ah, 0x60
+        int     0x21
+        jc      .ret
+        xor     al, al
+        mov     cx, 128
+        repne   scasb
+        dec     di
+        sub     di, full - path         ; (as if in path)
+.ret:   ret
+
 ; ---- the tree ------------------------------------------------------------
 
 ; The directory at path, BP its depth. CF if it cannot be searched.
 ; [subdirs]: how many directories it has.
-walk:   mov     ax, bp                  ; its own DTA
+walk:   mov     ax, [plen]              ; deeper than DOS's 64 characters:
+        sub     ax, path + 2            ; the end, as MS-DOS's TREE
+        add     ax, [extra]
+        cmp     ax, 64
+        jbe     .short
+        call    flush
+        call    truename
+        mov     si, full + 2
+        jmp     start.invalid
+.short: mov     ax, bp                  ; its own DTA
         mov     cl, DTASIZE
         mul     cl
         add     ax, dtas
@@ -530,7 +558,9 @@ glyphs:         resw 1
 mydta:          resw 1
 subdirs:        resw 1
 topdirs:        resw 1
-prefixes:       resb MAXDEPTH
+prefixes:       resb MAXDEPTH + 1
+full:           resb 128
+extra:          resw 1
 bss_end:
 path:           resb 160
 dta:            resb 64
