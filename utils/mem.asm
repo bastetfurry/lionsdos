@@ -334,7 +334,10 @@ walk:   mov     ax, [firstmcb]
 .system:
         mov     ax, dx
         mov     si, t_system
-        call    line
+        cmp     word [es:8], 'LI'       ; DOS=HIGH: our code up there
+        jne     .say
+        mov     si, t_kernel
+.say:   call    line
         jmp     .nl
 .free:  add     [run], dx
 .next:  mov     es, [block]

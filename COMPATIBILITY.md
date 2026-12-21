@@ -139,7 +139,7 @@ answer. The path `\DEV\NUL` does not work, `NUL` does.
 | Free for programs on a 640 KB PC | about 610 KB, nothing loaded high |
 | XMS, EMS | with a loaded driver |
 | Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them. Without XMS, as on an XT with memory on a card, `UMB=` says where it is |
-| `DOS=HIGH` | missing: the kernel stays low |
+| `DOS=HIGH` | with `UMB=`: the kernel's code, about 18 KB, goes into the first upper block that has room for it, so 625 KB stay free on a 640 KB XT. Not into the HMA yet: with `HIMEM` the kernel stays low. Memory that a driver brings comes too late for it, the code then stays low too |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
 
 ## Floppy drives
@@ -164,7 +164,7 @@ The letter in use is kept at 0000:0504, as in MS-DOS.
 | `MODULE` | an **extension** of ours: `MODULE=file [arguments]` loads a kernel module among the drivers, see [MODULES.md](MODULES.md) |
 | `REM`, `;` | done |
 | `UMB` | an **extension** of ours: `UMB=D000-EFFF[,...]`, segments in hexadecimal, gives upper memory where no XMS driver does, such as an XT with a memory card above 640 KB. Each range is taken as far as it is RAM, tried in steps of 2 KB; `DOS=UMB` goes with it. Costs nothing resident. Tested on the emulated XT with a card at D000-EFFF, and on QEMU, whose shadow RAM a test driver opens |
-| `DOS` | `UMB`, `NOUMB`; `HIGH` and `LOW` are accepted, nothing happens yet |
+| `DOS` | `UMB`, `NOUMB`, `HIGH`, `LOW` |
 | `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
 | `COUNTRY`, `DRIVPARM` | missing, says so |
 

@@ -212,7 +212,7 @@ i_dofiles:
         ret
 i_badvalue:                             ; said in pass 2, with all other errors
         mov     dx, i_mvalue
-        cmp     byte [i_pass], 2
+i_fail: cmp     byte [i_pass], 2
         jne     i_ignore
         jmp     i_error
 
@@ -972,7 +972,20 @@ i_umbs: cmp     byte [i_umb], 0
         mov     es, [si]                ; the upper block, free
         mov     ax, [si + 2]
         dec     ax
-        mov     byte [es:0], 'Z'
+        mov     bx, es
+        cmp     bx, [i_kcode]
+        jne     .free
+        mov     byte [es:0], 'M'        ; DOS=HIGH: our code first
+        mov     word [es:1], 8
+        mov     word [es:3], I_KPARAS
+        mov     word [es:8], 'LI'
+        mov     word [es:10], 'ON'
+        mov     word [es:12], 'SD'
+        mov     word [es:14], 'OS'
+        add     bx, I_KPARAS + 1
+        mov     es, bx
+        sub     ax, I_KPARAS + 1
+.free:  mov     byte [es:0], 'Z'
         mov     word [es:1], 0
         mov     [es:3], ax
         add     si, 4
@@ -991,6 +1004,51 @@ i_umbs: cmp     byte [i_umb], 0
 .out:   push    cs
         pop     es
 .ret:   ret
+
+; DOS=HIGH, after pass 1: the code into the first upper block of UMB= that
+; has room for it, before any driver can take a vector. The tables go where
+; it was. Pass 2 finds the upper blocks again.
+I_KPARAS        equ (code_end - code_begin + 15) / 16
+i_tohigh:
+        mov     cl, [i_numb]
+        mov     byte [i_numb], 0
+        xor     ch, ch
+        cmp     byte [i_dhigh], 0
+        je      .ret
+        mov     si, i_umbtab
+        jcxz    .ret
+.find:  mov     ax, [si + 2]
+        sub     ax, I_KPARAS + 1        ; and a block after it
+        jb      .next
+        cmp     ax, 2
+        jae     .fit
+.next:  add     si, 4
+        loop    .find
+.ret:   ret
+.fit:   mov     ax, [si]
+        mov     [i_kcode], ax
+        inc     ax
+        push    ds
+        push    es
+        mov     es, ax
+        mov     ds, [i_code]
+        xor     si, si
+        xor     di, di
+        mov     cx, code_end - code_begin
+        rep     movsb
+        pop     es
+        pop     ds
+        mov     bx, [i_code]
+        mov     [i_tables], bx
+        mov     [i_code], ax
+        mov     dx, ax
+        push    es
+        mov     ax, DOSSEG
+        mov     es, ax
+        mov     [es:drv_codeseg], dx
+        mov     [es:upcase_seg], dx
+        pop     es
+        jmp     i_setvecs
 
 ; Upper block BX, DX paragraphs, into i_umbtab, which holds CX of them, in
 ; the order of their segments. CX one more.
@@ -1018,8 +1076,8 @@ i_umbput:
 ; with memory on a card above 640 KB. Each range as far as it is RAM, which
 ; is tried in steps of 2 KB. Means DOS=UMB too. (LionsDOS)
 i_doumb:
-        cmp     bl, 2
-        jne     .ret
+        cmp     bl, 3                   ; pass 1 for DOS=HIGH, 2 for the
+        je      .ret                    ; messages: i_tohigh starts again
         mov     byte [i_umb], 1
 .range: cmp     al, 13
         je      .ret
@@ -1044,6 +1102,7 @@ i_doumb:
 .try:   mov     ax, bx
         add     ax, dx
         mov     es, ax
+        cli                             ; (DOS=HIGH: our code may be there)
         mov     ax, [es:0]
         mov     cx, [es:2]
         mov     word [es:0], 0xAA55     ; (two words: a bus with nothing on
@@ -1054,6 +1113,7 @@ i_doumb:
 .notram:
         mov     [es:0], ax
         mov     [es:2], cx
+        sti
         jne     .tried
         mov     ax, 0x80
         cmp     si, ax
@@ -1063,6 +1123,8 @@ i_doumb:
         sub     si, ax
         jnz     .try
 .tried: pop     si
+        push    cs
+        pop     es
         cmp     dx, 2
         jb      .noram
         mov     cl, [i_numb]
@@ -1087,7 +1149,7 @@ i_doumb:
         call    i_skip
         jmp     .range
 .noram: mov     dx, i_mnoram
-        jmp     i_error
+        jmp     i_fail
 .bad:   jmp     i_badvalue
 .ret:   ret
 

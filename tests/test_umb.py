@@ -122,9 +122,9 @@ class Probe(unittest.TestCase):
     FILES = ["umb.com", "mem.com", "find.com", "ansi.sys", "pam.sys"]
     BATCH = "@echo off\nlh umb /w\nmem\nmem /v | find \"ANSI\"\necho END\n"
 
-    def boot(self, config, xt=False):
+    def boot(self, config, xt=False, batch=BATCH):
         with tempfile.TemporaryDirectory() as tmp:
-            img = config_disk(tmp, config, self.BATCH, self.FILES)
+            img = config_disk(tmp, config, batch, self.FILES)
             with XT(str(img), "720k", ram="D0000-EFFFF") if xt else VM(str(img)) as vm:
                 return vm.wait_for("END\n" if xt else "END", 120)
 
@@ -158,6 +158,35 @@ class Probe(unittest.TestCase):
         screen = self.boot("UMB=D000-DFFF,E000-F3FF\nDEVICEHIGH=A:\\ANSI.SYS\n", xt=True)
         self.assertNotIn("CONFIG.SYS line", screen)
         self.check(screen, 128)
+
+    HIGH = ("@echo off\ncopy umb.com x.com\ndir x.com | find \"1 file\"\ndel x.com\n"
+            "lh umb /w\nmem /v | find \"LIONSDOS\"\nmem\necho END\n")
+
+    def works(self, screen):
+        self.assertNotIn("CONFIG.SYS line", screen)
+        self.assertIn("1 file(s) copied", screen)
+        self.assertRegex(screen, r"\n +1 file\(s\) +\d+ bytes\n")
+        self.assertIn("program, environment, size: H H ", screen)
+        return [int(n) for n in re.findall(r"\n +(\d+)  LIONSDOS.SYS", screen)]
+
+    @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
+    def test_xt_high(self):
+        """DOS=HIGH: the kernel's code up there, the rest works. Before
+        UMB=, and the first range too small for it."""
+        screen = self.boot("DOS=HIGH\nUMB=D000-D1FF,D400-EFFF\n", True, self.HIGH)
+        low, up = self.works(screen)
+        self.assertLess(low, 4000)                      # data only
+        self.assertGreater(up, 15000)                   # the code
+        self.assertIn("free, 625 KB\n", screen)
+
+    def test_qemu_high(self):
+        """Memory a driver brings comes too late for the code: it stays
+        low, upper memory is there all the same."""
+        screen = self.boot("DEVICE=A:\\PAM.SYS\nDOS=HIGH\nUMB=CC00-CDFF,D000-DFFF\n",
+                           batch=self.HIGH)
+        [low] = self.works(screen)
+        self.assertGreater(low, 15000)
+        self.assertIn("\n    73728  bytes of upper memory, 72 KB\n", screen)
 
 
 if __name__ == "__main__":

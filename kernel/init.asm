@@ -86,33 +86,10 @@ init:
         mov     byte [switchar], '/'
 
         ; interrupt vectors
+        mov     dx, [cs:i_code]
+        call    i_setvecs
         xor     ax, ax
         mov     es, ax
-        mov     si, i_vectors
-        mov     dx, [cs:i_code]
-.vec:   mov     di, [cs:si]
-        or      di, di
-        js      .vecend
-        mov     ax, [cs:si + 2]
-        stosw
-        mov     ax, dx
-        stosw
-        add     si, 4
-        jmp     .vec
-.vecend:
-        mov     byte [es:0x30 * 4], 0xEA        ; CALL 5
-        mov     word [es:0x30 * 4 + 1], cpm_entry
-        mov     [es:0x30 * 4 + 3], dx
-        ; CALL 5 goes to an address that wraps around to INT 30h on an XT. With
-        ; A20 on it is just above 1 MB: put the same jump there. If memory
-        ; wraps, this writes the vector once more.
-        push    es
-        mov     ax, 0xFFFF
-        mov     es, ax
-        mov     byte [es:0x30 * 4 + 16], 0xEA
-        mov     word [es:0x30 * 4 + 17], cpm_entry
-        mov     [es:0x30 * 4 + 19], dx
-        pop     es
         ; diskette parameters must be writable: the track length varies
         push    ds
         push    es
@@ -146,6 +123,7 @@ init:
         jc      .noconfig
         mov     al, 1
         call    i_parse
+        call    i_tohigh
         mov     ax, DOSSEG
         mov     ds, ax
         call    i_layout
@@ -586,6 +564,38 @@ i_bcd:  mov     ah, al                  ; AL from BCD, AH = 0
 %macro vector 2
         dw      (%1) * 4, %2
 %endmacro
+; Our interrupt vectors and CALL 5 to the code at DX (again by DOS=HIGH)
+i_setvecs:
+        push    es
+        xor     ax, ax
+        mov     es, ax
+        mov     si, i_vectors
+.vec:   mov     di, [cs:si]
+        or      di, di
+        js      .vecend
+        mov     ax, [cs:si + 2]
+        stosw
+        mov     ax, dx
+        stosw
+        add     si, 4
+        jmp     .vec
+.vecend:
+        mov     byte [es:0x30 * 4], 0xEA        ; CALL 5
+        mov     word [es:0x30 * 4 + 1], cpm_entry
+        mov     [es:0x30 * 4 + 3], dx
+        ; CALL 5 goes to an address that wraps around to INT 30h on an XT. With
+        ; A20 on it is just above 1 MB: put the same jump there. If memory
+        ; wraps, this writes the vector once more.
+        push    es
+        mov     ax, 0xFFFF
+        mov     es, ax
+        mov     byte [es:0x30 * 4 + 16], 0xEA
+        mov     word [es:0x30 * 4 + 17], cpm_entry
+        mov     [es:0x30 * 4 + 19], dx
+        pop     es
+        pop     es
+        ret
+
 i_vectors:
         vector  0x00, int0_entry
         vector  0x01, iret_entry
@@ -646,6 +656,7 @@ i_req:          resb 26
 i_khdr:         resb KMD_size           ; MODULE=: its header
 i_umb:          resb 1                  ; DOS=UMB
 i_numb:         resb 1                  ; how many UMB= gave
+i_kcode:        resw 1                  ; DOS=HIGH: the code's block up there
 i_dhigh:        resb 1                  ; DOS=HIGH
 i_hi:           resb 1                  ; this line: upper memory if it can
 I_UMBS          equ 8
