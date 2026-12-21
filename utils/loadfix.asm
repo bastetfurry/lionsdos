@@ -65,6 +65,9 @@ start:  cld
 
 .shell: mov     es, [0x2C]              ; COMSPEC= from the environment
         xor     di, di
+        mov     ax, es                  ; (none at all: COMMAND.COM)
+        or      ax, ax
+        jz      .none
 .var:   cmp     byte [es:di], 0
         je      .none
         mov     si, m_comspec
@@ -86,10 +89,14 @@ start:  cld
         pop     es
         mov     si, di
         mov     di, shell
+        mov     cx, 127                 ; (and a 0)
 .copy:  lodsb
         stosb
         or      al, al
-        jnz     .copy
+        loopnz  .copy
+        jz      .ended                  ; (its 0 came)
+        mov     byte [es:di], 0
+.ended:
         push    es
         pop     ds
         mov     di, shell
@@ -106,7 +113,11 @@ start:  cld
         jne     .line
         mov     ax, di
         sub     ax, tail + 2
-        mov     [tail], al
+        cmp     ax, 126                 ; DOS's most, and the CR
+        jbe     .len
+        mov     al, 126
+        mov     byte [tail + 1 + 126], 13
+.len:   mov     [tail], al
         mov     [block + 4], cs         ; the tail and the FCBs: ours
         mov     [block + 8], cs
         mov     [block + 12], cs

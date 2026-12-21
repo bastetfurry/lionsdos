@@ -63,7 +63,8 @@ again:  mov     byte [asked], 0
         jmp     again
 
 ; One key and Enter, as MS-DOS's COMP: echoed to standard error
-key:    mov     byte [keych], 0
+key:    call    stdeof
+        mov     byte [keych], 0
 .get:   mov     ah, 8
         int     0x21
         cmp     al, 13
@@ -85,6 +86,24 @@ key:    mov     byte [keych], 0
         call    errsz
         mov     al, [keych]
         ret
+
+; Input from a file at its end: no answer will come (DOS would wait for
+; one), so the end, as MS-DOS's COMP, errorlevel 34
+stdeof: mov     ax, 0x4400
+        xor     bx, bx
+        int     0x21
+        test    dl, 0x80
+        jnz     .ret
+        mov     ax, 0x4406
+        int     0x21
+        or      al, al
+        jnz     .ret
+        mov     si, m_eof
+        call    puts
+        call    nl
+        mov     al, 34
+        jmp     exital
+.ret:   ret
 
 syntax: mov     si, m_syntax
         call    puts
@@ -218,6 +237,7 @@ askname:
 readline:
         mov     byte [line], 80
         call    errsz
+        call    stdeof
         mov     dx, line
         mov     ah, 0x0A
         int     0x21
@@ -581,6 +601,7 @@ errsz:  call    flush                   ; DX, ends with 0, to standard error
         pop     si
         ret
 
+m_eof:      db 'Unexpected End of File', 0
 m_first:    db 'Name of first file to compare: ', 0
 m_second:   db 'Name of second file to compare: ', 0
 m_option:   db 'Option : ', 0
@@ -624,8 +645,8 @@ keych:          resb 2
 name1:          resb 128
 name2:          resb 128
 bss_end:
-full1:          resb 128
-full2:          resb 128
+full1:          resb 128 + 16          ; a directory and a name
+full2:          resb 128 + 16
 numbuf:         resb 11
 numend:         resb 1
 line:           resb 84

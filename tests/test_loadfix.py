@@ -22,7 +22,7 @@ def disk(path):
 
 COMMANDS = ["loadfix", "if errorlevel 1 echo EL", "loadfix nothere", "loadfix x.bat one",
             "loadfix   t   args  here", "loadfix t a,b;c", "loadfix /x t", "loadfix echo hi",
-            "loadfix t /E0", "if errorlevel 1 echo EL"]
+            "loadfix t /E0", "if errorlevel 1 echo EL", "loadfix t " + "a" * 112]
 
 
 class Loadfix(unittest.TestCase):

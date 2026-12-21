@@ -22,7 +22,7 @@ def disk(path):
     text = path.with_suffix(".txt")
     text.write_bytes(b"hello\r\n")
     for name in ["A.TXT", "B.TXT", "C.DAT", "RO.TXT", "HID.TXT", "SYS.BIN",
-                 "SO.BIN", "H2.TXT"]:
+                 "SO.BIN", "H2.TXT", "EIGHTCHR.TXT"]:
         mt("mcopy", str(path), text, "::" + name)
     mt("mmd", str(path), "::SUB")
     mt("mmd", str(path), "::SUB/DEEP")
@@ -34,7 +34,7 @@ def disk(path):
     mt("mattrib", str(path), "+s", "+h", "::SYS.BIN")
 
 
-SHOW = ["attrib", "attrib *.txt", "attrib /s", "attrib b:", "attrib *.*",
+SHOW = ["attrib", "attrib *.txt", "attrib eightchr.txt", "attrib eightchrxyz.txtxyz", "attrib /s", "attrib b:", "attrib *.*",
         "attrib sub", "attrib \\sub", "attrib sub\\*.txt", "attrib \\sub\\*.* /s",
         "attrib a.txt /s", "attrib d.txt /s", "attrib a.txt b.txt",
         "cd sub", "attrib", "attrib ..\\a.txt", "cd \\",
@@ -45,7 +45,11 @@ ERRORS = ["attrib nofile.x", "attrib nothing /s", "attrib sub\\nothing",
           "attrib b:\\", "attrib +x a.txt", "attrib +rh a.txt", "attrib +r+h a.txt",
           "attrib +r -r a.txt", "attrib /x", "attrib a.txt/s",
           "attrib nofile>sub\\o.lst", "attrib +q>sub\\o.lst",
-          "attrib nodir\\x>sub\\o.lst", "type sub\\o.lst"]
+          "attrib nodir\\x>sub\\o.lst", "type sub\\o.lst",
+          "attrib sub\\deep\\eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.txt",
+          "attrib sub\\deep\\e.txtxxxxxxxxxxxxxxxxxxxx /s",
+          "attrib sub\\*.txt????????????????????????????????????????????????????",
+          "attrib sub\\deep\\e.t.x /s"]
 
 CHANGE = ["attrib +r a.txt", "attrib -a c.dat", "attrib +h -a b.txt",
           "attrib +R A.TXT", "attrib +r", "attrib +r so.bin", "attrib -s so.bin",

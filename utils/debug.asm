@@ -274,23 +274,21 @@ hexraw: xor     dx, dx                  ; CF: no number here
 
 ; a byte to DL
 hexb:   call    skipws
-        push    si
-        call    hexw
-        pop     bx
-        or      dh, dh
-        jnz     .big
-        ret
-.big:   mov     si, bx                  ; again, to the digit too many
-        xor     dl, dl
-        mov     cl, 4
-.digit: test    dl, 0xF0
-        jnz     error
         mov     al, [si]
         call    digit
+        jc      error                   ; no number
+        xor     dx, dx
+        mov     cl, 4
+.digit: mov     al, [si]
+        call    digit
+        jc      .end
+        test    dl, 0xF0                ; the digit too many
+        jnz     error
         shl     dl, cl
         or      dl, al
         inc     si
         jmp     .digit
+.end:   ret
 
 ; [seg:]offset to BX:DX, BX the default segment on the way in
 getaddr:
@@ -1748,7 +1746,14 @@ cmd_w:  call    iseol
         call    say
         db      '(W)rite error, no destination defined', 0
         jmp     abort
-.ok:    mov     dx, fname
+.ok:    call    room
+        jnc     .fits
+        pop     dx
+        pop     bx
+.full:  call    say
+        db      'Insufficient space on disk', 0
+        jmp     crlf
+.fits:  mov     dx, fname
         xor     cx, cx
         mov     ah, 0x3C
         int     0x21
@@ -1781,6 +1786,8 @@ cmd_w:  call    iseol
 .write: mov     ah, 0x40
         int     0x21
         jc      .wfail
+        cmp     ax, cx
+        jne     .short
         sub     si, cx
         sbb     di, 0
         mov     ax, ds                  ; on by 32 KB
@@ -1792,6 +1799,11 @@ cmd_w:  call    iseol
         mov     ah, 0x3E
         int     0x21
         jmp     short .fail2
+.short: push    cs                      ; full after all
+        pop     ds
+        mov     ah, 0x3E
+        int     0x21
+        jmp     .full
 .close: push    cs
         pop     ds
         mov     ah, 0x3E
@@ -1805,6 +1817,30 @@ cmd_w:  call    iseol
 .fail2: call    say
         db      'Access denied', 0
         jmp     crlf
+
+; Carry if fname's disk has less room than BX:CX bytes
+room:   xor     dl, dl
+        cmp     byte [fname + 1], ':'
+        jne     .drive
+        mov     dl, [fname]
+        and     dl, 0xDF
+        sub     dl, 'A' - 1
+.drive: mov     ah, 0x36
+        int     0x21
+        cmp     ax, 0xFFFF              ; no such drive: creating says so
+        je      .ret
+        mul     cx                      ; bytes in a cluster
+        push    dx
+        mul     bx                      ; times the free ones: SI:CX
+        xchg    ax, cx
+        mov     si, dx
+        pop     ax
+        mul     bx
+        add     si, ax
+        cmp     si, [r_bx]
+        jne     .ret
+        cmp     cx, [r_cx]
+.ret:   ret
 
 ; Load fname: an .EXE with EXEC, anything else to BX:DX. BX:CX its size.
 load:   cmp     byte [fname], 0
@@ -2521,11 +2557,15 @@ data:   mov     si, [tokend]
         je      .str
         cmp     al, '"'
         je      .str
-        call    hexw
+        cmp     byte [tok + 1], 'W'
+        je      .word
+        call    hexb                    ; DB 1234: no byte
         mov     al, dl
         stosb
-        cmp     byte [tok + 1], 'W'
-        jne     .chk
+        jmp     short .chk
+.word:  call    hexw
+        mov     al, dl
+        stosb
         mov     al, dh
         stosb
         jmp     short .chk
@@ -3006,11 +3046,19 @@ fits:   mov     ah, [si + O_TYPE]
 .Eb:    mov     al, 1
         jmp     short .E
 .Ew:    mov     al, 2
-.E:     cmp     ah, al                  ; T_R8 = 1, T_R16 = 2 as the sizes
+.E:     cmp     ah, T_MEM
+        je      .mem
+        mov     bl, [topc]              ; LEA, LES, LDS: memory only
+        cmp     bl, 0x8D
+        je      .no
+        and     bl, 0xFE
+        cmp     bl, 0xC4
+        je      .no
+        cmp     ah, al                  ; T_R8 = 1, T_R16 = 2 as the sizes
         je      .yes
-        cmp     ah, T_MEM
-        jne     .no
-        mov     ah, [topc]              ; LES and LDS take no WORD PTR
+        stc
+        ret
+.mem:   mov     ah, [topc]              ; LES and LDS take no WORD PTR
         and     ah, 0xFE
         cmp     ah, 0xC4
         jne     .Esize

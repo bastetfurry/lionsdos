@@ -36,6 +36,9 @@ start:  cld
         xor     al, al
         rep     stosb
         mov     word [outp], outbuf
+        mov     ah, 0x54                ; as it was, for every way out
+        int     0x21
+        mov     [verify], al
         call    bufinit
         mov     si, m_memory
         jc      die
@@ -57,10 +60,10 @@ start:  cld
         call    drive
         call    source
         call    target
-        test    byte [opts], O_S        ; into itself?
-        jz      .wait
-        cmp     byte [dmode], D_DIR
-        jne     .wait
+        test    byte [opts], O_S        ; into itself? (a directory, or
+        jz      .wait                   ; names like *.BAK in one)
+        cmp     byte [dmode], D_FILE
+        je      .wait
         call    cyclic
 .wait:  test    byte [opts], O_W
         jz      .verify
@@ -72,14 +75,12 @@ start:  cld
         call    putc
         call    nl
 .verify:
-        mov     ah, 0x54
-        int     0x21
-        mov     [verify], al
         test    byte [opts], O_V
         jz      .walk
         mov     ax, 0x2E01
         int     0x21
-.walk:  call    walk
+.walk:  call    scan
+        call    walk
         cmp     word [found], 0
         jne     done
         mov     si, m_notfound          ; File not found - ????????.TXT
@@ -193,7 +194,24 @@ parse:  mov     si, 0x81
         jne     .letter
         cmp     byte [si + 2], ':'
         jne     .dalone
-        push    si
+        lea     di, [si + 3]            ; a date's own "/": its end is the
+        xor     cx, cx                  ; blank or a third separator
+.dend:  mov     al, [di]
+        cmp     al, '/'
+        je      .dsep
+        cmp     al, '-'
+        je      .dsep
+        cmp     al, '.'
+        je      .dsep
+        call    ends.al
+        je      .dset
+        jmp     short .dnext
+.dsep:  inc     cx
+        cmp     cx, 3
+        je      .dset
+.dnext: inc     di
+        jmp     .dend
+.dset:  push    si
         add     si, 3
         call    date
         pop     si
@@ -643,6 +661,65 @@ walk:   mov     word [made], 0
         jnc     .dir
 .ret:   ret
 
+; With /S, the directories below spath first: one past DOS's 64
+; characters is the end, before anything is copied (MS-DOS's XCOPY reads
+; the whole tree before it writes)
+scan:   test    byte [opts], O_S
+        jz      .ret
+        mov     si, spath
+        mov     di, true1
+        call    truename
+        jc      .ret
+        mov     si, true1
+        call    pathend
+        sub     di, true1 + 2           ; (the drive not counted)
+        cmp     di, 64
+        ja      .long
+        cmp     byte [depth], DEPTH - 1
+        jae     .ret
+        call    setdta
+        mov     si, spath
+        call    pathend
+        push    di
+        mov     si, m_all
+        call    copysz
+        mov     dx, spath
+        mov     cx, 0x10
+        mov     ah, 0x4E
+        int     0x21
+        pop     di
+        mov     byte [di], 0
+        jc      .ret
+.dir:   call    dta
+        test    byte [bx + 0x15], 0x10
+        jz      .next
+        cmp     byte [bx + 0x1E], '.'
+        je      .next
+        mov     si, spath
+        call    pathend
+        push    di
+        lea     si, [bx + 0x1E]
+        call    copysz
+        mov     word [di - 1], '\'
+        inc     byte [depth]
+        call    scan
+        dec     byte [depth]
+        pop     di
+        mov     byte [di], 0
+.next:  call    setdta
+        mov     ah, 0x4F
+        int     0x21
+        jnc     .dir
+.ret:   ret
+.long:  mov     si, m_reading           ; Reading source file(s)...
+        call    puts                    ; B:\AAAAAAAA\...\HHHHHHHH
+        call    nl                      ; Path not found
+        mov     si, true1
+        call    puts
+        call    nl
+        mov     si, m_nopath
+        jmp     die
+
 ; BX: the DTA of this depth
 dta:    mov     al, 43
         mul     byte [depth]
@@ -771,17 +848,23 @@ dest:   mov     si, [cur]
 .file:  mov     si, name2
         mov     di, dfile
         jmp     copysz
-.wild:  mov     di, dta1 + 0x1E         ; its name in name2's pattern
-        call    copysz
-        call    fulltwo
-        mov     si, full2
+.wild:  mov     di, dta1 + 0x1E         ; its name in name2's pattern,
+        call    copysz                  ; in dpath (its directory, and as
+        call    fulltwo                 ; deep as the file: MS-DOS's keeps
+        mov     si, full2               ; the tree)
+        call    filepart
+        push    si
+        mov     si, dpath
         mov     di, dfile
+        call    copysz
+        dec     di
+        pop     si
         jmp     copysz
 
 ; The target directory there, made as needed (once for each); stop if it
 ; cannot be made
-ensure: cmp     byte [dmode], D_DIR
-        jne     .file
+ensure: cmp     byte [dmode], D_FILE   ; (names like *.BAK: in dpath)
+        je      .file
         cmp     word [made], 0
         jne     .ret
         mov     word [made], 1
@@ -850,6 +933,7 @@ mkpath: mov     di, tmp
 letters:    db 'AMPSEVW'
             db O_A, O_M, O_P, O_S, O_E, O_V, O_W
 m_all:      db '*.*', 0
+m_nopath:   db 'Path not found', 0
 m_reading:  db 'Reading source file(s)...', 0
 m_copied:   db ' File(s) copied', 0
 m_notfound: db 'File not found - ', 0
@@ -899,16 +983,17 @@ hdst:           resw 1
 name1:          resb 128
 name2:          resb 128
 bss_end:
-spath:          resb 160
-dpath:          resb 160
-dfile:          resb 160
+PATHS   equ     128 + 66 + 16           ; an argument, what scan allows
+spath:          resb PATHS              ; below it, a name
+dpath:          resb PATHS
+dfile:          resb PATHS
 pattern:        resb 128
-tmp:            resb 160
+tmp:            resb PATHS
 tmp2:           resb 160
 true1:          resb 128
 true2:          resb 128
-full1:          resb 128
-full2:          resb 128
+full1:          resb 128 + 16          ; a directory and a name
+full2:          resb 128 + 16
 numbuf:         resb 11
 numend:         resb 1
 dta1:           resb 43

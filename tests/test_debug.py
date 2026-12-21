@@ -490,6 +490,28 @@ class Debug(unittest.TestCase):
             self.assertEqual(files[1], files[0])
             self.assertEqual(len(files[0]), 0x20)
 
+    def test_full(self):
+        """W of more than the disk holds"""
+        (want, got), disks = self.session("n big.bin\nrbx\nc\nrcx\n0\nw\nq\n")
+        self.assertEqual(got.splitlines(), want.splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            names = []
+            for i, data in enumerate(disks):
+                img = pathlib.Path(tmp) / f"{i}.img"
+                img.write_bytes(data)
+                names.append(subprocess.run(["mdir", "-b", "-i", str(img), "::"],
+                                            capture_output=True, text=True).stdout)
+            self.assertEqual(names[1], names[0])
+
+    def test_lengths(self):
+        """L 0, and bytes too big for DB"""
+        self.same("f 100 l 10 41\nf 108 l 0 90\nd 0 l 10\nd 100 l 10\nm 100 l 0 200\n"
+                  "d 200 l 10\na 300\ndb 1234\ndb 123\ndb 1,12345\ndb 12\n\nd 300 l 4\nq\n")
+
+    def test_memory_only(self):
+        """LEA, LES and LDS take memory, not a register"""
+        self.same("a 100\nlea ax,bx\nles ax,cx\nlds si,di\nlea ax,[bx]\n\nu 100 l 2\nq\n")
+
     def test_asm(self):
         self.same(ASM)
 

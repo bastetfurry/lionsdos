@@ -180,6 +180,8 @@ parse:  call    skip
         inc     bx
         call    decimal                 ; /nnnn
         jc      .letter
+        cmp     bx, si                  ; /2X: not that (MS-DOS's takes
+        jne     .bad                    ; /LB2X, though)
         mov     [sync], ax
         jmp     parse
 .letter:
@@ -955,8 +957,8 @@ f2:             resb F_SIZE
 name1:          resb 128
 name2:          resb 128
 bss_end:
-full1:          resb 128
-full2:          resb 128
+full1:          resb 128 + 16          ; a directory and a name
+full2:          resb 128 + 16
 numbuf:         resb 11
 numend:         resb 1
 dta1:           resb 43

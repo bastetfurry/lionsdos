@@ -1043,7 +1043,7 @@ dpt:    resb    12
 name1:  resb    128                     ; (the command line's 127 at most)
 name2:  resb    128
 full:   resb    128
-full2:  resb    128
+full2:  resb    128 + 16
         resb    512
 stack_top:
 bss_end:

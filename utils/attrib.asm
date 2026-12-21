@@ -189,11 +189,24 @@ split:  cmp     byte [spec], 0
         movsb
         jmp     .path
 .name:  mov     [dosend], di
-        mov     di, name
+        mov     di, name                ; 8.3 of it, as DOS would take it
+        mov     cx, 8                   ; CH: in the extension
 .nm:    lodsb
-        stosb
         or      al, al
-        jnz     .nm
+        jz      .nmend
+        cmp     al, '.'
+        jne     .nmch
+        or      ch, ch                  ; (a second: DOS says no to it)
+        jnz     .nmch
+        stosb
+        mov     cx, 0x0103
+        jmp     .nm
+.nmch:  or      cl, cl
+        jz      .nm
+        stosb
+        dec     cl
+        jmp     .nm
+.nmend: stosb
         cmp     byte [name], 0
         jne     .drive
         cmp     byte [bx - 1], ':'      ; "B:" is all of B:'s current directory

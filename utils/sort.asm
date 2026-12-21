@@ -370,12 +370,14 @@ arrays: mov     ax, [tlen]
         inc     bx
         shr     bx, 1
         add     ax, bx
+        jc      nomem                   ; (each sum may pass 1 MB)
         mov     [idxseg], ax
         mov     bx, [lines]
         add     bx, 7                   ; 2 bytes each, in paragraphs
         mov     cl, 3
         shr     bx, cl
         add     ax, bx
+        jc      nomem
         mov     [tmpseg], ax
         add     ax, bx
         jc      nomem

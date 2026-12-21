@@ -111,6 +111,21 @@ class Edit(unittest.TestCase):
             self.keys(vm, "@ctrl+x", "n")
         self.assertEqual(self.file(img, "BIG.TXT"), big)
 
+    def test_write_cancelled(self):
+        """A name begun at ^O and given up (Esc, or nothing): the next ^O
+        offers the old one again"""
+        img = self.disk({"t.txt": b"one\r\n"})
+        with VM(img, keep=True) as vm:
+            vm.wait_for(">")
+            self.keys(vm, "edit t.txt|", "x")
+            self.keys(vm, "@ctrl+o", "@backspace", "@backspace", "q", "@esc")
+            self.keys(vm, "@ctrl+o", "@backspace", "@backspace", "@backspace", "@backspace",
+                      "@backspace", "|")
+            screen = self.keys(vm, "@ctrl+o", "|")
+            self.assertIn("Wrote", screen)
+            self.keys(vm, "@ctrl+x")
+        self.assertEqual(self.file(img, "T.TXT"), b"xone\r\n")
+
     def test_view(self):
         """Pages, the ends of the text, long lines, the help."""
         img = self.disk({"big.txt": LINES})

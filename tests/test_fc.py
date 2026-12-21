@@ -134,7 +134,9 @@ BYTES = ["fc " + c for c in [
     "/b a.txt c.txt > os.txt", "/b c.txt a.txt > ot.txt", "/b z1.txt z2.txt > ou.txt",
     "bin1.bin bin2.bin > ov.txt", "p.com p.exe > ow.txt", "p.exe p.sys > ox.txt",
     "p.obj p.lib > oy.txt", "p.dat q.dat > oz.txt", "p.com q.dat > o0.txt",
-    "/l p.com p.exe > o_1.txt", "/b a.txt b.txt > o_2.txt"]]
+    "/l p.com p.exe > o_1.txt", "/b a.txt b.txt > o_2.txt",
+    "/a /lb2 f.txt v9.txt > o_3.txt", "/a /lb2 k1.txt k3.txt > o_4.txt",
+    "/0 f.txt v1.txt > o_5.txt", "/0 k1.txt k3.txt > o_6.txt"]]
 
 NAMES = ["fc " + c for c in [
     "a.txt b.txt c.txt", "a.txt", "", "/b a.txt", "/l /b a.txt b.txt", "nofile a.txt",
@@ -144,7 +146,8 @@ NAMES = ["fc " + c for c in [
     "b:a.txt b:\\sub\\a.txt", "*.xyz a.txt",
     "a.txt b.txt c.txt > o1.txt", "a.txt > o2.txt", "nofile a.txt > o3.txt",
     "a.txt nofile > o4.txt", "/x f.txt f.txt > o5.txt", "/l /b a.txt b.txt > o6.txt",
-    "v*.txt f.txt > o7.txt"]] + [
+    "v*.txt f.txt > o7.txt", "/axyz f.txt v1.txt", "/nq f.txt v1.txt", "/lb2x f.txt v1.txt",
+    "/2x f.txt v1.txt"]] + [
     "fc a.txt b.txt c.txt", "if errorlevel 1 echo one", "fc a.txt",
     "if errorlevel 1 echo one", "fc nofile a.txt", "if errorlevel 1 echo one",
     "fc a.txt b.txt", "if errorlevel 1 echo one", "fc /l /b a.txt b.txt",

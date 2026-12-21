@@ -72,7 +72,8 @@ BYTES = [c + N for c in [
     "comp a.txt c.txt /n=9 > o9.txt"]] + [
     "comp a.txt b.txt /x > oa.txt", "comp a b c > ob.txt"]
 
-ASKING = ["comp|a.txt|b.txt||n", "comp a.txt|b.txt||n", "comp a.txt|b.txt|/a||n",
+ASKING = ["type nul > e.txt", "comp < e.txt", "if errorlevel 34 if not errorlevel 35 echo EL",
+          "comp a.txt same.txt < e.txt > o.txt", "type o.txt", "comp|a.txt|b.txt||n", "comp a.txt|b.txt||n", "comp a.txt|b.txt|/a||n",
           "comp a.txt|b.txt|/a|/d||n", "comp a.txt|b.txt|/x",
           "comp a.txt same.txt|y|a.txt|b.txt||n",
           "comp a.txt same.txt|y|xyz|b.txt|same.txt||n",

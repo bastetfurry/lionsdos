@@ -318,7 +318,7 @@ name:   lodsb
         cmp     al, 'z'
         ja      .put
         sub     al, 'a' - 'A'
-.put:   cmp     di, inname + 78         ; (inname and outname: 80 each)
+.put:   cmp     di, inname + 78         ; (78 typed, at most)
         je      name
         cmp     di, outname + 78
         je      name
@@ -531,8 +531,8 @@ hdrhi:  resw    1
 errcode: resb   1
 hasout: resb    1
 hdr:    resb    28
-inname: resb    80
-outname: resb   88
+inname: resb    78 + 5                  ; a name, .EXE
+outname: resb   78 + 1 + 78 + 5         ; a directory, \, that name, .BIN
 relocs: resb    256
         resb    256
 stack_top:

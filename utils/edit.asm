@@ -221,7 +221,9 @@ load:   mov     ax, 0x3D00
         xor     dx, dx
         mov     si, m_read
         jmp     lines_msg
-.rderr: mov     word [gapend], BUFSIZE
+.rderr: mov     ah, 0x3E                ; (BX: the file still)
+        int     0x21
+        mov     word [gapend], BUFSIZE
         mov     word [loadmsg], m_cannot
         ret
 .large: mov     ah, 0x3E
@@ -1092,16 +1094,31 @@ fraction:
 
 ; ^O: write the file, under the name asked for
 k_write:
+        mov     si, fname               ; the name as it was, for giving up
+        mov     di, oldname
+        call    .copy
         mov     si, m_writename
         mov     di, fname
         mov     cx, NAMELEN
         call    prompt
-        jc      .ret
+        jc      .back
         cmp     byte [fname], 0
-        je      .ret
+        je      .back
         call    title
-        call    save
-.ret:   ret
+        jmp     save
+.back:  pushf                           ; (carry: cancelled)
+        mov     si, oldname
+        mov     di, fname
+        call    .copy
+        popf
+        ret
+.copy:  push    es
+        push    ds
+        pop     es
+        mov     cx, NAMELEN + 1
+        rep     movsb
+        pop     es
+        ret
 
 ; ^X: leave, asking first if there are changes
 k_exit: cmp     byte [modified], 0
@@ -1199,7 +1216,10 @@ video:  mov     ah, 0x0F
         mov     [page], bh
         mov     bl, ah
         xor     bh, bh
-        mov     [cols], bx
+        cmp     bl, 132                 ; linebuf's width, and with 60
+        jbe     .cols                   ; rows what saveseg keeps
+        mov     bl, 132
+.cols:  mov     [cols], bx
         mov     word [vseg], 0xB800
         cmp     al, 7
         jne     .colour
@@ -1928,6 +1948,7 @@ cutting:        resb 1
 lastcut:        resb 1
 past:           resb 1
 fname:          resb NAMELEN + 1
+oldname:        resb NAMELEN + 1
 findbuf:        resb FINDLEN + 1
 inbuf:          resb FINDLEN + 1
 msgbuf:         resb 100

@@ -97,6 +97,7 @@ COPY = [
     # the root, from a directory below it: \ and b:\ are not the current one
     "cd sub", "xcopy deep\\d1.txt \\", "del \\d1.txt", "xcopy deep\\d1.txt b:\\",
     "xcopy \\ ..\\dest15\\", "xcopy b:\\ \\dest16\\", "cd \\",
+    "xcopy sub\\*.txt dest17\\*.x /s", "xcopy sub dest18\\*.x /s /e", "xcopy sub sub\\*.y /s",
 ]
 
 FILTERS = [
@@ -106,6 +107,7 @@ FILTERS = [
     "xcopy *.txt dest7\\ /p|!y|!n|!Y|!N|!x|!y|!n|!y", "xcopy a.txt dest8\\ /w|!x",
     "xcopy a.txt dest9\\ /v", "xcopy a.txt dest10\\ /a /m /v /w /p|!x", "xcopy big.bin dest10\\ /a /m /v /w /p|!x|!y",
     "xcopy sub dest11\\ /s /p|!y|!n|!y|!y", "xcopy sub dest12\\ /s /a",
+    "xcopy *.txt dest13\\ /d:1/1/2021", "xcopy *.txt dest14\\ /d:1/1/2021/s", "el",
 ]
 
 ERRORS = [
@@ -123,12 +125,32 @@ ERRORS = [
     "xcopy . dest7 /s > o7.txt|!d", "xcopy a.txt dest /w > o8.txt|!x",
     "xcopy *.bin dest /p > o9.txt|!y", "xcopy ro.txt dest > oa.txt",
     "xcopy a.txt b.txt > ob.txt|!d", "xcopy sub dest /e > oc.txt",
+    # an error before the copying leaves VERIFY as it was
+    "verify on", "xcopy a b c", "verify", "xcopy q:a.txt dest", "verify", "verify off",
 ]
+
+
+DEEP = "/".join(c * 8 for c in "ABCDEFGHIJKLMNOP")
+
+
+def deep(path):
+    """Sixteen directories of eight letters, one in the other, a file in each"""
+    path.write_bytes(bytes(737280))
+    mt("mformat", str(path), "-f", "720", "::")
+    for d in "DE":                      # (MS-DOS makes its target first)
+        mt("mmd", str(path), "::" + d)
+    parts = DEEP.split("/")
+    f = path.with_name("f.txt")
+    f.write_bytes(b"f\r\n")
+    for n in range(1, len(parts) + 1):
+        mt("mmd", str(path), "::" + "/".join(parts[:n]))
+        mt("mcopy", str(path), f, "::" + "/".join(parts[:n]) + "/F.TXT")
 
 
 @unittest.skipUnless(MSDOS5.exists() and MSXCOPY.exists(), f"no {MSXCOPY}")
 class Xcopy(unittest.TestCase):
     def compare(self, commands):
+        self.maxDiff = None
         reference.compare(self, disk, commands, ["XCOPY.EXE", "ATTRIB.EXE"],
                           ["xcopy", "attrib"], state=tree)
 
@@ -140,6 +162,14 @@ class Xcopy(unittest.TestCase):
 
     def test_errors(self):
         self.compare(ERRORS)
+
+    def test_deep(self):
+        """Paths longer than DOS takes: as far as MS-DOS's XCOPY goes"""
+        self.maxDiff = None
+        reference.compare(self, deep, ["xcopy aaaaaaaa d\\ /s", "el",
+                                       "xcopy aaaaaaaa\\bbbbbbbb\\cccccccc\\dddddddd\\eeeeeeee\\ffffffff\\gggggggg e\\ /s",
+                                       "el"],
+                          ["XCOPY.EXE"], ["xcopy"], state=tree)
 
 
 if __name__ == "__main__":

@@ -59,7 +59,7 @@ COMMANDS = [
     "exe2bin d", "exe2bin a:com", "exe2bin com > o1.txt", "exe2bin ip10 > o2.txt",
     "exe2bin nothere > o3.txt", "exe2bin fix o4.bin > o4.txt|7", "exe2bin c10000 > o5.txt",
     "exe2bin com c:\\x > o6.txt", "exe2bin com ro > o7.txt", "exe2bin a b c > o8.txt",
-    "dir /b d"]
+    "exe2bin xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "exe2bin com d\\yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy", "dir /b d"]
 
 
 def disk(path, files=FILES, fill=False):
