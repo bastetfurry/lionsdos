@@ -911,6 +911,10 @@ i_umbs: cmp     byte [i_umb], 0
         mov     es, ax
         cmp     word [es:umb_head], 0xFFFF
         jne     .out
+        mov     cl, [i_numb]            ; UMB= gave some
+        xor     ch, ch
+        or      cx, cx
+        jnz     .chain
         mov     ax, 0x4300
         int     0x2F
         cmp     al, 0x80
@@ -931,23 +935,7 @@ i_umbs: cmp     byte [i_umb], 0
         call    far [i_xms]
         cmp     ax, 1
         jne     .got
-        mov     di, cx                  ; in the order of their segments
-        shl     di, 1
-        shl     di, 1
-        add     di, i_umbtab
-.sort:  cmp     di, i_umbtab
-        je      .put
-        cmp     bx, [di - 4]
-        jae     .put
-        mov     ax, [di - 4]
-        mov     [di], ax
-        mov     ax, [di - 2]
-        mov     [di + 2], ax
-        sub     di, 4
-        jmp     .sort
-.put:   mov     [di], bx
-        mov     [di + 2], dx
-        inc     cx
+        call    i_umbput
         jmp     .ask
 .got:   or      cx, cx
         jnz     .chain
@@ -955,10 +943,12 @@ i_umbs: cmp     byte [i_umb], 0
 .chain: mov     ax, cs                  ; this code's block ends one sooner
         dec     ax                      ; (where it ends now: EMM386 may
         mov     es, ax                  ; have moved the BIOS's data away
-        dec     word [es:3]             ; and given us that too)
+        add     ax, [es:3]              ; and given us that too)
+        cmp     [i_umbtab], ax          ; UMB= below that: not upper memory
+        ja      .below
+        jmp     .out
+.below: dec     word [es:3]
         mov     byte [es:0], 'M'
-        add     ax, [es:3]
-        inc     ax
         push    ds
         mov     dx, DOSSEG
         mov     ds, dx
@@ -1001,6 +991,132 @@ i_umbs: cmp     byte [i_umb], 0
 .out:   push    cs
         pop     es
 .ret:   ret
+
+; Upper block BX, DX paragraphs, into i_umbtab, which holds CX of them, in
+; the order of their segments. CX one more.
+i_umbput:
+        mov     di, cx
+        shl     di, 1
+        shl     di, 1
+        add     di, i_umbtab
+.sort:  cmp     di, i_umbtab
+        je      .put
+        cmp     bx, [di - 4]
+        jae     .put
+        mov     ax, [di - 4]
+        mov     [di], ax
+        mov     ax, [di - 2]
+        mov     [di + 2], ax
+        sub     di, 4
+        jmp     .sort
+.put:   mov     [di], bx
+        mov     [di + 2], dx
+        inc     cx
+        ret
+
+; UMB=C800-EFFF,...: upper memory where XMS has none to give, as on an XT
+; with memory on a card above 640 KB. Each range as far as it is RAM, which
+; is tried in steps of 2 KB. Means DOS=UMB too. (LionsDOS)
+i_doumb:
+        cmp     bl, 2
+        jne     .ret
+        mov     byte [i_umb], 1
+.range: cmp     al, 13
+        je      .ret
+        cmp     al, ';'
+        je      .ret
+        call    i_hex
+        jc      .bad
+        mov     bx, ax
+        cmp     byte [si], '-'
+        jne     .bad
+        inc     si
+        call    i_hex
+        jc      .bad
+        sub     ax, bx                  ; AX = paragraphs - 1
+        jbe     .bad
+        cmp     bx, 0xA000
+        jb      .bad
+        push    si
+        mov     si, ax
+        inc     si                      ; SI = paragraphs not yet tried
+        xor     dx, dx                  ; DX = paragraphs that are RAM
+.try:   mov     ax, bx
+        add     ax, dx
+        mov     es, ax
+        mov     ax, [es:0]
+        mov     cx, [es:2]
+        mov     word [es:0], 0xAA55     ; (two words: a bus with nothing on
+        mov     word [es:2], 0x55AA     ; it may give back the last one)
+        cmp     word [es:0], 0xAA55
+        jne     .notram
+        cmp     word [es:2], 0x55AA
+.notram:
+        mov     [es:0], ax
+        mov     [es:2], cx
+        jne     .tried
+        mov     ax, 0x80
+        cmp     si, ax
+        jae     .step
+        mov     ax, si
+.step:  add     dx, ax
+        sub     si, ax
+        jnz     .try
+.tried: pop     si
+        cmp     dx, 2
+        jb      .noram
+        mov     cl, [i_numb]
+        xor     ch, ch
+        mov     di, i_umbtab            ; none of the others in it
+        jcxz    .ok
+.other: mov     ax, [di]
+        add     ax, [di + 2]
+        cmp     bx, ax
+        jae     .next
+        mov     ax, bx
+        add     ax, dx
+        cmp     ax, [di]
+        ja      .bad
+.next:  add     di, 4
+        loop    .other
+        mov     cl, [i_numb]
+.ok:    cmp     cl, I_UMBS
+        jae     .bad
+        call    i_umbput
+        mov     [i_numb], cl
+        call    i_skip
+        jmp     .range
+.noram: mov     dx, i_mnoram
+        jmp     i_error
+.bad:   jmp     i_badvalue
+.ret:   ret
+
+; Hexadecimal number at SI to AX, up to 4 digits; carry if there is none
+i_hex:  xor     ax, ax
+        xor     cx, cx
+.digit: mov     cl, [si]
+        sub     cl, '0'
+        cmp     cl, 9
+        jbe     .add
+        sub     cl, 'A' - '0' - 10
+        cmp     cl, 10
+        jb      .end
+        cmp     cl, 15
+        ja      .end
+.add:   test    ah, 0xF0
+        jnz     .none
+        shl     ax, 1
+        shl     ax, 1
+        shl     ax, 1
+        shl     ax, 1
+        or      al, cl
+        inc     si
+        inc     ch
+        jmp     .digit
+.end:   cmp     ch, 1                   ; carry if no digit
+        ret
+.none:  stc
+        ret
 
 ; For DEVICEHIGH and MODULE= ([i_hi] = 1): upper memory linked in and taken
 ; only from it, if there is any. i_low: as before. Both keep all but BX.
@@ -1080,6 +1196,8 @@ i_words:
         dw      i_ignore
         db      'DOS', 0
         dw      i_dodos
+        db      'UMB', 0
+        dw      i_doumb
         db      'FCBS', 0
         dw      i_ignore
         db      'STACKS', 0
@@ -1100,6 +1218,7 @@ i_mmissing:     db 'bad or missing file$'
 i_mnotkmd:      db 'not a kernel module$'
 i_mrefused:     db 'the module refused$'
 i_mmemory:      db 'not enough memory$'
+i_mnoram:       db 'no memory there$'
 i_mletters:     db 'no drive letter left$'
 i_msectors:     db 'only sectors of 512 bytes are supported$'
 i_cfgname:      db 'CONFIG.SYS', 0

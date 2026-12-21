@@ -5,6 +5,7 @@
 //!     xt BIOS.ROM DISK.IMG 360k|720k|1.2m|1.44m|XTIDE.ROM [VGA.ROM]
 //!
 //! With a VGA BIOS the PC has a VGA, an AdLib and a mouse instead of a CGA.
+//! XT_RAM=D0000-EFFFF in the environment: a memory card there, upper memory.
 //!
 //! Commands on stdin, one per line; each is answered on stdout:
 //!     run MS          run for MS milliseconds of emulated time -> "ok"
@@ -101,6 +102,11 @@ fn main() {
             adlib: !vga.is_empty(),
             mouse: !vga.is_empty(),
             turbo: false,
+            ram: env::var("XT_RAM").ok().map(|r| {
+                let (from, to) = r.split_once('-').expect("XT_RAM=FROM-TO");
+                let hex = |h| u32::from_str_radix(h, 16).expect("XT_RAM in hexadecimal");
+                (hex(from), hex(to) + 1 - hex(from))
+            }),
         },
     );
     let mut shelf = HashMap::new(); // diskettes taken out, by name

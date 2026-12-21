@@ -5,7 +5,7 @@ VM is QEMU: fast, but a modern PC. XT is MartyPC: a cycle-accurate 4.77 MHz
 8088. Nothing inside the guest has to cooperate, so a reference DOS can be
 driven the same way as LionsDOS. Image files are only modified if asked for.
 """
-import json, pathlib, socket, subprocess, tempfile, time
+import json, os, pathlib, socket, subprocess, tempfile, time
 
 EMU = pathlib.Path(__file__).resolve().parent.parent / ".emu"
 XT_BIN = EMU / "target/release/xt"
@@ -35,9 +35,11 @@ def vram_text(data):
 
 class XT:
     """Time is emulated time, so timeouts do not depend on the host's speed."""
-    def __init__(self, image, drive, vga=False):
+    def __init__(self, image, drive, vga=False, ram=None):
+        """ram: a memory card above 640 KB, "D0000-EFFFF"."""
+        env = {**os.environ, "XT_RAM": ram} if ram else None
         self.proc = subprocess.Popen([XT_BIN, XT_BIOS, image, drive, *([VGA_BIOS] if vga else [])], text=True,
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.ms = 0
 
     def cmd(self, line):

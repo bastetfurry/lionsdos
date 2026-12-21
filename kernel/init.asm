@@ -645,6 +645,7 @@ i_call2:        resw 2
 i_req:          resb 26
 i_khdr:         resb KMD_size           ; MODULE=: its header
 i_umb:          resb 1                  ; DOS=UMB
+i_numb:         resb 1                  ; how many UMB= gave
 i_dhigh:        resb 1                  ; DOS=HIGH
 i_hi:           resb 1                  ; this line: upper memory if it can
 I_UMBS          equ 8

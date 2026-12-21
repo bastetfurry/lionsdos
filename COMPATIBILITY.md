@@ -20,7 +20,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 
 1. **More drivers of our own.** `ANSI.SYS` exists. Microsoft's `HIMEM`, `EMM386`
    and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
-   `DOS=HIGH`, a provider of upper memory for an XT, `COUNTRY=`.
+   `DOS=HIGH`, `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
    such drive. It is to hook INT 13h for drive 1 only, see `PLAN.md`.
 3. **Countries and keyboards.** US only, code page 437: AH=38h and AH=65h know
@@ -138,7 +138,7 @@ answer. The path `\DEV\NUL` does not work, `NUL` does.
 | Conventional memory, all three allocation strategies | done |
 | Free for programs on a 640 KB PC | about 610 KB, nothing loaded high |
 | XMS, EMS | with a loaded driver |
-| Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them |
+| Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them. Without XMS, as on an XT with memory on a card, `UMB=` says where it is |
 | `DOS=HIGH` | missing: the kernel stays low |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
 
@@ -163,6 +163,7 @@ The letter in use is kept at 0000:0504, as in MS-DOS.
 | `DEVICEHIGH` | **same**: into upper memory if it fits there, else low. `SIZE=` is ignored |
 | `MODULE` | an **extension** of ours: `MODULE=file [arguments]` loads a kernel module among the drivers, see [MODULES.md](MODULES.md) |
 | `REM`, `;` | done |
+| `UMB` | an **extension** of ours: `UMB=D000-EFFF[,...]`, segments in hexadecimal, gives upper memory where no XMS driver does, such as an XT with a memory card above 640 KB. Each range is taken as far as it is RAM, tried in steps of 2 KB; `DOS=UMB` goes with it. Costs nothing resident. Tested on the emulated XT with a card at D000-EFFF, and on QEMU, whose shadow RAM a test driver opens |
 | `DOS` | `UMB`, `NOUMB`; `HIGH` and `LOW` are accepted, nothing happens yet |
 | `FCBS`, `STACKS`, `SWITCHES`, `MULTITRACK` | accepted, nothing happens |
 | `COUNTRY`, `DRIVPARM` | missing, says so |

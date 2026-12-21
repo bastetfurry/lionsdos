@@ -28,7 +28,7 @@ impl Xt {
     #[wasm_bindgen(constructor)]
     pub fn new(bios: Vec<u8>, xub: Vec<u8>, disk: Vec<u8>, vga: Option<Vec<u8>>, turbo: bool) -> Xt {
         let disk = Rc::new(RefCell::new(pc::HardDisk { data: disk, written: Default::default() }));
-        let cards = pc::Cards { vga, adlib: true, mouse: true, turbo };
+        let cards = pc::Cards { vga, adlib: true, mouse: true, turbo, ram: None };
         let (machine, exec) = pc::power_on(bios, pc::Boot::Hard(disk.clone(), xub), cards);
         Xt { width: 0, height: 0, machine, exec, disk, dos: false }
     }

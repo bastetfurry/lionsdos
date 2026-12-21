@@ -9,6 +9,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
 from reference import mt
 from test_dos import MSDOS5
+from mkimage import build
+from vm import VM, XT, XT_BIN
 
 B = reference.B
 DRIVERS = ["HIMEM.SYS", "EMM386.EXE", "ANSI.SYS"]
@@ -96,10 +98,66 @@ class Upper(unittest.TestCase):
             disk = tmp / "work.img"
             work(disk)
             img = boot("ours", tmp, "DOS=HIGH,UMB\nDOS=LOW, NOUMB\nDOS=UMBS\n")
-            from vm import VM
             with VM(str(img), b=str(disk)) as vm:
                 screen = vm.wait_for("A:\\>")
         self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen), ["3: bad value"])
+
+
+def config_disk(tmp, config, batch, files):
+    """Our diskette with CONFIG.SYS, AUTOEXEC.BAT and files."""
+    tmp = pathlib.Path(tmp)
+    texts = []
+    for name, text in ("CONFIG.SYS", config), ("AUTOEXEC.BAT", batch):
+        (tmp / name).write_bytes(text.replace("\n", "\r\n").encode())
+        texts.append((tmp / name, name))
+    img = tmp / "lions.img"
+    build(img, "720", B / "boot.bin", B / "mbr.bin",
+          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"), *texts]
+          + [(B / f, f.upper()) for f in files])
+    return img
+
+
+class Probe(unittest.TestCase):
+    """UMB= (LionsDOS): upper memory without XMS, where there is RAM."""
+    FILES = ["umb.com", "mem.com", "find.com", "ansi.sys", "pam.sys"]
+    BATCH = "@echo off\nlh umb /w\nmem\nmem /v | find \"ANSI\"\necho END\n"
+
+    def boot(self, config, xt=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            img = config_disk(tmp, config, self.BATCH, self.FILES)
+            with XT(str(img), "720k", ram="D0000-EFFFF") if xt else VM(str(img)) as vm:
+                return vm.wait_for("END\n" if xt else "END", 120)
+
+    def check(self, screen, kb):
+        self.assertIn("program, environment, size: H H ", screen)
+        self.assertRegex(screen, rf"\n +{kb * 1024}  bytes of upper memory, {kb} KB\n")
+        self.assertRegex(screen, r"\n +\d+  ANSI +driver\n")
+        low = screen[:screen.index("bytes of upper memory")]
+        self.assertNotIn("ANSI", low)
+
+    def test_qemu(self):
+        """QEMU's ROM below and above: CC00-DFFF is RAM once PAM.SYS made it
+        so, the rest of the range is cut. Bad ranges are refused."""
+        screen = self.boot("DEVICE=A:\\PAM.SYS\nUMB=CC00-EFFF\nUMB=F000-F7FF\n"
+                           "UMB=9000-9FFF\nUMB=D000\nDEVICEHIGH=A:\\ANSI.SYS\n")
+        self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen),
+                         ["3: no memory there", "4: bad value", "5: bad value"])
+        self.check(screen, 80)
+
+    def test_none(self):
+        """Without PAM.SYS it is all ROM: no upper memory, all low."""
+        screen = self.boot("UMB=CC00-EFFF\nDEVICEHIGH=A:\\ANSI.SYS\n")
+        self.assertIn("CONFIG.SYS line 1: no memory there", screen)
+        self.assertIn("program, environment, size: L L ----", screen)
+        self.assertNotIn("upper memory", screen)
+
+    @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
+    def test_xt(self):
+        """An XT with a memory card at D000-EFFF; two ranges, one of them
+        partly on the card."""
+        screen = self.boot("UMB=D000-DFFF,E000-F3FF\nDEVICEHIGH=A:\\ANSI.SYS\n", xt=True)
+        self.assertNotIn("CONFIG.SYS line", screen)
+        self.check(screen, 128)
 
 
 if __name__ == "__main__":

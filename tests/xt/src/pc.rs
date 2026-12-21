@@ -156,6 +156,8 @@ pub struct Cards {
     pub mouse: bool,
     /// 7.16 MHz instead of 4.77
     pub turbo: bool,
+    /// a memory card above 640 KB: address and size in bytes
+    pub ram: Option<(u32, u32)>,
 }
 
 pub const ADLIB_RATE: u32 = 48000;
@@ -219,6 +221,11 @@ pub fn power_on(bios: Vec<u8>, boot: Boot, cards: Cards) -> (Machine, ExecutionC
             vec![]
         },
         serial_mouse: cards.mouse.then_some(SerialMouseConfig { mouse_type: SerialMouseType::Microsoft, port: 0 }),
+        conventional_expansion: cards
+            .ram
+            .map(|(address, size)| ConventionalExpansionConfig { bus_type: BusType::Isa8, address, size, wait_states: 0 })
+            .into_iter()
+            .collect(),
         ..Default::default()
     };
     let builder = MachineBuilder::new();

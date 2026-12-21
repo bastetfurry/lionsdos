@@ -63,6 +63,9 @@ $(B)/kmdtest.kmd: tests/progs/kmdtest.asm utils/kmd.inc | $(B)
 $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
+$(B)/pam.sys: tests/progs/pam.asm | $(B)
+	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
+
 $(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
@@ -115,7 +118,7 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/umb.com $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/umb.com $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
