@@ -17,7 +17,8 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "less.com"]       # LESS: on the extra tools disk, once there are several
+         "less.com",       # LESS: on the extra tools disk, once there are several
+         "xms.kmd", "loadmod.com", "setup.com"]
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
 README = """LionsDOS {version} (build {build})
@@ -52,11 +53,14 @@ On this disk
   EXE2BIN.COM   an .EXE file to a .COM or binary image
   KEYB.COM      keyboard layouts US, UK, GR, FR (from KEYBOARD.SYS): KEYB GR
   LESS.COM      look through a text, / searches (ours, not in MS-DOS)
+  XMS.KMD       extended memory and DOS=HIGH on a 286 or later, for
+                CONFIG.SYS: MODULE=XMS.KMD (ours, MS-DOS has HIMEM.SYS)
+  LOADMOD.COM   load, list and unload kernel modules (ours)
+  SETUP.COM     put LionsDOS on the hard disk
 
-To put LionsDOS on a hard disk, start from this disk and type
-  FDISK         then n, Enter four times, a, 1, w
-  FORMAT C: /S
-No restart is needed in between. Then copy what else you want to C:.
+To put LionsDOS on a hard disk, start from this disk and type SETUP. It
+partitions and formats the disk if it has to (asking first), puts the system
+on it and the files in C:\\DOS.
 """
 
 

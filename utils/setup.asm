@@ -1,0 +1,554 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; SETUP: LionsDOS onto the first hard disk, from the diskette it is started
+; from. Asks, then does the work with FDISK, FORMAT and SYS from there:
+;
+;   no partitions yet      one of the whole disk? (FDISK /ALL)
+;   none for DOS           says so: room for one first, with FDISK
+;   C: not formatted       FORMAT C:
+;   C: formatted           install over what is there, or format first
+;
+; Then SYS C:, all the files of the diskette into C:\DOS, and CONFIG.SYS and
+; AUTOEXEC.BAT where there are none (on a 286 or later with extended memory
+; CONFIG.SYS loads XMS.KMD and DOS=HIGH). Files already on C: stay, but for
+; those of the same name in C:\DOS.
+        cpu     8086
+        org     0x100
+
+BUFSIZE equ     0x4000                  ; for copying
+
+start:  cld
+        mov     sp, stack_top
+        mov     di, bss                 ; (DOS leaves it as it is)
+        mov     cx, bss_end - bss
+        xor     al, al
+        rep     stosb
+        mov     bx, stack_top + 15
+        mov     cl, 4
+        shr     bx, cl
+        mov     ah, 0x4A                ; the rest for FDISK, FORMAT and SYS
+        int     0x21
+        call    dmainit
+        call    say
+        db      'LionsDOS Setup', 13, 10, 13, 10, 0
+        call    source
+        mov     byte [disk], 0x80
+        mov     ah, 8                   ; a hard disk?
+        mov     dl, 0x80
+        int     0x13
+        jc      .nodisk
+        or      dl, dl
+        jnz     .disk
+.nodisk:
+        call    say
+        db      'There is no hard disk.', 13, 10, 0
+        jmp     fail
+.disk:  mov     al, cl
+        and     ax, 0x3F
+        mov     [spt], ax
+        mov     al, dh
+        xor     ah, ah
+        inc     ax
+        mov     [heads], ax
+        xor     ax, ax
+        xor     dx, dx
+        mov     di, mbr
+        call    readsec
+        jnc     .read
+        call    say
+        db      'The hard disk cannot be read.', 13, 10, 0
+        jmp     fail
+.read:  cmp     word [mbr + 510], 0xAA55
+        jne     .empty
+        mov     si, mbr + 446 + 4       ; any partition? one for DOS?
+        xor     cx, cx                  ; CL: any, CH: DOS
+.entry: lodsb
+        or      al, al
+        jz      .next
+        inc     cl
+        mov     di, dostypes
+        push    cx
+        mov     cx, dostypes_end - dostypes
+        repne   scasb
+        pop     cx
+        jne     .next
+        inc     ch
+.next:  add     si, 15
+        cmp     si, mbr + 510
+        jb      .entry
+        or      ch, ch
+        jnz     formatted
+        or      cl, cl
+        jz      .empty
+        call    say
+        db      'The hard disk has partitions, but none for DOS. Make room for one', 13, 10
+        db      'with FDISK, then start SETUP again.', 13, 10, 0
+        jmp     fail
+.empty: call    say
+        db      'The hard disk has no partitions yet.', 13, 10
+        db      'Make all of it one for LionsDOS (Y/N)? ', 0
+        call    yesno
+        jnz     quit
+        mov     si, p_fdisk
+        mov     di, t_all
+        mov     byte [quiet], 1         ; (its questions answer themselves)
+        call    run
+        mov     byte [quiet], 0
+        jnc     .made
+        call    say
+        db      'FDISK could not make the partition.', 13, 10, 0
+        jmp     fail
+.made:  call    say
+        db      'C: is made.', 13, 10, 0
+        jmp     format
+
+; Is C: formatted? Then over it, or format first
+formatted:
+        call    space
+        jc      format
+        call    say
+        db      'C: has ', 0
+        call    putmb
+        call    say
+        db      ' MB, ', 0
+        mov     ax, [free]
+        call    putmb
+        call    say
+        db      ' MB of them free.', 13, 10, 13, 10
+        db      '  1  install over what is there: the files on it stay', 13, 10
+        db      '  2  format C: first: everything on it is lost', 13, 10
+        db      '  3  quit', 13, 10, 13, 10
+        db      'Which (1-3)? ', 0
+.ask:   call    getline
+        lodsb
+        call    upper
+        cmp     al, '1'
+        je      install
+        cmp     al, '2'
+        je      format.go
+        cmp     al, '3'
+        je      quit
+        cmp     al, 'Q'                 ; (the end of input)
+        je      quit
+        jmp     .ask
+
+format: call    say
+        db      'C: is not formatted yet.', 13, 10, 0
+.go:    mov     si, p_format
+        mov     di, t_format
+        call    run
+        jc      .not
+        call    space
+        jnc     install
+.not:   call    say
+        db      'C: was not formatted.', 13, 10, 0
+        jmp     fail
+
+install:
+        call    say
+        db      13, 10, 'Making C: start LionsDOS', 13, 10, 0
+        mov     si, p_sys
+        mov     di, t_sys
+        call    run
+        jnc     .dir
+        call    say
+        db      'SYS did not work.', 13, 10, 0
+        jmp     fail
+.dir:   mov     dx, dosdir              ; C:\DOS (there already: fine)
+        mov     ah, 0x39
+        int     0x21
+        call    say
+        db      13, 10, 'Copying the files to C:\DOS', 13, 10, 0
+        mov     byte [column], 5
+        mov     di, [srcend]            ; all of the diskette's
+        mov     si, allfiles
+        call    copyz
+        mov     dx, fname
+        mov     ah, 0x1A
+        int     0x21
+        mov     dx, path
+        xor     cx, cx                  ; plain files
+        mov     ah, 0x4E
+.each:  int     0x21
+        jc      .copied
+        call    copy
+        mov     ah, 0x4F
+        jmp     .each
+.copied:
+        cmp     byte [column], 5        ; the last line's end
+        je      .config0
+        call    nl
+.config0:
+        mov     si, c_config
+        mov     dx, n_config
+        call    cpu286                  ; with extended memory: XMS too
+        jc      .config
+        mov     si, c_xms
+.config:
+        call    newfile
+        mov     si, c_auto
+        mov     dx, n_auto
+        call    newfile
+        call    say
+        db      13, 10, 'LionsDOS is on C:. Take the diskette out and restart the PC.', 13, 10, 0
+        mov     ax, 0x4C00
+        int     0x21
+
+quit:   call    say
+        db      'Nothing was changed.', 13, 10, 0
+fail:   mov     ax, 0x4C01
+        int     0x21
+
+; ---- the diskette ---------------------------------------------------------
+
+; path = the directory SETUP.COM is in, [srcend] where the name goes;
+; refuses C:
+source: mov     es, [0x2C]              ; the environment, then its name
+        xor     di, di
+        xor     al, al
+.var:   mov     cx, 0xFFFF
+        repne   scasb
+        cmp     [es:di], al
+        jne     .var
+        lea     si, [di + 3]
+        push    ds
+        push    es
+        pop     ds
+        pop     es
+        mov     di, path
+        mov     bx, di
+.name:  lodsb
+        stosb
+        cmp     al, '\'
+        jne     .end
+        mov     bx, di                  ; behind the last backslash
+.end:   or      al, al
+        jnz     .name
+        push    es
+        pop     ds
+        mov     [srcend], bx
+        mov     al, [path]
+        call    upper
+        cmp     al, 'C'
+        jne     .ret
+        call    say
+        db      'Start SETUP from the LionsDOS diskette, not from C:.', 13, 10, 0
+        jmp     fail
+.ret:   ret
+
+; ---- the tools ------------------------------------------------------------
+
+; Program SI of the diskette with the command tail DI ([quiet]: its output
+; to NUL). Carry if it cannot start or its errorlevel is not 0
+run:    push    di
+        mov     di, [srcend]
+        call    copyz
+        pop     si
+        mov     byte [tail + 1], ' '
+        mov     di, tail + 2
+        call    copyz
+        mov     byte [di], 13
+        mov     ax, di
+        sub     ax, tail + 1
+        mov     [tail], al
+        cmp     byte [quiet], 0
+        je      .exec
+        mov     ah, 0x45                ; standard output to NUL, for now
+        mov     bx, 1
+        int     0x21
+        mov     [saved], ax
+        mov     dx, nul
+        mov     ax, 0x3D01
+        int     0x21
+        jc      .exec
+        mov     bx, ax
+        mov     cx, 1
+        mov     ah, 0x46
+        int     0x21
+        mov     ah, 0x3E
+        int     0x21
+.exec:  mov     [pb + 4], cs
+        mov     [pb + 8], cs
+        mov     [pb + 12], cs
+        mov     [stack], sp
+        mov     dx, path
+        mov     bx, pb
+        mov     ax, 0x4B00
+        int     0x21
+        cli
+        push    cs
+        pop     ss
+        mov     sp, [cs:stack]
+        sti
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        cld
+        pushf
+        cmp     byte [quiet], 0
+        je      .back
+        mov     bx, [saved]             ; standard output back
+        mov     cx, 1
+        mov     ah, 0x46
+        int     0x21
+        mov     ah, 0x3E
+        int     0x21
+.back:  popf
+        jc      .ret
+        mov     ah, 0x4D
+        int     0x21
+        cmp     al, 1                   ; carry if 0
+        cmc
+.ret:   ret
+
+; ---- C: --------------------------------------------------------------------
+
+; Carry if C: is not formatted; else AX = its MB, [free] the MB free
+space:  mov     ax, 0x3524              ; not formatted: an error, not a
+        int     0x21                    ; question
+        push    es
+        push    bx
+        mov     dx, fail24
+        mov     ax, 0x2524
+        int     0x21
+        mov     ah, 0x36
+        mov     dl, 3
+        int     0x21
+        mov     [total], dx
+        pop     dx
+        pop     ds
+        push    ax
+        mov     ax, 0x2524
+        int     0x21
+        pop     ax
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        cmp     ax, 0xFFFF
+        je      .no
+        mul     cx                      ; bytes a cluster
+        mov     cl, 10
+        shr     ax, cl                  ; KB a cluster (2 to 32 on a hard
+        mov     cx, ax                  ; disk)
+        mul     bx
+        call    .mb
+        mov     [free], ax
+        mov     ax, cx
+        mul     word [total]
+        call    .mb
+        clc
+        ret
+.no:    stc
+        ret
+.mb:    mov     bx, 1024                ; DX:AX KB to AX MB
+        jmp     divw
+
+fail24: mov     al, 3                   ; INT 24h: fail
+        iret
+
+putmb:  push    ax
+        call    putdecw
+        pop     ax
+        ret
+
+; The file at fname (a DTA) from the diskette into C:\DOS
+copy:   mov     si, fname + 30
+        mov     di, skip                ; not these: SYS has put the
+.skip:  mov     cl, [di]                ; system in the root
+        xor     ch, ch
+        inc     di
+        push    si
+        repe    cmpsb
+        pop     si
+        je      .ret
+        add     di, cx
+        cmp     di, skip_end
+        jb      .skip
+        call    puts                    ; five a line, 16 places each
+        mov     di, si
+        mov     cx, 0xFFFF
+        xor     al, al
+        repne   scasb
+        add     cx, 16 + 1
+        call    spaces
+        dec     byte [column]
+        jnz     .name
+        call    nl
+        mov     byte [column], 5
+.name:  mov     di, [srcend]
+        call    copyz
+        mov     si, fname + 30
+        mov     di, dosdir_end
+        mov     al, '\'
+        stosb
+        call    copyz
+        mov     dx, path
+        mov     ax, 0x3D00
+        int     0x21
+        jc      .bad
+        mov     [h_in], ax
+        mov     dx, dosdir
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        jc      .bad
+        mov     [h_out], ax
+.block: mov     bx, [h_in]
+        mov     cx, BUFSIZE
+        mov     dx, buf
+        mov     ah, 0x3F
+        int     0x21
+        jc      .bad
+        or      ax, ax
+        jz      .done
+        mov     cx, ax
+        mov     bx, [h_out]
+        mov     ah, 0x40
+        int     0x21
+        jc      .bad
+        cmp     ax, cx
+        je      .block
+        call    say
+        db      'C: is full.', 13, 10, 0
+        jmp     fail
+.done:  mov     bx, [h_in]              ; its date and time
+        mov     ax, 0x5700
+        int     0x21
+        mov     bx, [h_out]
+        mov     ax, 0x5701
+        int     0x21
+        mov     ah, 0x3E
+        int     0x21
+        mov     bx, [h_in]
+        mov     ah, 0x3E
+        int     0x21
+.ret:   ret
+.bad:   call    say
+        db      'This file cannot be copied.', 13, 10, 0
+        jmp     fail
+
+; File DX in the root of C: with the text at SI, if there is none
+newfile:
+        push    si
+        mov     ax, 0x4300
+        int     0x21
+        pop     si
+        jnc     .there
+        push    si
+        xor     cx, cx
+        mov     ah, 0x3C
+        int     0x21
+        pop     si
+        jc      .ret
+        mov     bx, ax
+        mov     dx, si
+        mov     di, si
+        xor     al, al
+        mov     cx, 0xFFFF
+        repne   scasb
+        not     cx
+        dec     cx
+        mov     ah, 0x40
+        int     0x21
+        mov     ah, 0x3E
+        int     0x21
+.ret:   ret
+.there: mov     si, dx
+        call    puts
+        call    say
+        db      ' is there already, and stays: add C:\DOS to its PATH yourself', 13, 10
+        db      'if it lacks it.', 13, 10, 0
+        ret
+
+; Carry unless the CPU is a 286 or later with extended memory
+cpu286: pushf
+        pop     ax
+        and     ah, 0x0F                ; an 8086 keeps the top four bits set
+        push    ax
+        popf
+        pushf
+        pop     ax
+        and     ah, 0xF0
+        cmp     ah, 0xF0
+        je      .no
+        mov     ah, 0x88
+        clc
+        int     0x15
+        jc      .no
+        cmp     ax, 64                  ; (the HMA at least)
+        jb      .no
+        clc
+        ret
+.no:    stc
+        ret
+
+; SI to DI with its 0; DI on the 0
+copyz:  lodsb
+        stosb
+        or      al, al
+        jnz     copyz
+        dec     di
+        ret
+
+; MS-DOS's FAT types, and the extended partitions logical drives are in
+dostypes:       db 1, 4, 6, 5
+dostypes_end:
+
+p_fdisk:        db 'FDISK.COM', 0
+p_format:       db 'FORMAT.COM', 0
+p_sys:          db 'SYS.COM', 0
+t_all:          db '/ALL', 0
+t_format:       db 'C: /V:LIONSDOS', 0
+t_sys:          db 'C:', 0
+nul:            db 'NUL', 0
+allfiles:       db '*.*', 0
+skip:           db 13, 'LIONSDOS.SYS', 0
+                db 10, 'SETUP.COM', 0
+                db 11, 'CONFIG.SYS', 0
+                db 13, 'AUTOEXEC.BAT', 0
+skip_end:
+dosdir:         db 'C:\DOS', 0
+dosdir_end:     equ $ - 1
+                times 13 db 0           ; \ and the name, as it is copied
+n_config:       db 'C:\CONFIG.SYS', 0
+n_auto:         db 'C:\AUTOEXEC.BAT', 0
+c_xms:          db 'MODULE=C:\DOS\XMS.KMD', 13, 10
+                db 'DOS=HIGH', 13, 10
+c_config:       db 'FILES=30', 13, 10
+                db 'BUFFERS=20', 13, 10, 0
+c_auto:         db '@ECHO OFF', 13, 10
+                db 'PROMPT $P$G', 13, 10
+                db 'PATH C:\DOS', 13, 10, 0
+pb:             dw 0, tail, 0, 0x5C, 0, 0x6C, 0
+
+        %include "lib.inc"
+
+section .bss
+bss:
+disk:           resb 1
+quiet:          resb 1
+column:         resb 1
+s_cmd:          resb 1
+spt:            resw 1
+heads:          resw 1
+dmabuf:         resw 1
+srcend:         resw 1
+saved:          resw 1
+stack:          resw 1
+free:           resw 1
+total:          resw 1
+h_in:           resw 1
+h_out:          resw 1
+numbuf:         resb 11
+numend:         resb 1
+linebuf:        resb 82
+tail:           resb 128
+path:           resb 128
+fname:          resb 43                 ; the DTA
+mbr:            resb 512
+bss_end:
+dmabufs:        resb 1024
+buf:            resb BUFSIZE
+                resb 512
+stack_top:

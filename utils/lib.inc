@@ -134,6 +134,21 @@ puthex: push    ax                      ; AL as two digits
 %define LINEMAX 78                      ; (a tool may want shorter lines)
 %endif
 getline:
+%ifdef SCRIPT                           ; answers of the includer's: [script]
+        mov     si, [script]            ; points at them, each ends with 0,
+        or      si, si                  ; FFh after the last
+        jz      .dos
+        cmp     byte [si], 0xFF
+        je      SCRIPT
+        call    puts
+        call    nl
+.next:  lodsb
+        or      al, al
+        jnz     .next
+        xchg    si, [script]
+        jmp     short .blank
+.dos:
+%endif
         mov     ax, 0x4400              ; input from a file at its end: no
         xor     bx, bx                  ; line will come (DOS would wait for
         int     0x21                    ; one), so the end, as MS-DOS's

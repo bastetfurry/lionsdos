@@ -2,7 +2,11 @@
 ; FDISK: the partition table of a hard disk, at a prompt in the manner of
 ; Linux's fdisk.
 ;
-;   FDISK [n]    disk n, 1 = the first (default)
+;   FDISK [n]        disk n, 1 = the first (default)
+;   FDISK [n] /ALL   one partition over all of an empty disk (as much as FAT
+;                    can have), to start from: what n, a and w would make
+;                    with the defaults (LionsDOS's SETUP uses it). Errorlevel
+;                    1 if the disk has partitions already, or it fails
 ;
 ; Partitions begin and end at cylinder boundaries, the first one a track into
 ; the disk, as MS-DOS does it. Logical drives live in one extended partition,
@@ -35,15 +39,30 @@ start:  cld
         je      .blank
         cmp     al, 13
         je      .disk
+        cmp     al, '/'
+        je      .all
         sub     al, '1'
         cmp     al, 3
         ja      usage
         add     [disk], al
-        mov     al, [si]
+.sep:   mov     al, [si]
         cmp     al, 13
         je      .disk
         cmp     al, ' '
+        je      .blank
+        cmp     al, 9
+        je      .blank
+        jmp     usage
+.all:   lodsw                           ; /ALL
+        and     ax, 0xDFDF
+        cmp     ax, 'AL'
         jne     usage
+        lodsb
+        and     al, 0xDF
+        cmp     al, 'L'
+        jne     usage
+        mov     word [script], allscript
+        jmp     .sep
 .disk:  mov     ah, 8
         mov     dl, 0x80
         int     0x13
@@ -91,7 +110,15 @@ start:  cld
         call    say
         db      'The disk has no partition table yet.', 13, 10, 0
         call    cmd_o.empty
-.table: call    readlogs
+.table: cmp     word [script], 0        ; /ALL: only on an empty disk
+        je      .any
+        mov     bx, mbr + 446 + 4
+.used:  cmp     byte [bx], 0
+        jne     endscript
+        add     bx, 16
+        cmp     bx, mbr + 510
+        jb      .used
+.any:   call    readlogs
         call    say
         db      'LionsDOS FDISK', 13, 10, 0
         call    cmd_p
@@ -138,7 +165,21 @@ commands:
         db      0
 
 usage:  call    say
-        db      'FDISK [n]   the partitions of hard disk n (1 = the first)', 13, 10, 0
+        db      'FDISK [n]        the partitions of hard disk n (1 = the first)', 13, 10
+        db      'FDISK [n] /ALL   all of an empty disk one partition, to start from', 13, 10, 0
+        mov     ax, 0x4C01
+        int     0x21
+
+; /ALL: the answers, each ending with 0; then, or when it goes elsewhere,
+; it failed
+allscript:
+        db      'n', 0, 0, 0, 0                 ; primary, first and last cylinder
+        db      'a', 0, '1', 0                  ; active
+        db      'w', 0                          ; written, and the end
+        db      0xFF
+endscript:
+        call    say
+        db      'FDISK /ALL: the disk has partitions already, or it went wrong', 13, 10, 0
         mov     ax, 0x4C01
         int     0x21
 
@@ -1245,6 +1286,7 @@ tell_dos:
         mov     ax, 0x4C00
         int     0x21
 
+%define SCRIPT endscript              ; getline takes the /ALL answers
         %include "lib.inc"
         %include "partscan.inc"
 PENT_bios       equ 0
@@ -1255,6 +1297,7 @@ PENT            equ 10
 mbrcode:        incbin "build/mbr.bin", 0, 446
 
 disk:           db 0x80
+script:         dw 0                    ; /ALL: the next answer
 newmbr:         db 0
 
         align   2
