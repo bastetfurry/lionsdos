@@ -296,6 +296,20 @@ class Dos(unittest.TestCase):
         self.assertIn("1000 ECHO is on", screen)
         self.assertIn("Not enough memory for COMMAND\n.", screen)
 
+    def test_big_clusters(self):
+        """DIR's free space with clusters of 64 KB, past 16 bits."""
+        big = self.tmp / "big.img"
+        big.write_bytes(bytes(1440 * 1024))
+        mt("mformat", str(big), "-t", "80", "-h", "2", "-s", "18", "-c", "128", "::")
+        (self.tmp / "x").write_bytes(b"x")
+        mt("mcopy", str(big), self.tmp / "x", "::X.TXT")
+        img = self.lionsdos(prog="command.com")
+        mt("mdel", str(img), "::AUTOEXEC.BAT")
+        with VM(img, b=big) as vm:
+            vm.wait_for("A:\\>")
+            vm.type(keynames("dir b:\n"))
+            vm.wait_for("1376256 bytes free")       # 21 clusters
+
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()

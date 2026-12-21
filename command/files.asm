@@ -795,6 +795,7 @@ S_ALL   equ     8
 
 cmd_dir:
         mov     byte [sw], 0
+        mov     word [amask], 0
         mov     byte [path1], 0
 .arg:   call    skipdelim
         mov     al, [si]
@@ -821,11 +822,44 @@ cmd_dir:
         je      .set
         mov     ah, S_ALL
         cmp     al, 'A'
+        je      .attrs
+        mov     si, m_syntax
+        jmp     puts
+.attrs: cmp     byte [si], ':'          ; /A:H, /A-D, /AHS
+        jne     .attr
+        inc     si
+.attr:  xor     dx, dx                  ; DH = 0FFh after "-"
+.anext: lodsb
+        cmp     al, '-'
+        jne     .letter
+        not     dh
+        jmp     .anext
+.letter:
+        call    upper
+        mov     bx, .letters
+.look:  mov     dl, [bx + 1]
+        cmp     al, [bx]
+        je      .found_a
+        add     bx, 2
+        cmp     bx, .letters + 10
+        jb      .look
+        dec     si
+        call    isdelim
+        je      .set
+        cmp     al, '/'
         je      .set
         mov     si, m_syntax
         jmp     puts
+.found_a:
+        or      [amask], dl
+        not     dh
+        and     dl, dh
+        or      [awant], dl
+        jmp     .attr
 .set:   or      [sw], ah
         jmp     .arg
+.letters:
+        db      'H', 2, 'S', 4, 'D', 0x10, 'A', 0x20, 'R', 1
 .parsed:
         mov     byte [lines], 0
         mov     byte [cols], 0
@@ -863,12 +897,20 @@ cmd_dir:
         mov     dl, [path1]
         sub     dl, '@'
 .current:
-        test    byte [sw], S_BARE
-        jnz     .search
         push    dx
-        call    showlabel
-        mov     si, m_dirof
-        call    puts
+        test    byte [sw], S_BARE
+        jnz     .bare
+        call    showlabel               ; then the search, as MS-DOS: a path
+.bare:  call    .find                   ; that is not there gets no header
+        jnc     .found
+        mov     si, m_pathnf
+        cmp     ax, 3
+        je      .fail
+        mov     si, m_denied
+        cmp     ax, 5
+        je      .fail
+        stc
+.found: pushf
         mov     si, path1               ; directory part, made complete
         mov     di, path2
         call    strcpy
@@ -886,20 +928,18 @@ cmd_dir:
         cmp     si, temp + 3
         jbe     .root
         mov     byte [si - 1], 0
-.root:  mov     si, temp
+.root:  mov     byte [lines], 1         ; bare: one less, as MS-DOS
+        test    byte [sw], S_BARE
+        jnz     .nohead
+        mov     si, m_dirof
+        call    puts
+        mov     si, temp
         call    puts
         call    .newline
         call    .newline
-        pop     dx
-.search:
-        push    dx
-        mov     cx, 0x10
-        test    byte [sw], S_ALL
-        jz      .normal
-        mov     cl, 0x16
-.normal:
-        mov     dx, path1
-        call    dirfind
+        mov     byte [lines], 5         ; with the label and serial number
+.nohead:
+        popf
         jc      .none
 .next:  call    .entry
         mov     ah, 0x4F
@@ -909,6 +949,8 @@ cmd_dir:
         je      .summary
         call    .newline
 .summary:
+        cmp     word [count], 0         ; /A let none through
+        je      .none
         pop     dx
         test    byte [sw], S_BARE
         jnz     .ret
@@ -930,8 +972,15 @@ cmd_dir:
         int     0x21
         cmp     ax, 0xFFFF
         je      .ret
+        mul     bx                      ; free sectors, then their bytes:
+        mov     si, dx                  ; 64 KB clusters go past 16 bits
         mul     cx
-        mul     bx
+        xchg    ax, si
+        mov     di, dx
+        mul     cx
+        add     ax, di
+        mov     dx, ax
+        mov     ax, si
         mov     cl, 28
         call    putnum
         mov     si, m_free
@@ -943,7 +992,22 @@ cmd_dir:
         jmp     puts
 .ret:   ret
 
-.entry: inc     word [count]
+.fail:  pop     dx
+        jmp     puts
+
+.find:  mov     cx, 0x10
+        test    byte [sw], S_ALL
+        jz      .normal
+        mov     cl, 0x16
+.normal:
+        mov     dx, path1
+        jmp     dirfind
+
+.entry: mov     al, [dta + 21]          ; /A with attributes
+        and     al, [amask]
+        cmp     al, [awant]
+        jne     .ret
+        inc     word [count]
         mov     ax, [dta + 26]
         add     [total], ax
         mov     ax, [dta + 28]
@@ -1035,10 +1099,19 @@ cmd_dir:
         test    byte [sw], S_PAGE
         jz      .nret
         inc     byte [lines]
-        cmp     byte [lines], 23
+        call    lastrow                 ; a screen full, the header counts:
+        cmp     [lines], al             ; as MS-DOS
         jb      .nret
-        mov     byte [lines], 0
-        jmp     cmd_pause
+        call    cmd_pause
+        call    crlf
+        mov     si, m_continuing
+        call    puts
+        mov     si, temp
+        call    puts
+        mov     al, ')'
+        call    putc
+        call    crlf
+        mov     byte [lines], 2
 .nret:  ret
 .field: ; name part at SI up to a dot, padded to CX columns
         lodsb
@@ -1377,6 +1450,18 @@ cmd_ver:
         call    puts
         jmp     crlf
 
+; AL = the last row of the screen: 24, or more on EGA and later
+lastrow:
+        push    ds
+        xor     ax, ax
+        mov     ds, ax
+        mov     al, [0x484]
+        pop     ds
+        cmp     al, 24
+        jae     .ret
+        mov     al, 24
+.ret:   ret
+
 cmd_cls:
         mov     ax, 0x4400              ; only if this is the screen
         mov     bx, 1
@@ -1388,14 +1473,9 @@ cmd_cls:
         push    bx
         mov     dl, ah
         dec     dx
-        mov     dh, 24
-        push    ds
+        call    lastrow
+        mov     dh, al
         xor     cx, cx
-        mov     ds, cx
-        cmp     byte [0x484], 24        ; rows - 1 on EGA and later
-        jbe     .rows
-        mov     dh, [0x484]
-.rows:  pop     ds
         mov     bh, 7
         mov     ax, 0x0600
         int     0x10

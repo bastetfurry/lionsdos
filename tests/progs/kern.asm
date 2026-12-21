@@ -267,6 +267,20 @@ start:  mov     sp, stack_top
         jmp     .bad
 .badend:
 
+        ; A file where a directory should be
+        PATHCALL 'make F.TXT', 0x3C00, 'F.TXT'
+        mov     bx, ax
+        mov     ah, 0x3E
+        int     0x21
+        PATHCALL 'find F.TXT\X', 0x4E00, 'F.TXT\X'
+        PATHCALL 'find F.TXT\*.*', 0x4E00, 'F.TXT\*.*'
+        PATHCALL 'open F.TXT\X', 0x3D00, 'F.TXT\X'
+        PATHCALL 'cd F.TXT', 0x3B00, 'F.TXT'
+        mov     dx, f_ftxt              ; AX after success differs: not told
+        mov     ah, 0x41
+        int     0x21
+        SHOW    'del F.TXT', cf
+
         ; A wildcard after the eighth character
         mov     si, f_wild
         mov     di, fcb
@@ -380,6 +394,7 @@ badnames: db    'A+B.TXT', 0, 'A|B.TXT', 0, 'A=B', 0, 'A;B', 0, 'A,B', 0, 'A[B]'
         db      '.A', 0, 'SUB\\', 0, 'A"B', 0, 'NUL:', 0, 'NUL.X', 0, 'A:NUL:', 0, 0
 f_wild: db      'ABCDEFGHI*.T', 13
 f_txt:  db      '*.TXT', 0
+f_ftxt: db      'F.TXT', 0
 tail:   db      0, 13
 fcb:    db      0, '           '
         times   25 db 0

@@ -316,6 +316,8 @@ destmode:       resb 2                  ; and the source's device bit
 got:            resw 1
 appending:      resb 1
 sw:             resb 1                  ; DIR switches
+amask:          resb 1                  ; DIR /A:HS-D: attributes looked at
+awant:          resb 1                  ; and what they must be
 cols:           resb 1
 lines:          resb 1
 count:          resw 1

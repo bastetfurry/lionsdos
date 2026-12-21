@@ -106,6 +106,18 @@ class Command(unittest.TestCase):
     def test_batch(self):
         self.compare(BATCH)
 
+    def test_dir(self):
+        """Paths that are not there, and /A with attributes."""
+        reference.compare(self, disk, [
+            "dir \\nodir\\*.*", "dir nodir\\x\\y", "dir /b \\nodir\\*.*", "dir /b *.xyz",
+            "attrib +h a.txt", "attrib +r b.txt", "md sub", "dir /a:h", "dir /ah /b",
+            "dir /a-d /b", "dir /a:-h-d /b", "dir /ad", "dir /a /b", "dir /a:r /w",
+            "dir /a:s", "dir /a:-a",
+            "for %%a in (%s) do copy b.txt f%%a.x > nul" % " ".join(map(str, range(1, 36))),
+            "dir /p|!x|!x", "dir /b /p|!x|!x", "dir /w /p"],
+            ["FIND.EXE", "ATTRIB.EXE"], ["find", "attrib"],
+            normalize=wording)
+
     def test_last_fit(self):
         """A program left the strategy at last fit: a new COMMAND still finds
         memory below its TRANS, which lies at the top."""
