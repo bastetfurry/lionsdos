@@ -149,8 +149,7 @@ startup:
         mov     ah, 0x4A
         int     0x21
         mov     bx, [envparas]
-        mov     ah, 0x48
-        int     0x21
+        call    alloc
         jc      .noenv
         push    ds
         mov     ds, [rseg]

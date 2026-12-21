@@ -252,9 +252,20 @@ r_init: mov     sp, r_tempstack
         mov     [r_trans], ax
         mov     es, ax
         mov     si, r_begin + section.TRANS.start
-        xor     di, di
-        mov     cx, t_end
+        mov     bx, si                  ; where TRANS is now
+        mov     cl, 4
+        shr     bx, cl
+        mov     dx, cs
+        add     bx, dx
+        cmp     ax, bx                  ; lower, it would overwrite this code:
+        jb      .small                  ; too little memory
+        mov     cx, t_end               ; higher, and maybe overlapping: from
+        mov     di, cx                  ; the end
+        dec     di
+        add     si, di
+        std
         rep     movsb
+        cld
         mov     ax, cs
         mov     [r_parm + 4], ax
         mov     [r_parm + 8], ax
@@ -272,6 +283,12 @@ r_init: mov     sp, r_tempstack
         mov     word [0x0A], r_enter
         mov     [0x0C], cs
         jmp     r_enter                 ; TRANS releases what lies behind r_end
+.small: mov     dx, r_small
+        mov     ah, 9
+        int     0x21
+        mov     ax, 0x4C08
+        int     0x21
+r_small: db     'Not enough memory for COMMAND', 13, 10, '$'
         align   2, db 0
         times   128 db 0
 r_tempstack:

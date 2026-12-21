@@ -55,7 +55,7 @@ PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin $(B)/hostile.b
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
+$(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
@@ -110,7 +110,7 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/testdrv.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/testdrv.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 

@@ -20,6 +20,8 @@ def disk(path):
         # bytes 256 on of an overlong line are no command of their own
         "LONG.BAT": b"@rem " + b"x" * 251 + b"echo SPLIT\r\necho after\r\n",
         "TWO.BAT": b"@echo off\r\necho one\r\necho two\r\n",
+        # memory from the top from now on (AX=5801h BX=2), for whatever follows
+        "LAST.COM": bytes.fromhex("B80158 BB0200 CD21 CD20"),
         "CT.BAT": b"@echo off\r\nctty nul > out.txt\r\necho hidden\r\nctty con\r\necho shown\r\n",
         "PIPE.BAT": b"@echo off\r\ntype a.txt | find \"a\"\r\ntype b.txt | find \"b\"\r\n",
         # MS-DOS says other things here; only ours is checked, to survive
@@ -58,6 +60,7 @@ BATCH = ["over", "long", "two > out.txt", "type out.txt", "two | find \"one\"", 
 
 def wording(text):
     text = re.sub(r"(Content of destination lost before copy\n)+", r"\1", text)
+    text = re.sub(r"Microsoft\(R\) MS-DOS\(R\) Version 5.00\n *\(C\)Copyright.*", "", text)
     return text.replace("Invalid switch -  /", "Invalid switch - /")
 
 
@@ -102,6 +105,25 @@ class Command(unittest.TestCase):
 
     def test_batch(self):
         self.compare(BATCH)
+
+    def test_last_fit(self):
+        """A program left the strategy at last fit: a new COMMAND still finds
+        memory below its TRANS, which lies at the top."""
+        self.compare(["last", "command /e:2048", "echo inner", "set", "exit",
+                      "command /c echo once"])
+
+    def test_last_fit_batch(self):
+        """The same for batch files, which MS-DOS 5 cannot do: after one it
+        halts with "Cannot load COMMAND"."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            out = reference.run(reference.lionsdos(tmp, []), work, [
+                "last", "two", "command /e:2048", "two", "exit", "command /c two",
+                "for %a in (x y) do echo %a", "echo alive"])
+        self.assertEqual(out[1:], ["one\ntwo", "", "one\ntwo", "", "one\ntwo",
+                                   "B:\\>echo x\nx\n\nB:\\>echo y\ny", "alive"])
 
 
 if __name__ == "__main__":

@@ -91,8 +91,7 @@ startbatch:
         pop     si
 .call:  mov     byte [callflag], 0
         mov     bx, C_SIZE / 16
-        mov     ah, 0x48
-        int     0x21
+        call    alloc
         pop     cx
         jc      .nomem
         mov     es, [rseg]

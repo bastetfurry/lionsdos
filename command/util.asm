@@ -401,6 +401,46 @@ findenv:
 
 ; Claim the largest free block, as far as it lies below TRANS: [bufseg],
 ; [bufsize] bytes. Carry if there is none. Keeps SI, DI.
+; BX paragraphs, first fit whatever the strategy, and below TRANS, which
+; lies in free memory. AX = segment; carry if there is no such block.
+alloc:  push    cx
+        push    dx
+        push    bx
+        mov     ax, 0x5800
+        int     0x21
+        mov     dx, ax                  ; the strategy we were given
+        xor     bx, bx
+        mov     ax, 0x5801
+        int     0x21
+        pop     bx
+        push    bx
+        mov     ah, 0x48
+        int     0x21
+        pushf
+        push    ax
+        mov     bx, dx
+        mov     ax, 0x5801
+        int     0x21
+        pop     ax
+        popf
+        pop     bx
+        jc      .out
+        mov     cx, ax
+        add     cx, bx
+        mov     dx, cs
+        cmp     dx, cx
+        jae     .out
+        push    es
+        mov     es, ax
+        mov     ah, 0x49
+        int     0x21
+        pop     es
+        mov     ax, 8
+        stc
+.out:   pop     dx
+        pop     cx
+        ret
+
 bigalloc:
         mov     bx, 0xFFFF
         mov     ah, 0x48

@@ -282,6 +282,20 @@ class Dos(unittest.TestCase):
         self.assertNotIn("Fail? A", screen)
         self.assertNotIn("Abort", screen.split("type out.txt")[-1])
 
+    def test_small_memory(self):
+        """COMMAND in a block just big enough, or a little too small: it
+        copies its transient part up without overwriting it, or says no."""
+        img = self.lionsdos(prog="command.com")
+        mt("mdel", str(img), "::AUTOEXEC.BAT")
+        mt("mcopy", str(img), B / "squeeze.com", "::SQUEEZE.COM")
+        with VM(img) as vm:
+            vm.wait_for("A:\\>")
+            vm.type(keynames("squeeze\n"))
+            screen = vm.wait_for("600 !", 60)
+        self.assertNotIn("Bad command", screen)
+        self.assertIn("1000 ECHO is on", screen)
+        self.assertIn("Not enough memory for COMMAND\n.", screen)
+
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()
