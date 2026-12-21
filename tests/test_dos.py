@@ -310,6 +310,28 @@ class Dos(unittest.TestCase):
             vm.type(keynames("dir b:\n"))
             vm.wait_for("1376256 bytes free")       # 21 clusters
 
+    def test_reload_redirected(self):
+        """COMMAND's transient part is gone and COMSPEC leads nowhere: the
+        question is on the screen even under "> FILE", and asked once
+        under "< EMPTY" instead of reading its end again and again."""
+        img = self.lionsdos(prog="command.com")
+        mt("mdel", str(img), "::AUTOEXEC.BAT")
+        mt("mcopy", str(img), B / "clobber.com", "::CLOBBER.COM")
+        (self.tmp / "e").write_bytes(b"")
+        mt("mcopy", str(img), self.tmp / "e", "::E.TXT")
+        for command in "clobber > out.txt", "clobber < e.txt":
+            with self.subTest(command=command), VM(img) as vm:
+                vm.wait_for("A:\\>")
+                vm.type(keynames("set comspec=a:\\none.com\n" + command + "\n"))
+                vm.wait_for("Insert disk with COMMAND.COM", 20)
+                time.sleep(2)
+                screen = vm.screen()
+                self.assertEqual(screen.count("Insert disk"), 1, screen)
+                vm.type(keynames("x"))
+                time.sleep(2)
+                screen = vm.screen()
+                self.assertEqual(screen.count("Insert disk"), 2, screen)
+
     def test_sidekick_signature(self):
         """SideKick finds the critical error flag by this code, see PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()

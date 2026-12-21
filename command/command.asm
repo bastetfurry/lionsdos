@@ -120,11 +120,13 @@ r_enter:
         call    r_checksum
         cmp     ax, [r_sum]
         je      .intact
-.ask:   mov     dx, r_insert
-        mov     ah, 9
+.ask:   mov     dx, r_insert            ; to stderr and from the keyboard:
+        mov     cx, r_insertlen         ; standard input and output may
+        mov     bx, 2                   ; still be redirected
+        mov     ah, 0x40
         int     0x21
-        mov     ah, 8
-        int     0x21
+        xor     ax, ax
+        int     0x16
         jmp     .check
 .intact:
         push    word [r_trans]
@@ -229,7 +231,8 @@ r_int24:
         iret
 
 r_comspec:      db 'COMSPEC='
-r_insert:       db 13, 10, 'Insert disk with COMMAND.COM, press any key', 13, 10, '$'
+r_insert:       db 13, 10, 'Insert disk with COMMAND.COM, press any key', 13, 10
+r_insertlen     equ $ - r_insert
 r_errwp:        db 13, 10, 'Write protected$'
 r_errnr:        db 13, 10, 'Not ready$'
 r_errany:       db 13, 10, 'Disk error$'
