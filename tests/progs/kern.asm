@@ -122,6 +122,33 @@ start:  mov     sp, stack_top
         mov     ax, 0x0C00              ; MS-DOS has taken the key, we
         int     0x21                    ; not: see the test
 
+        ; A write to a raw device does not look for Ctrl-C
+        mov     word [n23], 0
+        KEYS    0x2E03
+        mov     dx, f_con
+        mov     ax, 0x3D01
+        int     0x21
+        mov     bx, ax
+        mov     ax, 0x4400
+        int     0x21
+        mov     dh, 0
+        or      dl, 0x20
+        mov     ax, 0x4401
+        int     0x21
+        mov     dx, f_con + 4           ; one byte
+        mov     cx, 1
+        mov     ah, 0x40
+        int     0x21
+        mov     ah, 0x3E
+        int     0x21
+        mov     ax, [n23]
+        SHOW    'raw write INT 23h', ax
+        mov     ah, 6
+        mov     dl, 0xFF
+        int     0x21
+        mov     ah, 0
+        SHOW    'raw write key left', ax
+
         ; Broken EXE headers, and one with data behind its image
         mov     dx, f_short
         call    exec
@@ -395,6 +422,7 @@ badnames: db    'A+B.TXT', 0, 'A|B.TXT', 0, 'A=B', 0, 'A;B', 0, 'A,B', 0, 'A[B]'
 f_wild: db      'ABCDEFGHI*.T', 13
 f_txt:  db      '*.TXT', 0
 f_ftxt: db      'F.TXT', 0
+f_con:  db      'CON', 0, '.'
 tail:   db      0, 13
 fcb:    db      0, '           '
         times   25 db 0

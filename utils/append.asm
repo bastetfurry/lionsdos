@@ -79,6 +79,7 @@ dos:    pushf                           ; DOS itself
 
 ; All saved, BP = the frame; the list found
 %macro  frame   0
+        cld                             ; the caller's DF may be set
         push    ax                      ; F_ERR
         push    dx                      ; F_0
         push    ax                      ; F_LIST
@@ -145,7 +146,9 @@ bypath: push    ax
         stosb
 .name:  mov     ds, [bp + F_DS]          ; then the name
         mov     si, [bp + F_0]
-.copy:  lodsb
+.copy:  cmp     di, buf + 79            ; too long for buf: not here (a cut
+        jae     .entry                  ; name could be another file)
+        lodsb
         stosb
         or      al, al
         jnz     .copy
@@ -174,15 +177,19 @@ leave:  pop     bp
         jc      notfound
 found:  inc     sp                      ; the call
         inc     sp
-        sti
-        clc
-        retf    2
+        push    bp                      ; the caller's flags, but CF
+        mov     bp, sp
+        and     byte [bp + 6], 0xFE
+        pop     bp
+        iret
 notfound:
         inc     sp
         inc     sp
-        sti
-        stc
-        retf    2
+        push    bp
+        mov     bp, sp
+        or      byte [bp + 6], 1
+        pop     bp
+        iret
 
 ; FCBs at DS:DX: in each directory, made current for the call
 byfcb:  push    ax
@@ -273,12 +280,18 @@ findlist:
         mov     ds, bx
         mov     ds, [0x2C]
         xor     si, si
+        mov     ax, ds                  ; no environment
+        or      ax, ax
+        jz      .none
 .var:   cmp     byte [si], 0
         je      .none
         mov     di, m_var
         mov     cx, 7
+        push    si
         repe    cmpsb
+        pop     ax
         je      .env
+        mov     si, ax                  ; from its start: it may be short
 .skip:  lodsb
         or      al, al
         jnz     .skip

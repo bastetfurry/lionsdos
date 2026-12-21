@@ -8,6 +8,8 @@
 ;   T /C       call DOS the CP/M way, through CALL 5
 ;   T /P       show the path this program was started with
 ;   T /F name  open name by FCB, show its first line (or "FCB?")
+;   T /D name  open name with the direction flag set, show its first line
+;   T /Q       PRINT's INT 2Fh 0104h, 0105h, 0107h: IF and CF after each
 ;   T /V       video mode, columns and rows from the BIOS data (hex)
 ;   T /S       COM1's line control register and baud rate divisor (hex)
 ;   T /A       the segment it was loaded at (hex)
@@ -35,6 +37,10 @@
         je      path
         cmp     al, 'F'
         je      fcbline
+        cmp     al, 'D'
+        je      backline
+        cmp     al, 'Q'
+        je      queue2f
         cmp     al, 'V'
         je      video
         cmp     al, 'S'
@@ -170,6 +176,54 @@ fcbline:
 .no:    mov     al, '?'
         call    putc
         jmp     nl
+
+queue2f:
+        mov     bx, 0x0104
+        call    .one
+        mov     bx, 0x0105
+        call    .one
+        mov     bx, 0x0107
+        call    .one
+        jmp     nl
+.one:   push    ds
+        sti
+        mov     ax, bx
+        int     0x2F
+        pushf
+        pop     dx
+        pop     ds
+        mov     al, dh                  ; 02: IF, 01: CF
+        and     al, 2
+        and     dl, 1
+        or      al, dl
+        call    hex
+        mov     al, ' '
+        jmp     putc
+
+backline:
+        lodsb
+        cmp     al, ' '
+        je      backline
+        lea     dx, [si - 1]            ; the name, ended by a blank or CR
+.name:  cmp     al, ' '
+        je      .end
+        cmp     al, 13
+        je      .end
+        lodsb
+        jmp     .name
+.end:   mov     byte [si - 1], 0
+        std                             ; a caller may: DOS must not mind
+        mov     ax, 0x3D00
+        int     0x21
+        cld
+        jc      fcbline.no
+        mov     bx, ax
+        mov     dx, record
+        mov     cx, 128
+        mov     ah, 0x3F
+        int     0x21
+        mov     si, record
+        jmp     fcbline.char
 
 video:  push    ds
         mov     ax, 0x40

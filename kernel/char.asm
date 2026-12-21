@@ -630,6 +630,8 @@ device_read:
 
 device_write:
         jcxz    .ret
+        test    byte [si + SFT.info], 0x20      ; raw: no Ctrl-C, as MS-DOS
+        jnz     .nobreak                        ; (PRINT took the user's)
         push    cx
         push    di
         push    es
@@ -637,6 +639,7 @@ device_write:
         pop     es
         pop     di
         pop     cx
+.nobreak:
         mov     al, [si + SFT.info]
         mov     dx, [si + SFT.dev + 2]
         mov     si, [si + SFT.dev]

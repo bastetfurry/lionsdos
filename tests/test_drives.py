@@ -71,7 +71,9 @@ APPEND = ["append", "append", "append sub;nodir", "append", "type s.txt",
           "type sub\\find.me", "append b:\\sub;b:\\data", "t /F d.txt", "append",
           "append ;", "append", "type find.me", "t /F find.me", "append ;b:\\data", "append",
           "append b:\\data\\", "append", "type find.me", "append /x:maybe", "append /path",
-          "append b:\\data b:\\sub", "append b:\\data /e", "append /y", "append b:\\data"]
+          "append b:\\data b:\\sub", "append b:\\data /e", "append /y", "append b:\\data",
+          "append b:\\data\\..\\data\\..\\data\\..\\data\\..\\data\\..\\data\\..\\data",
+          "append", "type " + "a" * 100, "t /D " + "b" * 100, "type find.me"]
 
 APPEND_E = ["append /e", "append", "set", "append b:\\data;b:\\sub", "set", "append",
             "type find.me", "t /F s.txt", "append ;", "set", "append", "type find.me",
@@ -101,6 +103,19 @@ class Drives(unittest.TestCase):
 
     def test_append_env(self):
         self.compare(APPEND_E, "APPEND.EXE", "append")
+
+
+class Ours(unittest.TestCase):
+    def test_append_backwards(self):
+        """A caller with the direction flag set: our APPEND looks anyway
+        (MS-DOS 5's does not find the file then)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            boot = reference.lionsdos(tmp, ["append", B / "t.com"])
+            out = reference.run(boot, work, ["append b:\\data", "t /D find.me", "t /D s.txt"])
+        self.assertEqual(out[1:], ["hello", "?"])
 
 
 if __name__ == "__main__":

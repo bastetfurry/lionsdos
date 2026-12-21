@@ -7,10 +7,10 @@ printers are compared.
 
 Left out of the comparison: the errorlevel (MS-DOS 5's PRINT: always 0;
 ours: 1 when it stops on an error) and /? (our own words)."""
-import pathlib, re, sys, tempfile, unittest
+import pathlib, re, shutil, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
-from reference import mt
+from reference import B, mt
 from test_dos import MSDOS5
 
 MS = reference.MSTOOLS
@@ -36,7 +36,7 @@ SMALL = [
     "print", "print /t", "print ?.txt", "print /c a.txt b.txt", "print /p a.txt /c b.txt",
     "print /d:lpt2", "print /x", "print /b:1000", "print c:\\x.txt", "print dir",
     "print b:\\", "print > o1.txt", "print nothere.txt > o2.txt", "print /c x > o3.txt",
-    "print nul", "print a.txt > o4.txt", "print *.zzz", "print dir\\"]
+    "print nul", "print a.txt > o4.txt", "print *.zzz", "print dir\\", "t /Q"]
 
 QUEUE = [
     "print /d:prn /q:4 big.txt a.txt > o1.txt", "print", "print b.txt a.txt", "print a.txt",
@@ -69,7 +69,9 @@ class Print(unittest.TestCase):
     def compare(self, commands):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
-            reference.compare(self, disk, commands, [MS / "PRINT.EXE"], ["print"],
+            t = tmp / "T.COM"                       # the test helper, on both
+            shutil.copyfile(B / "t.com", t)
+            reference.compare(self, disk, commands, [MS / "PRINT.EXE", t], ["print", t],
                               extra=lambda side: ["-parallel", f"file:{tmp}/{side}-lpt1"])
             return [lines((tmp / f"{side}-lpt1").read_bytes()) for side in ("ms", "ours")]
 

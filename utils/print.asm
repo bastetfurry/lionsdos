@@ -417,7 +417,7 @@ new2f:  cmp     ah, 1
         mov     byte [cs:frozen], 0
         xor     ax, ax
 .flags: clc
-        retf    2
+        jmp     short setcf
 .more:  push    bx
         push    cx
         push    dx
@@ -447,7 +447,15 @@ done2f: dec     byte [cs:busy]
         pop     dx
         pop     cx
         pop     bx
-        retf    2
+setcf:  push    bp                      ; CF into the caller's flags: IF
+        mov     bp, sp                  ; and the rest stay as they were
+        jc      .set
+        and     byte [bp + 6], 0xFE
+        pop     bp
+        iret
+.set:   or      byte [bp + 6], 1
+        pop     bp
+        iret
 
 ; 01: DS:DX = level 0, the name's address
 submit: mov     si, dx
