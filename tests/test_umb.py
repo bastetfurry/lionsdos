@@ -26,23 +26,23 @@ def work(path):
         mt("mcopy", str(path), reference.MSTOOLS / d, "::" + d)
 
 
-def boot(which, tmp, config, tools=()):
+def boot(which, tmp, config, tools=(), mstools=()):
     tmp = pathlib.Path(tmp) / which
     tmp.mkdir()
     cfg = tmp / "CONFIG.SYS"
     cfg.write_bytes(config.replace("\n", "\r\n").encode())
     if which == "ms":
-        img = reference.msdos(tmp, [B / "umb.com", B / "mem.com"])
+        img = reference.msdos(tmp, [B / "umb.com", B / "mem.com", *mstools])
         mt("mcopy", str(img), "-o", cfg, "::CONFIG.SYS")
         return img
     return reference.lionsdos(tmp, [B / "umb.com", cfg, *tools])
 
 
-def run(which, config, commands, tools=()):
+def run(which, config, commands, tools=(), mstools=()):
     with tempfile.TemporaryDirectory() as tmp:
         disk = pathlib.Path(tmp) / "work.img"
         work(disk)
-        return reference.run(boot(which, tmp, config, tools), disk, commands)
+        return reference.run(boot(which, tmp, config, tools, mstools), disk, commands)
 
 
 @unittest.skipUnless(HAVE, "no MS-DOS 5 with HIMEM.SYS and EMM386.EXE")

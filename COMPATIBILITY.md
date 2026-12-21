@@ -18,8 +18,8 @@ the test suite.
 
 Ordered by how much it seems to matter for games and the programs we want to run.
 
-1. **More drivers of our own.** `ANSI.SYS` exists. Microsoft's `HIMEM`, `EMM386`
-   and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
+1. **More drivers of our own.** `ANSI.SYS` and `XMS.KMD` (for `HIMEM`) exist.
+   Microsoft's `EMM386` and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
    `DOS=HIGH`, `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
    such drive. It is to hook INT 13h for drive 1 only, see `PLAN.md`.
@@ -200,6 +200,7 @@ and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
 | `LABEL` | `[d:][label]`. **Same** as MS-DOS 5's LABEL, tested side by side: questions, messages, which characters are allowed, the label in the root directory and in the boot sector. One difference: an answer that begins with blanks. MS-DOS deletes the old label, fails to make the new one and leaves none; LionsDOS leaves the blanks out |
 | `MORE` | **same** as MS-DOS 5's MORE, tested side by side screen by screen: rows counted as the BIOS fills them (long lines, lines of exactly the width), `-- More --` after all rows but two, any key goes on, ^C stops, tabs, ^Z |
 | `LOADMOD` | an **extension** of ours, not in MS-DOS: loads, lists and unloads kernel modules (`.KMD`), see [MODULES.md](MODULES.md) |
+| `XMS.KMD` | our `HIMEM.SYS`, a kernel module: `MODULE=XMS.KMD`. XMS 2.0 as MS-DOS 5's HIMEM 2.77, tested side by side function by function, errors too: the HMA, A20 global and local (off once loaded), blocks, moves, locks, sizes, 32 handles; no upper memory blocks (10h-12h, as HIMEM without EMM386). `DOS=HIGH` gets the HMA from it. INT 15h AH=88h says 0 KB afterwards. Moves through the BIOS (INT 15h AH=87h); A20 through the BIOS, the keyboard controller or port 92h, whichever works. On a 286 or later; on an XT it says so. In memory 1.9 KB, all of it low. **Different:** a move upwards onto itself works, as the specification wants (HIMEM's does not). It can be unloaded while nothing uses it |
 | `LESS` | an **extension** of ours, not in MS-DOS: `LESS file` or `command \| LESS`. Up and down by row, screen, half screen, to start and end (arrows, PgUp/PgDn, Home/End and less's `j k space b d u g G`), `/` and `?` search either way without regard to capitals, `n` `N` again, found text highlighted, `h` help, `q` brings the screen back. The whole text in memory, as much as fits (tested with 105 KB); long lines wrap. On a 4.77 MHz 8088 a row down or up takes 20 ms, a screen 190 ms |
 | `FIND` | **same** as MS-DOS 5's FIND, tested side by side, screens and what it writes byte for byte: `/V /C /N /I` anywhere and together (`/C/N`), the string in quotes with `""` for a quote, files apart by blanks, `,` or `;`, standard input without files. Lines go out as they are (CR LF added where the text has none), a line longer than 4096 characters counts as several, ^Z ends a text, `/I` follows the country's case map (`ü` finds `Ü`). Errors to standard error; errorlevel 1 for wrong parameters, else 0. No wildcards, as in MS-DOS 5 |
 | `SORT` | **same** as MS-DOS 5's SORT, tested side by side, screens and what it writes byte for byte: `/R`, `/+n`, the country's collating table (AH=6506h), alike lines in the order they came, ^Z, errors and errorlevels. It sorts as much as fits in memory (MS-DOS's stops at about 63 KB: an **extension**). A last line without CR LF ends like the others (MS-DOS adds a LF to it, or after a lone LF sorts a line that was never in the text) |

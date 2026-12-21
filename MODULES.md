@@ -2,8 +2,10 @@
 
 An **extension** of ours, not in MS-DOS: parts of the system that only some
 want are loaded when wanted, instead of making the kernel bigger for
-everyone. Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive
-without a driver and MSCDEX (`CDROM.KMD`), long file names.
+everyone. There is `XMS.KMD`, extended memory and the HMA on a 286 or
+later, in place of `HIMEM.SYS` ([modules/xms.asm](modules/xms.asm)).
+Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
+driver and MSCDEX (`CDROM.KMD`), long file names.
 
     MODULE=file [arguments]             in CONFIG.SYS, among the drivers
 
