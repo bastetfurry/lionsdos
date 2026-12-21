@@ -246,8 +246,9 @@ busy:   push    ax
 ;   4  DS:SI = a path: ES:DI = it complete, as the program sees it: the
 ;      drive as named, a SUBST's or JOIN's directory not resolved, as
 ;      MS-DOS's DIR shows it (AH=60h resolves them). Carry and AX on failure
+;   5-7  kernel modules: see module.asm
 lionsfn:
-        cmp     bx, 4
+        cmp     bx, 7
         ja      .iret
         push    ds
         push    es
@@ -292,6 +293,7 @@ lionsfn:
         pop     ds
 .iret:  iret
 .calls: dw      .check, .rescan, .forget, .info, .seen
+        dw      linkdev, unlinkdev, modlist
 
 .seen:  push    di
         call    .caller

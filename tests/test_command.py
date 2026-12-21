@@ -69,6 +69,13 @@ class Command(unittest.TestCase):
     def compare(self, commands):
         reference.compare(self, disk, commands, ["FIND.EXE"], ["find"], normalize=wording)
 
+    def test_lastfit(self):
+        """A program took a block at the top of memory and ended: its header
+        stays in TRANS's place, which RES must not load over."""
+        lastfit = reference.B / "lastfit.com"
+        reference.compare(self, disk, ["a:lastfit", "a:lastfit", "a:lastfit"],
+                          [lastfit], [lastfit])
+
     def test_overlong(self):
         """Lines longer than any buffer do no harm."""
         with tempfile.TemporaryDirectory() as tmp:

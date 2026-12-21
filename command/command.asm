@@ -79,6 +79,9 @@ r_enter:
         sti
         mov     ds, ax
         cld
+        mov     ah, 0x48                ; join the free blocks: a header
+        mov     bx, 0xFFFF              ; left in TRANS's place by a block
+        int     0x21                    ; that was taken from the top
 .check: call    r_checksum
         cmp     ax, [r_sum]
         je      .intact

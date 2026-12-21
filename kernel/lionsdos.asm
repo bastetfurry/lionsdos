@@ -39,6 +39,7 @@ dosds:  dw      DOSSEG                  ; the only way to find our data
         %include "driver.asm"
         %include "disk.asm"
         %include "parts.asm"
+        %include "module.asm"
         %include "fat.asm"
         %include "file.asm"
         %include "write.asm"
