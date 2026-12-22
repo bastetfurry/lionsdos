@@ -29,6 +29,12 @@ class Boot(unittest.TestCase):
         from mkdist import make
         with tempfile.TemporaryDirectory() as out:
             for disk in make(out):
+                if disk.stem.endswith("-tools"):  # files only, nothing starts
+                    with self.subTest(disk=disk.name):
+                        listing = subprocess.run(["mdir", "-b", "-i", disk, "::"], check=True,
+                                                 capture_output=True, text=True).stdout
+                        self.assertIn("LESS.COM", listing)
+                    continue
                 fmt = disk.stem.rsplit("-", 1)[1][:-1]
                 for xt in (False, True) if fmt in XT_DRIVES else (False,):
                     with self.subTest(fmt=fmt, xt=xt):

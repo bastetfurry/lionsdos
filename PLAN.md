@@ -119,14 +119,16 @@ Reference* (Microsoft, 1991) and *Undocumented DOS*.
 
 `make dist` (or `tools/mkdist.py`) writes `build/dist/lionsdos-0.2-360k.img`,
 `-720k`, `-1200k` and `-1440k`: each the whole system, starting by itself, with
-`README.TXT` and the licence as `COPYING.TXT`. Everything fits on 360 KB with
-about 260 KB to spare. GPLv3 wants the source offered with the binaries:
+`README.TXT` and the licence as `COPYING.TXT`. GPLv3 wants the source offered with the binaries:
 `README.TXT` names https://github.com/bastetfurry/lionsdos, where it will be
 published; `make dist SOURCE=<where>` names another place.
 
 When it no longer fits on one disk, the distribution becomes several: the
 first disk keeps the system and what MS-DOS has, a disk of additional tools
-takes our own extensions. For that disk so far: `LESS`.
+takes our own extensions. So far that is 360 KB only: its tools disk
+(`-360k-tools.img`, files only) holds `LESS` and `LUA.EXE` (which needs
+Open Watcom to build; without it the disks have no Lua). The larger disks
+hold everything. SETUP copies the first disk only.
 Ports of Unix tools would go there too; a `GREP` can build on FIND's line
 reader and search (`utils/lines.inc`).
 Also planned there: `DD` (its syntax still to be agreed on), perhaps no
@@ -223,8 +225,10 @@ Small: what a batch file or a bare prompt needs. Done:
 - System: `CLS SET PATH PROMPT VER VOL DATE TIME BREAK VERIFY CTTY EXIT`,
   `/C`, `/P`; `LH` just runs the program
 - Redirection and pipes
-- INT 2Eh, for programs and a scripting language to come: the line runs in
-  this shell, so `SET` and `CD` stay
+- INT 2Eh, for programs and Lua: the line runs in this shell, so `SET`
+  and `CD` stay
+- `EXECUTEWITH=EXT,PROGRAM;...` (ours): files with those extensions run with
+  their program, `.LUA` with `LUA.EXE` for instance
 
 `DIREXIST` is the keyword DR-DOS 7.03 uses.
 
@@ -233,7 +237,7 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 "Abort, Retry, Fail?". A batch file can then check a drive before using it,
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
-The resident part takes 1072 bytes plus 512 for the environment (MS-DOS 5.00:
+The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
 4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program about 610 KB. The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and
 it is loaded again from `COMSPEC`. So commands cost programs no memory.
@@ -247,6 +251,18 @@ Later:
   same split, as only its transient part grows
 - `SHELL=...,DISCARD`: the kernel would keep the state of the shell and restart
   it. It saves at most the 1072 bytes, so only worth it if a program needs them
+
+## Lua
+
+The scripting language: Lua 5.5, unchanged from Lua.org, built with Open
+Watcom as `LUA.EXE` (`lua/README.md`). Limited to 256 KB, as fantasy consoles
+do; `utf8` and `debug` only when asked for (`LUA_LIBS`). The first C in
+LionsDOS, so it stays apart from the system: `make` does not need Watcom.
+
+`os.execute` goes through INT 2Eh, so `SET` and `CD` stay, and gets the
+errorlevel; when COMMAND refuses (its transient part's memory is taken, or a
+line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
+`SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE`. On 360 KB it is on the tools disk.
 
 ## Steps
 

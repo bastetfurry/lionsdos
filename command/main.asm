@@ -93,6 +93,7 @@ t_entry:                                ; BX = segment of RES
 
 mainloop:
         mov     sp, t_stack
+        mov     byte [withonce], 0
         push    cs
         pop     es
         call    endredir
@@ -375,6 +376,7 @@ int2e_begin:
         mov     ax, [r_ctx]
         stosw
         xor     ax, ax
+        mov     [r_level], ax           ; BX: what the line ran, or 0
         xchg    al, [r_child]           ; Ctrl-C is ours until it returns
         stosw
         xor     ax, ax
@@ -434,6 +436,9 @@ int2e_end:
         mov     ax, ds
         mov     ss, ax
         lea     sp, [si + 4]            ; past its DS:SI
+        mov     ds, [cs:rseg]
+        mov     bl, [r_level]
+        xor     bh, bh
         xor     ax, ax
         iret
 
@@ -593,7 +598,9 @@ run:    mov     di, pname
         jnc     .found
 .bad:   mov     si, m_badcommand
         jmp     puts
-.found: cmp     al, 'B'
+.found: cmp     al, 'X'
+        je      runwith
+        cmp     al, 'B'
         jne     .program
         mov     si, [args]
         jmp     startbatch
@@ -662,7 +669,8 @@ run:    mov     di, pname
         ret
 
 ; Find the program [pname]: full path to fname, AL = first letter of its
-; extension. Carry if there is none.
+; extension, or X for one of EXECUTEWITH (program at [withptr] in the
+; environment). Carry if there is none.
 resolve:
         mov     si, pname
         xor     bx, bx                  ; BL = path given, BH = extension
@@ -744,16 +752,35 @@ resolve:
         jae     .no
         or      bh, bh
         jz      .noext
-        mov     al, [di - 3]
-        call    upper
-        cmp     byte [di - 4], '.'
-        jne     .no
-        cmp     al, 'C'
-        je      .exists
-        cmp     al, 'E'
-        je      .exists
-        cmp     al, 'B'
-        jne     .no
+        mov     si, di                  ; given: which one is it?
+.dot:   dec     si
+        cmp     byte [si], '.'
+        jne     .dot
+        inc     si
+        push    di
+        mov     di, w_exts
+.known: inc     di
+        call    sameext
+        je      .isknown
+        add     di, 4
+        cmp     byte [di], 0
+        jne     .known
+        mov     word [withpos], 0
+.with:  call    withnext
+        jc      .notwith
+        mov     di, withext
+        call    sameext
+        jne     .with
+        pop     di
+        mov     al, 'X'
+        jmp     short .exists
+.isknown:
+        mov     al, [di]
+        pop     di
+        jmp     short .exists
+.notwith:
+        pop     di
+        jmp     short .no
 .exists:
         push    ax
         mov     dx, path2
@@ -787,8 +814,156 @@ resolve:
         add     si, 5
         cmp     byte [si], 0
         jne     .ext
+        mov     word [withpos], 0       ; then those of EXECUTEWITH
+.wnext: push    di
+        call    withnext
+        pop     di
+        jc      .ret
+        push    di
+        mov     al, '.'
+        stosb
+        mov     si, withext
+        call    strcpy
+        pop     di
+        push    di
+        mov     al, 'X'
+        call    .exists
+        pop     di
+        jc      .wnext
+        ret
+
+; EXECUTEWITH=EXT,PROGRAM [ARGS];EXT,... (an extension of ours): the next
+; entry from [withpos], 0 for the first. Its extension to withext, where
+; its program begins to [withptr]. Carry when none is left, or for the
+; program of such a file. ES = CS afterwards; keeps BX, SI, DI.
+withnext:
+        push    si
+        push    di
+        cmp     byte [withonce], 0
+        jne     .none
+        mov     di, [withpos]
+        or      di, di
+        jnz     .env
+        mov     di, e_with
+        call    getenv
+        jc      .none
+        jmp     short .entry
+.env:   mov     es, [rseg]
+        mov     es, [es:0x2C]
+.entry: mov     al, [es:di]
+        or      al, al
+        jz      .none
+        cmp     al, ';'
+        je      .next
+        cmp     al, ' '
+        je      .next
+        mov     si, withext
+        mov     cx, 4                   ; at most 3 letters
+.ext:   mov     al, [es:di]
+        cmp     al, ','
+        je      .prog
+        or      al, al
+        jz      .none
+        cmp     al, ';'
+        je      .entry                  ; no program: the next one
+        mov     [si], al
+        inc     si
+        inc     di
+        loop    .ext
+.bad:   mov     al, [es:di]             ; too long: the next one
+        or      al, al
+        jz      .none
+        inc     di
+        cmp     al, ';'
+        jne     .bad
+        jmp     .entry
+.next:  inc     di
+        jmp     .entry
+.prog:  mov     byte [si], 0
+        inc     di
+        mov     [withptr], di
+.end:   mov     al, [es:di]             ; and where the next one begins
+        or      al, al
+        jz      .found
+        inc     di
+        cmp     al, ';'
+        jne     .end
+.found: mov     [withpos], di
+        push    cs
+        pop     es
+        pop     di
+        pop     si
+        clc
+        ret
+.none:  push    cs
+        pop     es
+        pop     di
+        pop     si
         stc
         ret
+
+; ZF if the extension SI (ending in 0) is the one at ES:DI (ending in 0, ","
+; or ";"), in any case. Keeps SI, DI.
+sameext:
+        push    si
+        push    di
+.char:  mov     al, [es:di]
+        cmp     al, ','
+        je      .end
+        cmp     al, ';'
+        je      .end
+        call    upper
+        mov     ah, al
+        lodsb
+        call    upper
+        cmp     al, ah
+        jne     .out
+        inc     di
+        or      al, al
+        jnz     .char
+        jmp     short .out
+.end:   cmp     byte [si], 0
+.out:   pop     di
+        pop     si
+        ret
+
+; Run the program EXECUTEWITH names for the file fname: "PROGRAM [ARGS]
+; FNAME" and the arguments given to the file
+runwith:
+        mov     es, [rseg]
+        mov     es, [es:0x2C]
+        mov     si, [withptr]
+        mov     di, temp
+.prog:  mov     al, [es:si]
+        or      al, al
+        jz      .name
+        cmp     al, ';'
+        je      .name
+        mov     [di], al
+        inc     si
+        inc     di
+        cmp     di, temp + 126
+        jb      .prog
+.name:  push    cs
+        pop     es
+        mov     al, ' '
+        stosb
+        mov     si, fname
+        call    strcpy
+        mov     si, [args]
+.args:  cmp     di, temp + 258          ; the tail takes 126 of it anyway
+        jae     .cut
+        lodsb
+        stosb
+        or      al, al
+        jnz     .args
+.cut:   mov     byte [di], 0
+        mov     si, temp
+        mov     di, line
+        call    strcpy
+        mov     byte [withonce], 1
+        mov     si, line
+        jmp     run
 
 ; ---- redirection -------------------------------------------------------
 

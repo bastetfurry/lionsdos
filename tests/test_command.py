@@ -42,6 +42,13 @@ def disk(path):
         "IN.BAT": b"@echo off\r\na:int2e echo from batch\r\necho after\r\n",
         "P.BAT": b"@echo off\r\npause\r\necho not stopped\r\n",
         "Q.BAT": b"@echo off\r\na:int2e p\r\necho outer goes on\r\n",
+        # an extension is the whole of it, not its first letter; and for
+        # EXECUTEWITH: a script, a handler that shows its arguments
+        "X.BAS": b"x\r\n",
+        "X.CMD": bytes.fromhex("B8004C CD21"),
+        "HI.LUA": b"print\r\n",
+        "NOTE.TXT": b"note\r\n",
+        "SHOW.BAT": b"@echo off\r\necho got %1 %2 %3 %4\r\n",
     }
     for name, data in files.items():
         f = path.with_name("x")
@@ -150,15 +157,16 @@ class Command(unittest.TestCase):
         """Where MS-DOS 5 goes wrong: called from a batch file, it runs the
         rest of that first; called again from a program it started, it
         returns to the wrong one. Ours runs the line, then the batch file
-        goes on; the second call is refused with AX=FFFFh. Ctrl-C stops
-        only the batch files the line started."""
+        goes on; the second call is refused with AX=FFFFh, as is one from a
+        program that owns the memory of COMMAND's transient part. Ctrl-C
+        stops only the batch files the line started."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             work = tmp / "work.img"
             disk(work)
             out = reference.run(reference.lionsdos(tmp, [reference.B / "int2e.com"]), work, [
                 "in", "a:int2e a:int2e echo nested", "a:int2e p|!<ctrl+c>|y",
-                "q|!<ctrl+c>|y", "echo alive"])
+                "q|!<ctrl+c>|y", "a:int2e *echo not run", "echo alive"])
         report = "AX=0000\nkept\nPSP kept\nINT 23h kept\nHandle kept"
         self.assertEqual(out[0], "from batch\n" + report + "\nafter")
         self.assertEqual(out[1], report.replace("0000", "FFFF") + "\n" + report)
@@ -167,7 +175,34 @@ class Command(unittest.TestCase):
             self.assertNotIn("not stopped", text)
             self.assertIn(report, text)
         self.assertIn(report + "\nouter goes on", out[3])
-        self.assertEqual(out[4], "alive")
+        self.assertEqual(out[4], report.replace("0000", "FFFF"))
+        self.assertEqual(out[5], "alive")
+
+    def test_extensions(self):
+        """Only .COM, .EXE and .BAT run, by their whole extension."""
+        reference.compare(self, disk, ["x.bas", "x.cmd", "x", "two.bat"], [], [])
+
+    def test_executewith(self):
+        """EXECUTEWITH (ours): files with these extensions run with the
+        program named for them, given the file's full path and then its
+        arguments. Looked for after .COM, .EXE and .BAT, in each directory
+        of PATH too; a program found so is not itself run that way."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            sub = tmp / "INPATH.TXT"
+            sub.write_bytes(b"in path\r\n")
+            out = reference.run(reference.lionsdos(tmp, [sub]), work, [
+                "set EXECUTEWITH=%EXECUTEWITH%;;txt,show /q;LUA,show;BAS,nosuch;long,show;xyz",
+                "note 1 2", "NOTE.Txt 3", "hi", "inpath", "x", "a:\\inpath", "hi.lua",
+                "set EXECUTEWITH=LUA,hi", "hi", "set EXECUTEWITH=", "hi", "note"])
+        self.assertEqual(out[1:8], ["got /q B:\\NOTE.TXT 1 2", "got /q B:\\NOTE.TXT 3",
+                                    "got B:\\HI.LUA", "got /q A:\\INPATH.TXT",
+                                    "Bad command or file name", "got /q A:\\INPATH.TXT",
+                                    "got B:\\HI.LUA"])
+        self.assertEqual(out[9:], ["Bad command or file name", "",
+                                   "Bad command or file name", "Bad command or file name"])
 
     def test_last_fit(self):
         """A program left the strategy at last fit: a new COMMAND still finds

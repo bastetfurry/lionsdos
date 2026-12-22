@@ -77,6 +77,42 @@ $(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com: $(B)/%.com: tests/pr
 $(B)/lionsdos.img: $(BINS) $(B)/keyboard.sys tools/mkimage.py
 	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/setup.com $(B)/keyboard.sys
 
+# LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
+# for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;
+# LUA_LIBS="utf8 debug" adds those libraries, which ours leaves out.
+WATCOM ?= /usr/bin/watcom
+LUA_MAXMEM ?= 262144
+LUA_LIBS ?=
+LUA_OPT ?= -os
+LUA_FAST ?= lvm ldo ltable lgc lapi ltm lfunc lstring lobject
+LUA_FASTOPT ?= -otexan
+LUA_CORE := lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject \
+	lopcodes lparser lstate lstring ltable ltm lundump lvm lzio lauxlib \
+	lbaselib lcorolib liolib lmathlib loadlib loslib lstrlib ltablib lua
+LUA_OBJS := $(patsubst %,$(B)/lua/%.obj,$(LUA_CORE) $(if $(filter utf8,$(LUA_LIBS)),lutf8lib) \
+	$(if $(filter debug,$(LUA_LIBS)),ldblib)) $(B)/lua/dos.obj $(B)/lua/dosinit.obj
+LUA_CFLAGS := -q -zq -bt=dos -ml -0 $(LUA_OPT) -wx -fr -DLUA_32BITS=1 -DLUA_USE_C89 -DLUAI_MAXSTACK=3800 -DLUAI_MAXCCALLS=40 -zu -s \
+	-DLUA_MAXMEM=$(LUA_MAXMEM)L $(if $(filter utf8,$(LUA_LIBS)),-DLUA_WITH_UTF8) \
+	$(if $(filter debug,$(LUA_LIBS)),-DLUA_WITH_DEBUG) -i=lua/src -i=$(WATCOM)/h
+WATCOMENV := WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$(WATCOM)/binl:$$PATH
+lua: $(B)/lua.exe
+ifneq ($(wildcard $(WATCOM)/binl64/wcc),)
+test: $(B)/lua.exe
+endif
+$(B)/lua.exe: $(LUA_OBJS)
+	{ echo "system dos"; echo "option quiet, stack=4096, map=$(B)/lua/lua.map"; echo "name $@"; \
+	  for f in $^; do echo "file $$f"; done; } > $(B)/lua/link.lnk
+	$(WATCOMENV) wlink @$(B)/lua/link.lnk
+$(B)/lua/%.obj: lua/src/%.c lua/src/*.h $(B)/lua/flags | $(B)/lua
+	$(WATCOMENV) wcc $(LUA_CFLAGS) $(if $(filter $(LUA_FAST),$*),$(LUA_FASTOPT)) $(if $(filter lua,$*),-DluaL_newstate=dos_newstate -Dmain=lua_main) $(if $(filter loslib,$*),-Dl_system=dos_system) -fo=$@ $<
+$(B)/lua/%.obj: lua/%.c lua/src/*.h $(B)/lua/flags | $(B)/lua
+	$(WATCOMENV) wcc $(LUA_CFLAGS) -fo=$@ $<
+$(B)/lua/flags: FORCE | $(B)/lua
+	@echo '$(LUA_CFLAGS) $(LUA_FAST) $(LUA_FASTOPT)' | cmp -s - $@ || echo '$(LUA_CFLAGS) $(LUA_FAST) $(LUA_FASTOPT)' > $@
+$(B)/lua:
+	mkdir -p $@
+FORCE:
+
 # A debugging TSR that logs INT 21h calls; not on the disks.
 trace: $(B)/trace.com
 $(B)/trace.com: tools/trace.asm | $(B)
@@ -121,7 +157,8 @@ SUITES := tests/test_boot.py \
 	tests/test_modules.py \
 	tests/test_umb.py \
 	tests/test_xms.py \
-	tests/test_setup.py
+	tests/test_setup.py \
+	tests/test_lua.py
 
 test test-web: export TMPDIR = $(TESTTMP)
 
@@ -173,4 +210,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: all test run emu web dist test-web clean trace
+.PHONY: all test run emu web dist test-web clean trace lua FORCE

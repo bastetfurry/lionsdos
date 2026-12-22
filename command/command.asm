@@ -172,13 +172,35 @@ r_checksum:                             ; AX = sum of TRANS
         ret
 
 ; Run the line at DS:SI (count, text, CR) as if typed, for a program this
-; shell started. All registers are lost, AX = 0; FFFFh while one runs.
+; shell started. All registers are lost, AX = 0, BX = the errorlevel (ours).
+; AX = FFFFh while one runs, or when TRANS's place is not free: it would be
+; loaded over someone's memory.
 r_int2e:
         test    byte [cs:r_flags], F_2E | F_2ENEW
-        jz      .free
+        jnz     .refuse
+        mov     ah, 0x52
+        int     0x21
+        mov     ax, [es:bx - 2]         ; the first memory block
+.block: mov     es, ax
+        stc
+        adc     ax, [es:3]              ; AX = where the next one begins
+        jc      .refuse
+        cmp     ax, [cs:r_trans]        ; the block TRANS begins in
+        ja      .found
+        cmp     byte [es:0], 'M'
+        je      .block
+.refuse:
         mov     ax, 0xFFFF
         iret
-.free:  cli
+.found: cmp     word [es:1], 0          ; free, and up to TRANS's end?
+        jne     .refuse
+        cmp     ax, [cs:r_trans]
+        jbe     .refuse
+        sub     ax, T_PARAS
+        jc      .refuse
+        cmp     ax, [cs:r_trans]
+        jb      .refuse
+        cli
         push    ds
         push    si
         mov     [cs:r_2ess], ss
@@ -365,6 +387,10 @@ count:          resw 1
 total:          resw 2
 number:         resb 12
 envparas:       resw 1
+withpos:        resw 1                  ; EXECUTEWITH: the next entry
+withptr:        resw 1                  ; and the program found
+withext:        resb 4
+withonce:       resb 1                  ; looking for its program
 floor:          resw 1                  ; r_ctx when INT 2Eh was called
 bufseg:         resw 1
 bufsize:        resw 1

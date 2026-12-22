@@ -116,7 +116,7 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 24 | **same** for disk errors, tested side by side with sectors made to fail: the areas in AH, Ignore offered for file data only (not for the boot sector, a FAT or the root directory), an Ignore that is not offered counts as Fail |
 | 25, 26 | 25 **same**; 26 done |
 | 28, 29 | done, SideKick uses 28 |
-| 2E | **same** as MS-DOS 5's, tested side by side: the primary `COMMAND.COM` (`/P`) runs the line at DS:SI (count, text, CR) as if typed, for a program it started; `SET` and `CD` change its environment and directory, a batch file runs to its end; `EXIT` does nothing; all registers are lost, AX = 0. Like MS-DOS, it needs the memory where `COMMAND.COM`'s transient part lies to be free. **Different:** the caller's DTA and INT 22h-24h come back unchanged (MS-DOS 5 loses its INT 23h always and its DTA after some commands); called from a batch file, the line runs first and the batch file goes on afterwards (MS-DOS 5 runs the rest of the batch file first); a call while one runs gets AX = FFFFh (MS-DOS 5 returns to the wrong program); Ctrl-C stops only the batch files the line started. Uses 30 bytes of the caller's stack |
+| 2E | **same** as MS-DOS 5's, tested side by side: the primary `COMMAND.COM` (`/P`) runs the line at DS:SI (count, text, CR) as if typed, for a program it started; `SET` and `CD` change its environment and directory, a batch file runs to its end; `EXIT` does nothing; all registers are lost, AX = 0. Like MS-DOS, it needs the memory where `COMMAND.COM`'s transient part lies to be free; unlike MS-DOS, which loads over whatever is there, it then refuses with AX = FFFFh. **Extension:** BX = the errorlevel of what the line ran (0 for internal commands). **Different:** the caller's DTA and INT 22h-24h come back unchanged (MS-DOS 5 loses its INT 23h always and its DTA after some commands); called from a batch file, the line runs first and the batch file goes on afterwards (MS-DOS 5 runs the rest of the batch file first); a call while one runs gets AX = FFFFh (MS-DOS 5 returns to the wrong program); Ctrl-C stops only the batch files the line started. Uses 30 bytes of the caller's stack |
 | 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h (DOS internals) missing |
 | CALL 5 | done, also with A20 on |
 
@@ -272,6 +272,7 @@ whole piece. The count returned is too small on both.
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | **same** as MS-DOS 5's, tested side by side: the program runs with upper memory linked in and strategy 80h, so it and its environment go up there if they fit; both set back afterwards |
+| `EXECUTEWITH` | an **extension** of ours: `SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE;BAS,C:\QBASIC\QBASIC.EXE /RUN` runs `NAME` or `NAME.LUA` as `C:\DOS\LUA.EXE A:\FULL\PATH\NAME.LUA` and its arguments. The extensions are looked for after `.COM .EXE .BAT`, in each directory of `PATH` too, in any case; empty entries are skipped. A program found so is not itself run that way, so no entry can loop. A name with another extension, such as `X.BAS` without an entry, is no command, as in MS-DOS 5 (tested side by side) |
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X`. Lines are read through `DOSKEY` when it is there. **Different:** in `a | b`, when a's redirection fails, b and the deletion of the pipe file still run (two `File not found` more) |
 | `CHCP`, `TRUENAME`, `/?` on commands | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
@@ -279,6 +280,23 @@ whole piece. The count returned is too small on both.
 | Critical errors | **same** answers: `Abort, Retry, Ignore, Fail?`, Ignore only when DOS allows it. Worded more shortly: `Write protected`, `Not ready`, else `Disk error, drive B` (MS-DOS: `Data error reading drive B` and the like) |
 
 The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
+
+How COMMAND finds what a line names, as MS-DOS 5 does, plus `EXECUTEWITH`:
+
+1. `A:` alone changes the drive.
+2. An internal command, also with `\` or `.` right after it (`CD\DOS`,
+   `CD..`, `ECHO.`); with a drive or an extension (`C:DIR`, `\DIR`,
+   `DIR.COM`) it is a file.
+3. A name with `*` or `?` is no command.
+4. A name with a drive or `\` is looked for only there. Otherwise in the
+   current directory first, then in each directory of `PATH`, in order.
+5. In each directory, a name typed with its extension is that file:
+   `.COM`, `.EXE`, `.BAT`, or one of `EXECUTEWITH`; other extensions are no
+   command. Without one: `NAME.COM`, `NAME.EXE`, `NAME.BAT`, then `NAME.EXT`
+   for each entry of `EXECUTEWITH` in the order listed. The first that
+   exists runs, so `X.COM` in `PATH`'s last directory still loses to `X.LUA`
+   in the current one.
+6. Nothing found: `Bad command or file name`.
 
 ## Programs
 

@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Distribution disks: LionsDOS on 360 KB, 720 KB, 1.2 MB and 1.44 MB diskettes.
 
-Each disk holds everything and starts by itself. Run "make" first.
+Each disk holds everything and starts by itself, but for 360 KB: there our
+own additional tools go on a second disk, which only holds files. Run "make"
+first; LUA.EXE ("make lua", Open Watcom) is left out when it is not built.
 """
 import argparse, pathlib, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -17,8 +19,10 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "less.com",       # LESS: on the extra tools disk, once there are several
          "xms.kmd", "loadmod.com", "setup.com"]
+TOOLS = ["less.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
+OPTIONAL = {"lua.exe"}
+SPLIT = {"360"}                         # formats too small for both
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
 README = """LionsDOS {version} (build {build})
@@ -52,15 +56,33 @@ On this disk
   PRINT.COM     print files while you work    DEBUG.COM   look into programs and memory
   EXE2BIN.COM   an .EXE file to a .COM or binary image
   KEYB.COM      keyboard layouts US, UK, GR, FR (from KEYBOARD.SYS): KEYB GR
-  LESS.COM      look through a text, / searches (ours, not in MS-DOS)
-  XMS.KMD       extended memory and DOS=HIGH on a 286 or later, for
+{tools}  XMS.KMD       extended memory and DOS=HIGH on a 286 or later, for
                 CONFIG.SYS: MODULE=XMS.KMD (ours, MS-DOS has HIMEM.SYS)
   LOADMOD.COM   load, list and unload kernel modules (ours)
   SETUP.COM     put LionsDOS on the hard disk
 
 To put LionsDOS on a hard disk, start from this disk and type SETUP. It
 partitions and formats the disk if it has to (asking first), puts the system
-on it and the files in C:\\DOS.
+on it and the files in C:\\DOS.{more}
+"""
+
+TOOLS_TEXT = {
+    "less.com": "  LESS.COM      look through a text, / searches (ours, not in MS-DOS)\n",
+    "lua.exe": "  LUA.EXE       the Lua 5.5 language, for scripts (ours, not in MS-DOS)\n",
+}
+
+TOOLS_README = """LionsDOS {version} (build {build}): additional tools
+
+The tools of ours that do not fit on the 360 KB system disk. Copy them where
+you like, C:\\DOS for instance. Free software: see COPYING.TXT.{source}
+
+{tools}{lua}"""
+
+LUA_TEXT = """
+LUA.EXE runs Lua scripts: LUA SCRIPT.LUA, or LUA alone to type Lua lines.
+It may use 256 KB; a string or table part has at most 32 KB. To run scripts
+by their name, as SCRIPT, put into AUTOEXEC.BAT:
+  SET EXECUTEWITH=LUA,C:\\DOS\\LUA.EXE
 """
 
 
@@ -90,22 +112,44 @@ def make(out_dir, source=SOURCE, formats=FORMATS):
     ver, build_id = version()
     texts = out_dir / ".texts"
     texts.mkdir(exist_ok=True)
-    readme = texts / "README.TXT"
-    readme.write_bytes(dos_text(README.format(
-        version=ver, build=build_id, source=f"\nIts source code: {source}" if source else "")))
-    copying = texts / "COPYING.TXT"
-    copying.write_bytes(dos_text((ROOT / "LICENSE").read_text()))
-    missing = [f for f in FILES if not (B / f).exists()]
+    src = f"\nIts source code: {source}" if source else ""
+    missing = [f for f in FILES + TOOLS if not (B / f).exists() and f not in OPTIONAL]
     if missing:
         raise SystemExit(f"not built: {', '.join(missing)} (run make)")
-    files = [(B / f, f.upper()) for f in FILES] + [(readme, "README.TXT"), (copying, "COPYING.TXT")]
+    tools = [f for f in TOOLS if (B / f).exists()]
+    tools_text = "".join(TOOLS_TEXT[f] for f in tools)
+    copying = texts / "COPYING.TXT"
+    copying.write_bytes(dos_text((ROOT / "LICENSE").read_text()))
+
+    def readme(name, text):
+        path = texts / name
+        path.write_bytes(dos_text(text))
+        return path, "README.TXT"
+    whole = readme("whole", README.format(version=ver, build=build_id, source=src,
+                                          tools=tools_text, more=""))
+    first = readme("first", README.format(
+        version=ver, build=build_id, source=src, tools="", more="\n\nThe second disk holds "
+        "additional tools of ours: " + ", ".join(f.upper() for f in tools) + "."))
+    second = readme("second", TOOLS_README.format(version=ver, build=build_id, source=src,
+                                                  tools=tools_text,
+                                                  lua=LUA_TEXT if "lua.exe" in tools else ""))
+    system = [(B / f, f.upper()) for f in FILES] + [(copying, "COPYING.TXT")]
+    extra = [(B / f, f.upper()) for f in tools]
     disks = []
     for fmt in formats:
+        split = fmt in SPLIT
         img = out_dir / f"lionsdos-{ver}-{fmt}k.img"
         img.unlink(missing_ok=True)
-        vol = build(img, fmt, B / "boot.bin", B / "mbr.bin", files)
+        vol = build(img, fmt, B / "boot.bin", B / "mbr.bin",
+                    system + ([first] if split else extra + [whole]))
         mt("mlabel", vol, "::LIONSDOS")
         disks.append(img)
+        if split:
+            img = out_dir / f"lionsdos-{ver}-{fmt}k-tools.img"
+            img.unlink(missing_ok=True)
+            vol = build(img, fmt, B / "boot.bin", B / "mbr.bin", extra + [second, (copying, "COPYING.TXT")])
+            mt("mlabel", vol, "::LIONSTOOLS")
+            disks.append(img)
     for path in texts.iterdir():
         path.unlink()
     texts.rmdir()
@@ -121,4 +165,5 @@ if __name__ == "__main__":
         listing = subprocess.run(["mdir", "-i", str(disk), "::"], check=True,
                                  capture_output=True, text=True).stdout
         free = listing.strip().splitlines()[-1].strip()
-        print(f"{disk}  ({FORMATS[disk.stem.rsplit('-', 1)[1][:-1]]}, {free})")
+        fmt = disk.stem.removesuffix("-tools").rsplit("-", 1)[1][:-1]
+        print(f"{disk}  ({FORMATS[fmt]}, {free})")

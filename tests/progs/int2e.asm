@@ -1,15 +1,21 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; Hands its command line to the primary shell through INT 2Eh, then shows
 ; AX and whether its own state came through: its DTA, a handle it opened,
-; its PSP and its INT 23h.
+; its PSP and its INT 23h. "INT2E *line": keeps all memory, COMMAND's
+; transient part's too, so the shell must refuse.
         cpu     8086
         org     0x100
 
 start:  mov     sp, stack_top
+        cmp     byte [0x82], '*'
+        jne     .shrink
+        mov     byte [0x82], ' '
+        jmp     short .kept
+.shrink:
         mov     bx, (prog_end - $$ + 0x100 + 15) / 16
         mov     ah, 0x4A
         int     0x21
-        mov     dx, mydta
+.kept:  mov     dx, mydta
         mov     ah, 0x1A
         int     0x21
         mov     bx, 1                   ; a handle of our own: a copy of

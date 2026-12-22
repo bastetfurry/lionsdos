@@ -12,6 +12,7 @@ w_on:           db 'ON', 0
 w_off:          db 'OFF', 0
 w_exts:         db '.COM', 0, '.EXE', 0, '.BAT', 0, 0
 e_path:         db 'PATH', 0
+e_with:         db 'EXECUTEWITH', 0
 e_prompt:       db 'PROMPT', 0
 e_temp:         db 'TEMP', 0
 m_autoexec:     db '\AUTOEXEC.BAT'
