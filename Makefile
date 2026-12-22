@@ -1,7 +1,7 @@
 NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
-	$(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com \
+	$(B)/ansi.sys $(B)/emsdisk.sys $(B)/mem.com $(B)/fdisk.com \
 	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/setup.com
 
 .DELETE_ON_ERROR:
@@ -14,6 +14,7 @@ $(B)/lionsdos.sys: kernel/lionsdos.asm $(wildcard kernel/*)
 $(B)/command.com: command/command.asm $(wildcard command/*)
 $(B)/bootpay.bin: tests/bootpay.asm
 $(B)/ansi.sys: drivers/ansi.asm
+$(B)/emsdisk.sys: drivers/emsdisk.asm
 $(B)/mem.com: utils/mem.asm
 $(B)/fdisk.com: utils/fdisk.asm utils/lib.inc kernel/partscan.inc $(B)/mbr.bin
 $(B)/format.com: utils/format.asm utils/lib.inc utils/system.inc $(B)/boot.bin
@@ -61,7 +62,7 @@ PROGS := $(B)/core.bin $(B)/write.bin $(B)/fcb.bin $(B)/child.bin $(B)/hostile.b
 $(PROGS): $(B)/%.bin: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
+$(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com: $(B)/%.com: tests/progs/%.asm tests/progs/log.inc | $(B)
 	$(NASM) -f bin -I tests/progs/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/kmdtest.kmd: tests/progs/kmdtest.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
@@ -157,12 +158,13 @@ SUITES := tests/test_boot.py \
 	tests/test_modules.py \
 	tests/test_umb.py \
 	tests/test_xms.py \
+	tests/test_ems.py \
 	tests/test_setup.py \
 	tests/test_lua.py
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/xms.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
@@ -200,6 +202,11 @@ web: all $(B)/web/xtweb.js $(CTMOUSE)
 	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(ANSI),--ansi) $(if $(TURBO),--turbo) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
 
 # Distribution disks: 360k, 720k, 1200k, 1440k [SOURCE=where the source is]
+# A diskette that tests EMSDISK.SYS with an EMS board's EMM, for 86Box or a
+# real PC: EMM="LTEMM.EXE /p:D000" FORMAT=720, see tools/mkemstest.py
+emstest-disk: $(BINS) $(B)/emstest.com
+	python3 tools/mkemstest.py -o $(B)/emstest.img $(if $(FORMAT),-f $(FORMAT)) $(if $(EMM),--emm "$(EMM)")
+
 dist: $(BINS) $(B)/keyboard.sys
 	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
 
@@ -210,4 +217,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: all test run emu web dist test-web clean trace lua FORCE
+.PHONY: emstest-disk all test run emu web dist test-web clean trace lua FORCE

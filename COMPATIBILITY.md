@@ -18,7 +18,8 @@ the test suite.
 
 Ordered by how much it seems to matter for games and the programs we want to run.
 
-1. **More drivers of our own.** `ANSI.SYS` and `XMS.KMD` (for `HIMEM`) exist.
+1. **More drivers of our own.** `ANSI.SYS`, `XMS.KMD` (for `HIMEM`) and `EMSDISK.SYS` (for
+   `RAMDRIVE /A`) exist.
    Microsoft's `EMM386` and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
    `DOS=HIGH`, `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
@@ -186,6 +187,20 @@ Our own driver, `ANSI.SYS` (2.8 KB, Microsoft's takes 4.2): **same** screen, cur
 keys and answers for the 83 cases in `tests/progs/ansi.asm`, also with
 `/X`. `/K` and `/L` are accepted; `/L` does nothing. Not compared: screens of 43
 and 50 lines, monochrome, redefining the extra keys of 101-key keyboards.
+
+`EMSDISK.SYS`, an **extension** of ours: a RAM disk in expanded memory,
+`DEVICE=EMSDISK.SYS [KB]` (16 to 32752, 64 without it, in pages of 16 KB).
+It takes only those pages from the EMM; the rest of the EMS stays free for
+programs. Any EMM of LIM EMS 3.2 or later. Laid out as `RAMDRIVE.SYS /A`
+(one FAT, 64 root entries, clusters as large as FAT12 needs), labelled
+`EMSDISK`. A program may keep its own pages in the page frame, its file
+buffer there too: for each sector the mapping is saved, the disk's page
+mapped where the buffer is not, and the mapping put back. Tested on LionsDOS
+and MS-DOS 5 with `EMM386.EXE`, against `RAMDRIVE /A`: a program's pages
+and data in the frame stay as they were, files, CHKDSK (also MS-DOS's, at
+8 MB), the messages. On 86Box with the Lo-tech EMS board and its
+`LTEMM.EXE` (EMS 4.0, frame at E000h): all of `tools/mkemstest.py`'s tests
+(`make emstest-disk`). 483 bytes in memory (RAMDRIVE: 1.2 KB).
 
 ## External commands
 

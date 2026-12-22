@@ -301,7 +301,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
      under 1 KB, as c't's German keyboard driver once was), never all of them.
      The major layouts first (US, German, UK, French, ...). (*done*: US UK GR
      FR, 437 and 850, 1 KB; more layouts go into `tools/keyboard.py`)
-   Drivers: `ANSI.SYS` (*done*), then `RAMDRIVE SMARTDRV HIMEM EMM386 DRIVER
+   Drivers: `ANSI.SYS` (*done*), `XMS.KMD` for HIMEM (*done*), `EMSDISK.SYS`
+   for `RAMDRIVE /A` (*done*), then `RAMDRIVE SMARTDRV EMM386 DRIVER
    PRINTER DISPLAY`.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
    wanted (a packet driver interface, file sharing, then `SHARE` for real).

@@ -19,7 +19,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "xms.kmd", "loadmod.com", "setup.com"]
+         "xms.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
 TOOLS = ["less.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
@@ -58,6 +58,8 @@ On this disk
   KEYB.COM      keyboard layouts US, UK, GR, FR (from KEYBOARD.SYS): KEYB GR
 {tools}  XMS.KMD       extended memory and DOS=HIGH on a 286 or later, for
                 CONFIG.SYS: MODULE=XMS.KMD (ours, MS-DOS has HIMEM.SYS)
+  EMSDISK.SYS   a RAM disk in EMS (expanded memory), the rest of it stays
+                free for programs: DEVICE=EMSDISK.SYS 512 (KB; ours)
   LOADMOD.COM   load, list and unload kernel modules (ours)
   SETUP.COM     put LionsDOS on the hard disk
 
