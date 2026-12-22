@@ -238,7 +238,8 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
 The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
-4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program about 610 KB. The rest sits
+4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 606 KB on an XT
+(docs/MEMORYLAYOUT.md). The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and
 it is loaded again from `COMSPEC`. So commands cost programs no memory.
 
