@@ -9,6 +9,9 @@ from vm import XT, XT_BIN
 
 XMS = "MODULE=A:\\XMS.KMD\n"
 TOOLS = [B / "xms.kmd", B / "xmstest.com", B / "mem.com", B / "loadmod.com"]
+FILEWORK = ["copy a:*.* .", "md d1", "md d1\\d2", "a:xcopy *.* d1\\d2", "a:xcopy d1 d3\\ /s",
+            "a:fc /b a:xcopy.com d3\\d2\\xcopy.com", "a:fc /b a:command.com d1\\d2\\command.com",
+            "del d3\\d2\\*.com", "a:chkdsk"]
 
 
 @unittest.skipUnless(HAVE, "no MS-DOS 5 with HIMEM.SYS")
@@ -45,6 +48,31 @@ class Xms(unittest.TestCase):
         self.assertIn("free, 623 KB\n", got[0])
         self.assertEqual(got[1], "XMS is in use")
         self.assertRegex(got[2], r"\nXMS       [0-9A-F]{4}    512$")
+
+    def buffers(self, config):
+        """MEM /V, then much work for few buffers here: copied, compared,
+        deleted, checked."""
+        tools = TOOLS + [B / "xcopy.com", B / "fc.com", B / "chkdsk.com"]
+        got = run("ours", config, ["a:mem /v"] + FILEWORK, tools)
+        self.assertEqual(got[6].count("FC: no differences encountered"), 1, got[6])
+        self.assertEqual(got[7].count("FC: no differences encountered"), 1, got[7])
+        self.assertIn("    4096 bytes in 4 directories\n", got[9])
+        self.assertIn("    525312 bytes in 37 user files\n", got[9])
+        self.assertIn("       196 available allocation units on disk\n", got[9])
+        return got[0]
+
+    def test_buffers_hma(self):
+        """BUFFERS=20,,HMA (ours): two buffers here, 18 in the HMA behind DOS
+        and HIMEM's functions. 4 KB more than DOS=HIGH alone gives."""
+        got = self.buffers(XMS + "DOS=HIGH\nBUFFERS=20,,HMA\n")
+        self.assertIn("\n     1184  BUFFERS=20, 18 of them in the HMA\n", got)
+        self.assertIn("free, 627 KB\n", got)
+
+    def test_buffers_block(self):
+        """Without the HMA in a block of their own, as one of MS-DOS's."""
+        got = self.buffers("BUFFERS=20,4,HMA\n")
+        self.assertIn("\n     1184  BUFFERS=20, 18 of them in a block of their own\n", got)
+        self.assertIn("\n     9248  BUFFERS=\n", got)
 
     def test_loadmod(self):
         """Loaded and unloaded again at the prompt; one XMS only."""

@@ -128,6 +128,7 @@ init:
         mov     al, 2
         call    i_parse
         call    i_unpark
+        call    i_farbufs
         ; a driver may have taught INT 13h to use a second floppy drive
         int     0x11
         test    al, 0xC0                ; drives - 1 in bits 6 and 7
@@ -297,12 +298,25 @@ i_layout:
         mov     [bufs], di
         mov     al, [cs:i_buffers]
         xor     ah, ah
-        mov     [lol_bufs], ax
         mov     cx, ax
-.buf:   mov     byte [di], 0xFF
+.buf:   mov     byte [di], 0xFF         ; a table entry for each
         add     di, 8
         loop    .buf
-        mov     [bufs_end], di
+        cmp     byte [cs:i_bufhma], 0   ; BUFFERS=n,,HMA: data for two here,
+        je      .low                    ; i_farbufs places the others
+        cmp     ax, 2
+        jbe     .low
+        mov     al, 2
+.low:   mov     [lol_bufs], ax
+        mov     bx, ax
+        shl     bx, 1
+        shl     bx, 1
+        shl     bx, 1
+        add     bx, [bufs]
+        mov     [bufs_low], bx
+        mov     [bufs_end], bx
+        mov     word [far_n], 0
+        mov     byte [far_hma], 0
         mov     bx, ax
         mov     cl, 5
         shl     bx, cl

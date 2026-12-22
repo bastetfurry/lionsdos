@@ -116,6 +116,20 @@ class Upper(unittest.TestCase):
                 screen = vm.wait_for("A:\\>")
         self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen), ["3: bad value"])
 
+    def test_buffers(self):
+        """BUFFERS=n[,m][,HMA]: n 1-99, m 0-8, HMA (ours) the third."""
+        config = ("BUFFERS=20,9\nBUFFERS=20,HMA\nBUFFERS=20,,XMS\nBUFFERS=20,4,HMA x\n"
+                  "BUFFERS=20 , 4 , hma\nBUFFERS=30,\nBUFFERS=0\nBUFFERS=100\n"
+                  "BUFFERS=15,8 ; comment\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            img = config_disk(tmp, config, "@echo off\nmem /v | find \"BUFFERS\"\necho END\n",
+                              ["mem.com", "find.com"])
+            with VM(str(img)) as vm:
+                screen = vm.wait_for("END")
+        self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen),
+                         [f"{n}: bad value" for n in (1, 2, 3, 4, 7, 8)])
+        self.assertIn("\n     7800  BUFFERS=15, 520 each\n", screen)
+
 
 def config_disk(tmp, config, batch, files):
     """Our diskette with CONFIG.SYS, AUTOEXEC.BAT and files."""
@@ -192,6 +206,15 @@ class Probe(unittest.TestCase):
         self.assertLess(low, 4000)                      # data only
         self.assertGreater(up, 15000)                   # the code
         self.assertIn("free, 624 KB\n", screen)
+
+    @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
+    def test_xt_buffers(self):
+        """BUFFERS=20,,HMA on an XT: no HMA, so behind the code up there."""
+        screen = self.boot("DOS=HIGH\nUMB=D000-EFFF\nBUFFERS=20,,HMA\n", True,
+                           self.HIGH.replace('find "LIONSDOS"', 'find "S"'))
+        self.works(screen)
+        self.assertRegex(screen, r"\n +\d+  LIONSDOS.SYS\n +9248  BUFFERS=\n")
+        self.assertIn("free, 628 KB\n", screen)
 
     def test_qemu_high(self):
         """Memory a driver brings: the code waits for it at the end of

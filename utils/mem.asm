@@ -136,6 +136,9 @@ settings:
         add     bx, 2
         cmp     bx, 0x16
         jb      .away
+        call    farbytes                ; buffers elsewhere are not in it
+        add     [rest], ax
+        adc     [rest + 2], dx
         mov     ax, [rest]
         mov     dx, [rest + 2]
         mov     si, t_kernel
@@ -150,14 +153,33 @@ settings:
         call    small
         mov     ax, [es:0x10]
         call    each
+        call    farbytes
+        mov     cx, ax
+        mov     bx, dx
         mov     ax, [buffers]
         mul     word [es:0x12]
+        sub     ax, cx
+        sbb     dx, bx
         mov     si, t_buffers
         call    line32
         mov     ax, [buffers]
         call    small
+        mov     ax, [es:0x18]
+        or      ax, ax
+        jnz     .far
         mov     ax, [es:0x12]
         call    each
+        jmp     short .drives
+.far:   mov     si, t_gap               ; BUFFERS=n,,HMA
+        call    puts_si
+        call    small
+        mov     si, t_farhma
+        cmp     byte [es:0x1A], 0
+        jne     .where
+        mov     si, t_farblock
+.where: call    puts_si
+        call    nl
+.drives:
         mov     ax, [drives]
         mul     word [es:0x14]
         mov     si, t_drives
@@ -195,6 +217,12 @@ settings:
         mov     si, t_wasted
         call    puts_si
 .nl:    jmp     nl
+
+; DX:AX = bytes of the buffers that are not with the kernel (BUFFERS=n,,HMA)
+farbytes:
+        mov     ax, 512
+        mul     word [es:0x18]
+        ret
 
 each:   push    ax                      ; "   59 each", and the next line
         mov     si, t_gap
@@ -635,6 +663,8 @@ t_buffers:      db '  BUFFERS=', 0
 t_drives:       db '  LASTDRIVE=', 0
 t_gap:          db ', ', 0
 t_each:         db ' each', 0
+t_farhma:       db ' of them in the HMA', 0
+t_farblock:     db ' of them in a block of their own', 0
 t_unused:       db '; unused: ', 0
 t_equals:       db ' = ', 0
 t_wasted:       db ' bytes wasted', 0

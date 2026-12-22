@@ -12,9 +12,9 @@ comparison, with the same `MEM`. `CONFIG.SYS` defaults: `FILES=20`,
 | Bytes | What | Notes |
 |---:|---|---|
 | 1536 | interrupt vectors, BIOS data, DOS communication area | 0000:0000 up to 0060:0000 |
-| 22068 | `LIONSDOS.SYS`: data 3428, code 18640 | with `DOS=HIGH` only the 3428 bytes of data stay here |
+| 22260 | `LIONSDOS.SYS`: data 3444, code 18816 | with `DOS=HIGH` only the 3444 bytes of data stay here |
 | 1180 | `FILES=20`, 59 each | |
-| 5200 | `BUFFERS=10`, 520 each | low even with `DOS=HIGH` (MS-DOS 5 puts its buffers in the HMA) |
+| 5200 | `BUFFERS=10`, 520 each | 512 bytes of data and 8 for the table; `BUFFERS=10,,HMA` keeps the data of two here |
 | 1120 | `LASTDRIVE=H`, 140 each | |
 | 944 | other DOS tables | what `MEM` shows as "system" |
 | | drivers and modules | `DEVICE=` and `MODULE=`, such as `XMS.KMD`: 2032 bytes, 528 with `DOS=HIGH` |
@@ -31,11 +31,12 @@ QEMU, 639 KB (its BIOS keeps 1 KB at the top):
 
 | `CONFIG.SYS` | LionsDOS | MS-DOS 5 |
 |---|---:|---:|
-| nothing | 620528 bytes, 605 KB | 592384, 578 KB |
-| an XMS driver (`MODULE=XMS.KMD`; `HIMEM.SYS` for MS-DOS) | 618496, 604 KB | 589216, 575 KB |
-| the same and `DOS=HIGH` | 638640, 623 KB | 637632, 622 KB |
-| the same, upper memory and `DOS=HIGH,UMB` | 638624, 623 KB, and 79 KB upper memory free | 629200, 614 KB, and 79 KB upper memory free (`EMM386.EXE` stays low) |
-| `DOS=HIGH` without an XMS driver | 620512, 605 KB: the kernel's code stays low | |
+| nothing | 620336 bytes, 605 KB | 592384, 578 KB |
+| an XMS driver (`MODULE=XMS.KMD`; `HIMEM.SYS` for MS-DOS) | 618304, 603 KB | 589216, 575 KB |
+| the same and `DOS=HIGH` | 638624, 623 KB | 637632, 622 KB |
+| the same and `BUFFERS=10,,HMA` (ours) | 642720, 627 KB | |
+| the same, upper memory and `DOS=HIGH,UMB` | 638608, 623 KB, and 79 KB upper memory free | 629200, 614 KB, and 79 KB upper memory free (`EMM386.EXE` stays low) |
+| `DOS=HIGH` without an XMS driver | 620320, 605 KB: the kernel's code stays low | |
 
 Upper memory came from `PAM.SYS` and `UMB=CC00-DFFF` for LionsDOS, and
 from `EMM386.EXE NOEMS` for MS-DOS 5.
@@ -44,15 +45,16 @@ IBM XT with 640 KB:
 
 | `CONFIG.SYS` | LionsDOS |
 |---|---:|
-| nothing | 621216 bytes, 606 KB |
-| `DOS=HIGH` (no upper memory, no HMA on an 8088) | 621200, 606 KB: the code stays low, in a block of its own |
-| `UMB=D000-EFFF`, a memory card there | 621200, 606 KB, and 127 KB upper memory free |
-| `DOS=HIGH` and `UMB=D000-EFFF` | 639840, 624 KB: the kernel's code (18656 bytes) in upper memory, 109 KB of it left |
+| nothing | 621024 bytes, 606 KB |
+| `DOS=HIGH` (no upper memory, no HMA on an 8088) | 621008, 606 KB: the code stays low, in a block of its own |
+| `UMB=D000-EFFF`, a memory card there | 621008, 606 KB, and 127 KB upper memory free |
+| `DOS=HIGH` and `UMB=D000-EFFF` | 639824, 624 KB: the kernel's code (18832 bytes with its header) in upper memory, 109 KB of it left |
+| the same and `BUFFERS=10,,HMA` | 643920, 628 KB: 8 buffers (4128 bytes) up there too, 105 KB left |
 
 ## DOS=HIGH: where the kernel's code goes
 
 The kernel's code is never written to once it is set up, so it can move.
-Only its data, 3428 bytes, has to stay low. With `DOS=HIGH` the kernel
+Only its data, 3444 bytes, has to stay low. With `DOS=HIGH` the kernel
 tries these places in order:
 
 1. The first upper block of `UMB=` that has room for it, when that block is
@@ -63,20 +65,40 @@ tries these places in order:
 3. Upper memory that a driver made usable, such as `UMB=` behind `PAM.SYS`.
 4. Low memory, in a block of its own behind the drivers.
 
+## BUFFERS=n,,HMA
+
+An **extension** of ours. `BUFFERS=n[,m][,HMA]`: n from 1 to 99, m the
+read-ahead of MS-DOS (0 to 8, accepted and ignored), `HMA` at the end. For
+the default read-ahead write `BUFFERS=20,,HMA`.
+
+With `HMA`, two buffers keep their data low and the others go into the HMA
+behind DOS, as many as fit. Their table entries, 8 bytes each, stay low. The
+kernel reads and writes a sector only through a low buffer, so the ones in
+the HMA are a second level: one that is needed is swapped with a low one,
+512 bytes copied, which is still much faster than the disk.
+
+Without the HMA (no `DOS=HIGH`, no XMS driver, an XT) they go into a
+block of their own: in upper memory if there is room, below 640 KB
+otherwise. `MEM /V` shows such a block as `BUFFERS=`. If there is no room
+at all, only the two low ones are kept.
+
+`MEM /V` shows the split, for example
+`1104  BUFFERS=10, 8 of them in the HMA`.
+
 ## The HMA with DOS=HIGH
 
 | Address | What |
 |---|---|
 | FFFF:0010 | start of the HMA (1 MB) |
 | FFFF:00D0 | the jump used by CALL 5 programs |
-| FFFF:00E0 | the kernel's code, 18640 bytes |
+| FFFF:00E0 | the kernel's code, 18816 bytes |
 | behind it | `XMS.KMD`'s functions, 1760 bytes; 512 bytes of it stay low |
-| FFFF:4F90 | free: 45168 bytes, 44 KB |
+| FFFF:5040 | free: 45000 bytes, 43 KB |
+
+With `BUFFERS=10,,HMA` eight buffers follow at FFFF:5040, and 40896 bytes
+are left from FFFF:6040.
 
 Other programs ask for the free part with INT 2Fh AX=4A01h and take it with
 AX=4A02h, as on MS-DOS 5. With `HIMEM.SYS` and `DOS=HIGH`, MS-DOS 5 leaves
 15568 bytes of the HMA free, because its `BUFFERS` live there: with
 `BUFFERS=40` only 2272 bytes are left.
-
-Not yet: our `BUFFERS` could also go into the HMA. That would free another
-5 KB below 640 KB with the defaults.

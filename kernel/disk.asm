@@ -378,7 +378,10 @@ mount:
 
 ; ---- buffers -----------------------------------------------------------
 ; The table at [bufs] holds drive (FF = free), sector and time of last use; data
-; of entry n is at segment [buf_seg] + n * 32.
+; of entry n is at segment [buf_seg] + n * 32. With BUFFERS=n,,HMA the entries
+; from [bufs_low] on have theirs at [far_seg]:[far_off] + n * 512, in the HMA,
+; where ES:0 cannot point: they are a second level. getbuf swaps one of them
+; with a buffer here before it is used.
 
 ; Get sector DX:AX of [dpb]. Returns ES:0 = data; carry and AX on failure.
 ; Keeps all other registers.
@@ -414,7 +417,14 @@ getbuf: push    bx
         mov     ax, [bx + 2]
         jmp     short .ok
 .hit:   push    ax
-        call    touch
+        cmp     bx, [bufs_low]
+        jb      .here
+        mov     si, bx                  ; from the second level: swapped
+        mov     di, [bufs_low]          ; with the oldest here
+        mov     bx, [bufs]
+        call    lru
+        call    swapbuf
+.here:  call    touch
         pop     ax
 .ok:    clc
 .out:   pop     di
@@ -423,26 +433,26 @@ getbuf: push    bx
         pop     bx
         ret
 
-; Take the least recently used buffer. Returns BX = entry, ES = data.
+; Take the least recently used buffer. Returns BX = entry, ES = data. What
+; it held goes to the second level, if there is one, and what was oldest
+; there is written.
 newbuf: push    si
-        push    dx
-        mov     si, [bufs]
-        mov     bx, si
-        xor     dx, dx                  ; greatest age so far
-.next:  cmp     byte [si], 0xFF
-        je      .free
-        mov     ax, [buf_clock]
-        sub     ax, [si + 6]
-        cmp     ax, dx
-        jb      .young
-        mov     dx, ax
-        mov     bx, si
-.young: add     si, 8
-        cmp     si, [bufs_end]
-        jb      .next
-        jmp     short .take
-.free:  mov     bx, si
-.take:  pop     dx
+        push    di
+        mov     bx, [bufs]
+        mov     di, [bufs_low]
+        call    lru
+        cmp     byte [bx], 0xFF
+        je      .take
+        mov     di, [bufs_end]
+        cmp     di, [bufs_low]
+        je      .take
+        push    bx
+        mov     bx, [bufs_low]
+        call    lru
+        mov     si, bx
+        pop     bx
+        call    swapbuf
+.take:  pop     di
         pop     si
         call    flushbuf
         mov     word [bx], 0x00FF       ; free, unchanged
@@ -455,6 +465,82 @@ touch:  inc     word [buf_clock]
         shl     ax, 1
         add     ax, [buf_seg]
         mov     es, ax
+        ret
+
+; BX = the least recently used entry from BX to DI, a free one first. Keeps
+; all else.
+lru:    push    ax
+        push    cx
+        push    si
+        mov     si, bx
+        xor     cx, cx                  ; greatest age so far
+.next:  cmp     byte [si], 0xFF
+        je      .free
+        mov     ax, [buf_clock]
+        sub     ax, [si + 6]
+        cmp     ax, cx
+        jb      .young
+        mov     cx, ax
+        mov     bx, si
+.young: add     si, 8
+        cmp     si, di
+        jb      .next
+        jmp     short .out
+.free:  mov     bx, si
+.out:   pop     si
+        pop     cx
+        pop     ax
+        ret
+
+; Swap entry BX, here, with SI of the second level: table and data. Keeps
+; all registers and flags.
+swapbuf:
+        pushf
+        push    ax
+        push    cx
+        push    si
+        push    di
+        push    ds
+        push    es
+        mov     di, bx
+        mov     cx, 4
+.table: mov     ax, [di]
+        xchg    ax, [si]
+        mov     [di], ax
+        inc     di
+        inc     di
+        inc     si
+        inc     si
+        loop    .table
+        sub     si, 8
+        mov     ax, si                  ; ES:DI = the data there
+        sub     ax, [bufs_low]
+        mov     cl, 6
+        shl     ax, cl
+        add     ax, [far_off]
+        mov     di, ax
+        mov     es, [far_seg]
+        mov     ax, bx                  ; DS:SI = here
+        sub     ax, [bufs]
+        shl     ax, 1
+        shl     ax, 1
+        add     ax, [buf_seg]
+        mov     ds, ax
+        xor     si, si
+        mov     cx, 256
+.data:  lodsw
+        xchg    ax, [es:di]
+        mov     [si - 2], ax
+        inc     di
+        inc     di
+        loop    .data
+        pop     es
+        pop     ds
+        pop     di
+        pop     si
+        pop     cx
+        pop     ax
+        popf
         ret
 
 ; Forget the buffers of drive DI = DPB

@@ -27,8 +27,20 @@ flushbuf:
         cmp     byte [bx], 0xFF
         je      .clean
         cmp     byte [bx + 1], 0
-        jne     .write
+        jne     .changed
 .clean: clc
+        ret
+.changed:
+        cmp     bx, [bufs_low]
+        jb      .write
+        push    si                      ; of the second level: written from
+        mov     si, bx                  ; the first buffer here, which gets
+        mov     bx, [bufs]              ; its own back afterwards
+        call    swapbuf
+        call    flushbuf
+        call    swapbuf
+        mov     bx, si
+        pop     si
         ret
 .write: push    cx
         push    dx

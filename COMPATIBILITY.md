@@ -156,7 +156,7 @@ The letter in use is kept at 0000:0504, as in MS-DOS.
 |---|---|
 | `DEVICE` | **same**: what a driver is told, several drivers in one file, replacing `CON`, RAM disks |
 | `FILES` (8-255) | **same**, but never fewer than 20 |
-| `BUFFERS` (1-99) | **same**; the read-ahead number is ignored |
+| `BUFFERS` (1-99) | **same**; the read-ahead number (0-8) is ignored. **Extension:** `BUFFERS=n,,HMA` or `BUFFERS=n,m,HMA` keeps two buffers below 640 KB and puts the others into the HMA, or without it into a block of their own, in upper memory if it fits (docs/MEMORYLAYOUT.md) |
 | `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 140 bytes per letter |
 | `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
 | `BREAK` | partly: stored, no effect |

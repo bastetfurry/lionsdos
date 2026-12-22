@@ -216,6 +216,8 @@ i_fail: cmp     byte [i_pass], 2
         jne     i_ignore
         jmp     i_error
 
+; BUFFERS=n[,m][,HMA]: n of 1-99; m, read-ahead, 0-8 and ignored. HMA (ours):
+; all but two in the HMA, see i_farbufs
 i_dobuffers:
         cmp     bl, 3
         je      i_ignore
@@ -226,7 +228,44 @@ i_dobuffers:
         jae     i_badvalue
         inc     al
         mov     [i_buffers], al
-        ret
+        mov     byte [i_bufhma], 0
+        call    .blank
+        cmp     al, ','
+        jne     .end
+        inc     si
+        call    .blank
+        cmp     al, ','                 ; n,,HMA
+        je      .third
+        cmp     al, 13                  ; n,
+        je      .ret
+        call    i_number
+        jc      i_badvalue
+        cmp     al, 8
+        ja      i_badvalue
+        call    .blank
+        cmp     al, ','
+        jne     .end
+.third: inc     si
+        call    .blank
+        cmp     word [si], 'HM'
+        jne     i_badvalue
+        cmp     byte [si + 2], 'A'
+        jne     i_badvalue
+        add     si, 3
+        mov     byte [i_bufhma], 1
+        call    .blank
+.end:   cmp     al, 13
+        je      .ret
+        cmp     al, ';'
+        jne     i_badvalue
+.ret:   ret
+.blank: mov     al, [si]                ; AL = the next one that is no blank
+        cmp     al, ' '
+        je      .skip
+        cmp     al, 9
+        jne     .ret
+.skip:  inc     si
+        jmp     .blank
 
 i_dolastdrive:
         cmp     bl, 3
@@ -1120,6 +1159,87 @@ i_unpark:
         pop     es
 .ret:   ret
 
+; BUFFERS=n,,HMA, after i_unpark: i_layout made two of them, the rest go into
+; the HMA behind DOS, as many as fit. Without the HMA into a block of DOS's
+; of their own, in upper memory if it fits there, named as MS-DOS names its
+; tables: SD, and B for buffers inside. No room at all: two it is.
+i_farbufs:
+        push    es
+        mov     ax, DOSSEG
+        mov     es, ax
+        mov     al, [i_buffers]
+        xor     ah, ah
+        sub     ax, [es:lol_bufs]       ; AX = how many more
+        jbe     .ret
+        cmp     byte [es:in_hma], 0
+        je      .block
+        mov     di, [es:hma_next]
+        or      di, di
+        jz      .block
+        mov     bx, di                  ; how many fit
+        neg     bx
+        mov     cl, 9
+        shr     bx, cl
+        cmp     ax, bx
+        jbe     .fit
+        mov     ax, bx
+.fit:   or      ax, ax
+        jz      .block
+        mov     [es:far_off], di
+        mov     word [es:far_seg], 0xFFFF
+        mov     byte [es:far_hma], 1
+        mov     bx, ax
+        mov     cl, 9
+        shl     bx, cl
+        add     [es:hma_next], bx       ; at the very end: 0, none left
+        jmp     short .set
+.block: push    ax
+        mov     cl, 5
+        shl     ax, cl
+        inc     ax                      ; and the header inside
+        xchg    ax, bx
+        mov     al, [i_hi]
+        push    ax
+        mov     byte [i_hi], 1
+        call    i_alloc
+        pop     bx
+        mov     [i_hi], bl
+        pop     cx
+        jc      .ret
+        mov     bx, DOSSEG
+        mov     es, bx
+        mov     bx, ax
+        inc     bx
+        mov     [es:far_seg], bx
+        mov     word [es:far_off], 0
+        dec     ax
+        mov     es, ax
+        mov     word [es:1], 8
+        mov     word [es:8], 'SD'
+        xor     bx, bx
+        mov     [es:10], bx
+        mov     [es:12], bx
+        mov     [es:14], bx
+        inc     ax
+        mov     es, ax
+        mov     byte [es:0], 'B'
+        inc     ax
+        mov     [es:1], ax
+        mov     ax, cx
+        mov     cl, 5
+        shl     ax, cl
+        mov     [es:3], ax
+        shr     ax, cl                  ; AX = how many
+        mov     cx, DOSSEG
+        mov     es, cx
+.set:   mov     [es:far_n], ax
+        add     [es:lol_bufs], ax
+        mov     cl, 3
+        shl     ax, cl
+        add     [es:bufs_end], ax
+.ret:   pop     es
+        ret
+
 ; Upper block BX, DX paragraphs, into i_umbtab, which holds CX of them, in
 ; the order of their segments. CX one more.
 i_umbput:
@@ -1357,6 +1477,7 @@ i_cfgname:      db 'CONFIG.SYS', 0
 i_hasshell:     db 0
 i_files:        db NFILES
 i_buffers:      db NBUFS
+i_bufhma:       db 0                    ; BUFFERS=n,,HMA
 i_lastdrive:    db NDRIVES
 i_stail:        db 2, '/P', 13
                 times 128 db 0

@@ -25,6 +25,9 @@ data_begin:
                 dw 512 + 8
                 dw CDS_size + DPB_size + UNIT_size
 slots:          db 0                    ; letters there is room for
+        pad_to 0x18
+far_n:          dw 0                    ; buffers not in this block (BUFFERS=n,,HMA)
+far_hma:        db 0                    ; 1: they are in the HMA
         pad_to 0x24
 first_mcb:      dw 0
 lol:                                    ; List of Lists, INT 21h AH=52h
@@ -252,6 +255,9 @@ buf_seg:        resw 1                  ; buffers: 32 paragraphs each
 buf_clock:      resw 1
 bufs:           resw 1                  ; their table: drive, changed, sector (4),
 bufs_end:       resw 1                  ; last use (2)
+bufs_low:       resw 1                  ; entries from here on have their data
+far_off:        resw 1                  ; at far_seg:far_off + n * 512, in the
+far_seg:        resw 1                  ; HMA or a block apart (BUFFERS=n,,HMA)
 nfiles:         resb 1
                 alignb 2
 sft2:           resw 1                  ; where file table entry 0 would be, for
