@@ -174,9 +174,9 @@ init:
         add     ax, SHELLENV
         mov     es, ax
         xor     di, di
-        mov     si, i_comspec
-        mov     cx, 8
-        rep     movsb
+        mov     si, i_comspec           ; PATH= first, empty, as MS-DOS's
+        mov     cx, i_default - i_comspec ; COMMAND.COM has it: DESQview 1.03
+        rep     movsb                   ; overwrites its own code without
         mov     si, i_shell
 .path:  lodsb
         stosb
@@ -361,7 +361,7 @@ i_layout:
         mov     [es:3], ax
 
         mov     word [cur_psp], 8       ; owner "DOS"
-        mov     bx, SHELLENV + 10       ; COMSPEC= and 128 bytes of path
+        mov     bx, SHELLENV + 10       ; PATH=, COMSPEC= and 128 bytes of path
         call    i_calln
         dw      mem_alloc
         mov     dx, ax
@@ -668,8 +668,11 @@ i_con:  db      'CON', 0
 i_aux:  db      'AUX', 0
 i_prn:  db      'PRN', 0
 i_comspec:
-        db      'COMSPEC='
+        db      'PATH=', 0, 'COMSPEC='
 i_default:
+%if i_default - i_comspec != SHELLNAME
+%error "SHELLNAME in exec.asm is wrong"
+%endif
         db      ':\COMMAND.COM', 0
 i_defend:
 i_noshell:

@@ -151,6 +151,11 @@ INT 2Fh AX=4A00h can answer instead. The prompts come in the same order as on
 MS-DOS 5, and both diskettes end up the same, for `COPY`, `TYPE`, `REN` and `DIR`.
 The letter in use is kept at 0000:0504, as in MS-DOS.
 
+A diskette is trusted for 2 seconds after the last access; after that, as in
+MS-DOS, DOS reads it anew when nothing is waiting to be written to it, also a
+copy with the same serial number. The drive's change line is not used, so it
+works the same on an XT's drives, which have none.
+
 ## CONFIG.SYS
 
 | | Status |
@@ -306,7 +311,7 @@ whole piece. The count returned is too small on both.
 |---|---|
 | `CD COPY DEL ERASE MD RD REN` and their long names | **same** files on disk in the tests |
 | `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same**; with echo on, the prompt after a batch file's last line too, as MS-DOS 5's shows it |
-| `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same** |
+| `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same**; the first environment has an empty `PATH=` before `COMSPEC=`, which `PATH` shows as `No Path`, `PATH ;` leaves and `SET PATH=` removes, as in MS-DOS 5 (DR-DOS 6.0 and 7.03 have none) |
 | `TYPE` | **same** |
 | `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does. `MODE COM1:9600,N,8,1` and `CTTY COM1`: the console is a terminal on the serial line (tested), `CTTY CON` there brings it back |
 | `BREAK`, `VERIFY` | partly: shown and stored, no effect |
@@ -374,6 +379,8 @@ Nothing here has been played or used for long.
 | Norton Utilities 4.5 | starts |
 | SideKick 1.56 | pops up and calculates on the emulated XT. Not in QEMU, with MS-DOS 5 neither |
 | CuteMouse (8088 version) | loads, finds itself, unloads |
+| DESQview 2.25 | runs two programs with expanded memory (LTEMS) side by side on the emulated XT |
+| DESQview 1.03 | starts on the emulated XT. It needs a `PATH` variable, even an empty one: without one it overwrites its own code and shows nothing. The same under DR-DOS 6.0, which has none at the start; MS-DOS 5 and LionsDOS have one |
 
 Tried on QEMU and on MartyPC's XT, never on a real PC. Sound has been measured,
 but not listened to.

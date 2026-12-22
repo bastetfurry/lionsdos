@@ -1026,7 +1026,7 @@ fn_getcwd:                              ; 47: from the table, not the disk
         stosb
         or      al, al
         jnz     .copy
-        xor     ax, ax
+        mov     ax, 0x0100              ; as MS-DOS, undocumented
         jmp     ok_ax
 .fail:  jmp     fail
 

@@ -424,13 +424,25 @@ class Dos(unittest.TestCase):
         self.assertEqual(re.findall("CONFIG.SYS line (.*)", screen), [
             "1: unknown command", "4: bad value", "5: bad value", "6: bad value",
             "7: bad or missing file", "8: not supported yet", "9: bad or missing file"])
-        self.config_screen("shell=\\nothere.com", "@set", "COMMAND.COM\nCOMSPEC=A:\\COMMAND.COM")
+        self.config_screen("shell=\\nothere.com", "@set", "COMMAND.COM\nPATH=\nCOMSPEC=A:\\COMMAND.COM")
 
     def test_config_environment(self):
         """SHELL= with a path, and /E: for more than the usual 512 bytes."""
         batch = "@echo off\n" + "".join(f"set v{i}={'x' * 110}\n" for i in range(9)) + "set\n"
         screen = self.config_screen("shell=a:\\sub\\sh.com /e:2000 /p", batch, "V8=")
         self.assertIn("COMSPEC=A:\\SUB\\SH.COM", screen)
+
+    def test_path_variable(self):
+        """As in MS-DOS, the first environment has an empty PATH=, which
+        DESQview 1.03 needs; PATH shows it as no path, PATH ; leaves it
+        and SET PATH= removes it."""
+        screen = self.config_screen(
+            "files=8", "@echo off\nset\npath\npath a:\\\npath ;\npath\nset\nset path=\nset\necho end\n", "end")
+        first, after, removed = screen.split("No Path")[0], screen.split("No Path")[2], screen.split("COMSPEC")[3]
+        self.assertIn("PATH=\nCOMSPEC=A:\\COMMAND.COM", first)
+        self.assertEqual(screen.count("No Path"), 2)
+        self.assertIn("\nPATH=\n", after)
+        self.assertNotIn("PATH", removed)
 
     def run_ansi(self, img, driver, options=""):
         files = [self.tmp / "ANSI.SYS", B / "ansi.com"]
@@ -512,6 +524,27 @@ class Dos(unittest.TestCase):
             vm.cmd("quit")
             vm.proc.wait()
         return asked, self.disk(img), self.disk(other)
+
+    def run_same_serial(self, img):
+        other = self.tmp / "other.img"
+        shutil.copyfile(img, other)
+        (self.tmp / "NEW.TXT").write_bytes(b"new\r\n")
+        mt("mcopy", other, self.tmp / "NEW.TXT", "::NEW.TXT")
+        with VM(img) as vm:
+            vm.wait_for(">")
+            vm.type(keynames("dir\n"))
+            vm.wait_for("bytes free")
+            vm.cmd("blockdev-change-medium", device="floppy0", filename=str(other), format="raw")
+            time.sleep(3)                   # longer than a disk is trusted
+            vm.type(keynames("cls\ntype new.txt\n"))
+            return vm.wait_for("\n\nA:\\")
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_same_serial(self):
+        """A diskette changed for a copy with the same serial number is read
+        anew when the drive cannot tell, as in MS-DOS."""
+        for img in (self.msdos(prog=None), self.lionsdos(prog="command.com")):
+            self.assertIn("type new.txt\nnew", self.run_same_serial(img))
 
     @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
     def test_swap(self):

@@ -281,8 +281,9 @@ mount:
         mov     dx, [es:0x29]
         cmp     byte [di + DPB.stale], 0
         jne     .new
-        call    pending                 ; something still for the old disk?
-        jz      .free
+        call    pending                 ; nothing for the old disk: read it
+        jz      .new                    ; anew, as MS-DOS: a copy may have the
+                                        ; same serial number
         cmp     byte [es:0x26], 0x29    ; no serial number: cannot tell, so
         jne     .ok                     ; take it for the same disk
         cmp     ax, [bx + UNIT.serial]
@@ -295,12 +296,6 @@ mount:
         call    critical
         jnc     .again
         ret
-.free:  cmp     ax, [bx + UNIT.serial]
-        jne     .new
-        cmp     dx, [bx + UNIT.serial + 2]
-        jne     .new
-        cmp     byte [es:0x26], 0x29    ; no serial number, no trust
-        je      .ok
 .new:   mov     [bx + UNIT.serial], ax
         mov     [bx + UNIT.serial + 2], dx
         call    dropbufs

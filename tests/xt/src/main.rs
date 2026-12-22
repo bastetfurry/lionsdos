@@ -19,6 +19,15 @@
 //!                     and put in again comes back as it was left.
 //!     eject           none
 //!     save FILE       the diskette in the drive, as it is now, to FILE as a raw image
+//!     poke ADDR HEX   writes the bytes HEX (like "0010ff") at linear address ADDR
+//!     regs            the CPU's registers: "CS:IP AX BX CX DX SI DI BP SP DS ES SS FLAGS"
+//!     break A B       stop running when the CPU executes at a linear address A..=B (hex);
+//!                     "break" alone clears it; "run" then answers "break" when it stopped
+//!     breakint N      stop running when the CPU takes interrupt N (hex)
+//!     log21 MS        runs MS milliseconds and lists each INT 21h then: the caller's
+//!                     CS:IP and the registers, on one line, separated by " ~ "
+//!     history         the last instructions the CPU executed, since "break" was given,
+//!                     on one line, separated by " ~ "
 mod pc;
 
 use std::{
@@ -193,6 +202,74 @@ fn main() {
                     .with_path(file.into())
                     .write()
                     .expect("diskette written");
+                println!("ok");
+            }
+            ["break"] => {
+                machine.set_breakpoints(Vec::new());
+                println!("ok");
+            }
+            ["break", a, b] => {
+                use marty_core::breakpoints::BreakPointType;
+                use marty_core::cpu_common::{Cpu, CpuOption};
+                let a = u32::from_str_radix(a, 16).expect("address");
+                let b = u32::from_str_radix(b, 16).expect("address");
+                machine.cpu_mut().set_option(CpuOption::InstructionHistory(true));
+                machine.set_breakpoints((a..=b).map(BreakPointType::ExecuteFlat).collect());
+                println!("ok");
+            }
+            ["breakint", n] => {
+                use marty_core::breakpoints::BreakPointType;
+                use marty_core::cpu_common::{Cpu, CpuOption};
+                machine.cpu_mut().set_option(CpuOption::InstructionHistory(true));
+                machine.set_breakpoints(vec![BreakPointType::Interrupt(u8::from_str_radix(n, 16).expect("vector"))]);
+                println!("ok");
+            }
+            ["log21", ms] => {
+                use marty_core::breakpoints::BreakPointType;
+                use marty_core::cpu_common::{Cpu, Register16::*};
+                use marty_core::machine::{ExecutionOperation, ExecutionState};
+                machine.set_breakpoints(vec![BreakPointType::Interrupt(0x21)]);
+                let cycles = (machine.get_cpu_mhz() * 1000.0).round() as u32;
+                let mut out = Vec::new();
+                for _ in 0..ms.parse::<u32>().expect("milliseconds") {
+                    machine.run(cycles, &mut exec);
+                    machine.frame_update();
+                    if matches!(exec.state, ExecutionState::BreakpointHit) {
+                        let cpu = machine.cpu();
+                        let r = |reg| cpu.get_register16(reg);
+                        let sp = ((r(SS) as usize) << 4) + r(SP) as usize;
+                        let w = |a: usize| {
+                            let b = machine.bus();
+                            b.peek_u8(a).unwrap_or(0) as u16 | (b.peek_u8(a + 1).unwrap_or(0) as u16) << 8
+                        };
+                        out.push(format!(
+                            "{:04X}:{:04X} ax {:04X} bx {:04X} cx {:04X} dx {:04X} si {:04X} di {:04X} ds {:04X} es {:04X}",
+                            w(sp + 2), w(sp).wrapping_sub(2), r(AX), r(BX), r(CX), r(DX), r(SI), r(DI), r(DS), r(ES)
+                        ));
+                        exec.set_op(ExecutionOperation::Run);
+                    }
+                }
+                machine.set_breakpoints(Vec::new());
+                println!("{}", out.join(" ~ "));
+            }
+            ["history"] => {
+                use marty_core::cpu_common::Cpu;
+                let h = machine.cpu().dump_instruction_history_string();
+                println!("{}", h.lines().collect::<Vec<_>>().join(" ~ "));
+            }
+            ["regs"] => {
+                use marty_core::cpu_common::{Cpu, Register16::*};
+                let cpu = machine.cpu();
+                let r = |reg| format!("{:04X}", cpu.get_register16(reg));
+                println!("{}:{} {} {} {} {} {} {} {} {} {} {} {} {:04X}", r(CS), r(PC), r(AX), r(BX), r(CX), r(DX),
+                         r(SI), r(DI), r(BP), r(SP), r(DS), r(ES), r(SS), cpu.get_flags());
+            }
+            ["poke", addr, hex] => {
+                let addr = usize::from_str_radix(addr, 16).expect("address");
+                for i in 0..hex.len() / 2 {
+                    let byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("hex bytes");
+                    _ = machine.bus_mut().write_u8(addr + i, byte, 0);
+                }
                 println!("ok");
             }
             ["peek", addr, len] => {

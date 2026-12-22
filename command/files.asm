@@ -1339,9 +1339,11 @@ setenv: mov     es, [rseg]
 .moved: mov     word [di], 0            ; two: also when none are left
         pop     ds
         pop     si
-.new:   cmp     byte [bx], 0
-        je      .ret
-        push    si
+.new:   cmp     byte [bx], 0            ; SET X= removes X, but PATH ; leaves
+        jne     .add                    ; PATH= as in MS-DOS: DESQview 1.03
+        cmp     si, e_path              ; needs one
+        jne     .ret
+.add:   push    si
         push    bx
         xor     cx, cx                  ; length of "name=value", 0
 .len1:  lodsb
@@ -1414,6 +1416,8 @@ cmd_path:
         call    getenv
         mov     si, m_nopath
         jc      puts_
+        cmp     byte [es:di], 0         ; PATH= is no path either
+        je      puts_
         mov     si, e_path
         call    puts
         mov     al, '='

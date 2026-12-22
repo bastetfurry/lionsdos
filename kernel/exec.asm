@@ -823,12 +823,14 @@ ex_start:
 ; ---- the first program -------------------------------------------------
 
 ; Runs as an ordinary program on a small stack in its PSP's block. Behind the
-; stack is the environment: COMSPEC=, which is also the path of the shell.
+; stack is the environment: PATH=, then COMSPEC=, which is also the path of the
+; shell.
 SHELLENV equ    0x30                    ; in paragraphs, from the PSP
+SHELLNAME equ   14                      ; where in it the path starts
 shell:  mov     es, [cs:dosds]
         mov     bx, shellparm
         mov     ds, [es:bx]
-        mov     dx, 8
+        mov     dx, SHELLNAME
         mov     ax, 0x4B00
         int     0x21
         mov     ds, [cs:dosds]
@@ -838,7 +840,7 @@ shell:  mov     es, [cs:dosds]
         int     0x21
 .ended: pushf
         mov     ds, [shellparm]
-        mov     si, 8
+        mov     si, SHELLNAME
 .name:  lodsb
         or      al, al
         jz      .named
