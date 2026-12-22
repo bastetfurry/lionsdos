@@ -455,11 +455,8 @@ execute:
         je      .ret
         cmp     byte [si], ':'
         je      .ret
-        mov     bx, si
-        call    getword
-        mov     di, w_rem
-        call    isword
-        je      .ret
+        mov     bx, si                  ; REM too: its pipes and redirections
+        call    getword                 ; work, "REM > X" empties X (MS-DOS 5)
         mov     di, w_for               ; takes the rest of the line as it is
         call    isword
         jne     .notfor

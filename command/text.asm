@@ -1,6 +1,5 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; Words, messages and the table of commands.
-w_rem:          db 'REM', 0
 w_for:          db 'FOR', 0
 w_in:           db 'IN', 0
 w_do:           db 'DO', 0

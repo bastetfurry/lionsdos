@@ -20,6 +20,9 @@ def disk(path):
         # bytes 256 on of an overlong line are no command of their own
         "LONG.BAT": b"@rem " + b"x" * 251 + b"echo SPLIT\r\necho after\r\n",
         "TWO.BAT": b"@echo off\r\necho one\r\necho two\r\n",
+        "REMOFF.BAT": b"@echo off\r\nrem > d.txt\r\nrem text>e.txt\r\nrem < nofile.txt\r\n"
+                      b"echo after\r\n",
+        "REMON.BAT": b"rem > f.txt\r\nrem text >> g.txt\r\n",
         # memory from the top from now on (AX=5801h BX=2), for whatever follows
         "LAST.COM": bytes.fromhex("B80158 BB0200 CD21 CD20"),
         "CT.BAT": b"@echo off\r\nctty nul > out.txt\r\necho hidden\r\nctty con\r\necho shown\r\n",
@@ -177,6 +180,15 @@ class Command(unittest.TestCase):
         self.assertIn(report + "\nouter goes on", out[3])
         self.assertEqual(out[4], report.replace("0000", "FFFF"))
         self.assertEqual(out[5], "alive")
+
+    def test_rem(self):
+        """REM does nothing, but its line's redirections and pipes work, as
+        in MS-DOS 5: "REM > X" empties X, a missing file for < is an error,
+        a pipe's other side runs. In batch files too."""
+        reference.compare(self, disk, ["rem > a.txt", "rem hi there>b.txt", "rem >> c.txt",
+                                       "rem>h.txt", "rem < nofile.txt", "rem < eof.txt",
+                                       "rem | echo yes", "rem <-- a note", "rem -->", "rem>",
+                                       "rem > nodir\\x.txt", "remoff", "remon"], [], [])
 
     def test_extensions(self):
         """Only .COM, .EXE and .BAT run, by their whole extension."""
