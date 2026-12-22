@@ -296,6 +296,20 @@ whole piece. The count returned is too small on both.
 
 The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
 
+A quirk: an output redirection in front of a pipe. With
+`ECHO x > A.TXT | ECHO piped` the three DOSes we tried each do something
+else:
+
+| | screen | `A.TXT` afterwards |
+|---|---|---|
+| MS-DOS 5 | nothing | `piped`: the `>` goes to the last command of the pipe |
+| DR-DOS 6.0 and 7.03 | `piped` | as before: the `>` is ignored, no file is made |
+| LionsDOS | `piped` | empty: the `>` goes to the command it stands behind, whose output then goes into the pipe |
+
+A batch file that relies on MS-DOS's way does not do the same here (nor on
+DR-DOS). Write the redirection at the end, `ECHO x | ECHO piped > A.TXT`,
+which works the same on all of them.
+
 How COMMAND finds what a line names, as MS-DOS 5 does, plus `EXECUTEWITH`:
 
 1. `A:` alone changes the drive.
