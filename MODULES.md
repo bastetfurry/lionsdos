@@ -3,7 +3,9 @@
 An **extension** of ours, not in MS-DOS: parts of the system that only some
 want are loaded when wanted, instead of making the kernel bigger for
 everyone. There is `XMS.KMD`, extended memory and the HMA on a 286 or
-later, in place of `HIMEM.SYS` ([modules/xms.asm](modules/xms.asm)).
+later, in place of `HIMEM.SYS` ([modules/xms.asm](modules/xms.asm)), and
+`LTEMS.KMD`, expanded memory (EMS 4.0) on a Lo-tech 2 MB EMS board, in
+place of its `LTEMM.EXE` ([modules/ltems.asm](modules/ltems.asm)).
 Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
 driver and MSCDEX (`CDROM.KMD`), long file names.
 

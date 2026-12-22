@@ -18,8 +18,8 @@ the test suite.
 
 Ordered by how much it seems to matter for games and the programs we want to run.
 
-1. **More drivers of our own.** `ANSI.SYS`, `XMS.KMD` (for `HIMEM`) and `EMSDISK.SYS` (for
-   `RAMDRIVE /A`) exist.
+1. **More drivers of our own.** `ANSI.SYS`, `XMS.KMD` (for `HIMEM`), `LTEMS.KMD` (EMS on
+   a Lo-tech board) and `EMSDISK.SYS` (for `RAMDRIVE /A`) exist.
    Microsoft's `EMM386` and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
    `DOS=HIGH`, `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
@@ -201,6 +201,33 @@ and data in the frame stay as they were, files, CHKDSK (also MS-DOS's, at
 8 MB), the messages. On 86Box with the Lo-tech EMS board and its
 `LTEMM.EXE` (EMS 4.0, frame at E000h): all of `tools/mkemstest.py`'s tests
 (`make emstest-disk`). 483 bytes in memory (RAMDRIVE: 1.2 KB).
+
+`LTEMS.KMD`, an **extension** of ours: expanded memory (LIM EMS 4.0) on a
+Lo-tech 2 MB EMS board, in place of the board's `LTEMM.EXE`, as a kernel
+module: `MODULE=LTEMS.KMD [/P:segment] [/I:port] [/H:handles]` (page frame
+E000, port 260, 64 handles; the same switches as LTEMM's, which also
+takes `/N /X /D /F /3 /Q`: ours does not). It finds the board's size by
+itself (up to 254 pages, 4 MB). 3.5 KB in memory with 2 MB and 64 handles,
+13 bytes less for each handle fewer (LTEMM: 6.2 KB). All functions of EMS
+4.0; for `5Bh` the board has no alternate map register sets, so it keeps a
+pointer to a context save area, as the specification allows.
+`tests/progs/emschk.asm` calls each function, wrong ways too: on the
+emulated XT (MartyPC's emulation of the board) everything is **same** as
+with LTEMM r01 but for these, where ours follows the specification:
+
+| | LTEMM | ours |
+|---|---|---|
+| a subfunction that is not there (`4E04h` and others) | 84h | 8Fh |
+| `44h` with logical page 256 or above | maps some page | 8Ah |
+| `4E01h` with a page the board does not have | sets it | A3h |
+| `57h` with memory type 2 | 8Ah | 98h |
+| `57h` over the page frame | moves | 94h |
+| `57h` across a page's end | starts over at the source's start | goes on |
+| `59h` while the system disabled it with `5Dh` | answers | A4h |
+
+`LOADMOD /U LTEMS` unloads it while no program has pages ("EMS is in
+use" otherwise). `tools/mkemstest.py --emm LTEMS.KMD` makes the test
+diskette with it (it is on that diskette anyway).
 
 ## External commands
 

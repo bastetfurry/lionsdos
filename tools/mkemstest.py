@@ -7,11 +7,16 @@ to A:\\EMMLOG.TXT. Read that with mtools afterwards:
 
     mtype -i emstest.img ::EMMLOG.TXT
 
-The EMM is not ours to ship: give it with --emm, once for each driver line,
-the file and its arguments, for example
+Most EMMs are not ours to ship: give it with --emm, once for each driver
+line, the file and its arguments, for example
 
     tools/mkemstest.py --emm "LTEMM.EXE /p:D000 /i:260"
     tools/mkemstest.py --emm HIMEM.SYS --emm "EMM386.EXE 1024" -f 1440
+
+A kernel module (.KMD) goes in with MODULE=. Ours for the Lo-tech board,
+LTEMS.KMD, is always on the disk; it needs no path:
+
+    tools/mkemstest.py --emm "LTEMS.KMD /P:D000"
 
 Without --emm the CONFIG.SYS on the disk says where it goes; EDIT.COM is on
 it too."""
@@ -23,7 +28,7 @@ from mkdist import FORMATS, dos_text
 
 B = ROOT / "build"
 FILES = ["lionsdos.sys", "command.com", "emsdisk.sys", "emstest.com", "mem.com",
-         "chkdsk.com", "edit.com"]
+         "chkdsk.com", "edit.com", "ltems.kmd"]
 
 AUTOEXEC = r"""@ECHO OFF
 ECHO LionsDOS EMS test, EMSDISK.SYS with the EMM of this board>A:\EMMLOG.TXT
@@ -70,7 +75,8 @@ files of several sizes, fills the RAM disk and reads it all back.
 
 If CONFIG.SYS has no EMM yet: copy the board's EMM to this disk and write
 it into CONFIG.SYS in place of the REM line (EDIT CONFIG.SYS), with the
-arguments the board needs (port, page frame).
+arguments the board needs (port, page frame). For a Lo-tech 2 MB EMS board
+LionsDOS has its own, LTEMS.KMD, on this disk: MODULE=A:\\LTEMS.KMD.
 """
 
 
@@ -78,7 +84,8 @@ def config(emms, size):
     lines = []
     if emms:
         for name, args in emms:
-            lines.append(f"DEVICE=A:\\{name}{' ' + args if args else ''}")
+            key = "MODULE" if name.endswith(".KMD") else "DEVICE"
+            lines.append(f"{key}=A:\\{name}{' ' + args if args else ''}")
     else:
         lines.append("REM DEVICE=A:\\EMM.SYS  (the EMM of the board, with its arguments)")
     lines.append(f"DEVICE=A:\\EMSDISK.SYS {size}")
@@ -94,10 +101,13 @@ def make(out, fmt="360", emm=(), size=128):
     for spec in emm:
         path, *args = shlex.split(spec, posix=False)
         path = pathlib.Path(path)
-        if not path.exists():
+        if path.name.lower() in FILES and not path.exists():
+            path = B / path.name.lower()        # ours, on the disk anyway
+        elif not path.exists():
             raise SystemExit(f"no such file: {path}")
+        else:
+            files.append((path, path.name.upper()))
         emms.append((path.name.upper(), " ".join(args)))
-        files.append((path, path.name.upper()))
     texts = out.parent / (out.name + ".texts")
     texts.mkdir(parents=True, exist_ok=True)
     letters = "".join(f"IF ERRORLEVEL {n} SET D={chr(64 + n)}\n" for n in range(3, 27))

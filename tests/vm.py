@@ -35,9 +35,10 @@ def vram_text(data):
 
 class XT:
     """Time is emulated time, so timeouts do not depend on the host's speed."""
-    def __init__(self, image, drive, vga=False, ram=None):
-        """ram: a memory card above 640 KB, "D0000-EFFFF"."""
-        env = {**os.environ, "XT_RAM": ram} if ram else None
+    def __init__(self, image, drive, vga=False, ram=None, ems=None):
+        """ram: a memory card above 640 KB, "D0000-EFFFF". ems: a Lo-tech 2 MB
+        EMS board, its port and page frame, "260,E000"."""
+        env = {**os.environ, **({"XT_RAM": ram} if ram else {}), **({"XT_EMS": ems} if ems else {})}
         self.proc = subprocess.Popen([XT_BIN, XT_BIOS, image, drive, *([VGA_BIOS] if vga else [])], text=True,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.ms = 0
@@ -64,6 +65,10 @@ class XT:
                 raise AssertionError(f"no {text!r} on screen:\n{screen}")
             self.run(100)
         return screen
+
+    def save(self, path):
+        """The diskette as it is now, to path, as a raw image."""
+        self.cmd(f"save {path}")
 
     def key(self, *names):
         self.cmd("key " + " ".join(names))

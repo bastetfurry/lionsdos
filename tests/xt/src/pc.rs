@@ -158,6 +158,8 @@ pub struct Cards {
     pub turbo: bool,
     /// a memory card above 640 KB: address and size in bytes
     pub ram: Option<(u32, u32)>,
+    /// a Lo-tech 2 MB EMS board: its port and the segment of its page frame
+    pub ems: Option<(u16, u32)>,
 }
 
 pub const ADLIB_RATE: u32 = 48000;
@@ -226,6 +228,12 @@ pub fn power_on(bios: Vec<u8>, boot: Boot, cards: Cards) -> (Machine, ExecutionC
             .map(|(address, size)| ConventionalExpansionConfig { bus_type: BusType::Isa8, address, size, wait_states: 0 })
             .into_iter()
             .collect(),
+        ems: cards.ems.map(|(io_base, window)| EmsMemoryConfig {
+            ems_type: EmsType::LoTech2MB,
+            window,
+            io_base,
+            size: 0x20_0000,
+        }),
         ..Default::default()
     };
     let builder = MachineBuilder::new();

@@ -1,0 +1,179 @@
+40 status: 00
+41 page frame: 00 BX=E000
+42 pages: 00 BX=0080 DX=0080
+46 version: 00 AL=40
+4B handles: 00 BX=0001
+4C system handle: 00 BX=0000
+43 0 pages: 89
+43 200 pages: 87
+43 4 pages: 00 DX=0001
+43 125 pages: 88
+4C: 00 BX=0004
+4C handle 200: 83
+4C handle 5: 83
+4B: 00 BX=0002
+42: 00 BX=007C DX=0080
+44 page 0 to 0: 00
+44 window 4: 8B
+44 page 4: 8A
+44 handle 200: 83
+44 none to 1: 00
+44 page 1 to 0: 00
+44 page 2 to 0: 00
+44 page 3 to 0: 00
+44 page 0 to 1: 00
+44 page 2 to 3: 00
+44 page 1 to 2: 00
+frame w0=A3A3 w1=A0A0 w2=A1A1 w3=A2A2
+47 save: 00
+47 again: 8D
+45 while saved: 86
+44 page 1 to 1: 00
+48 restore: 00
+48 again: 8E
+47 handle 200: 83
+frame w0=A3A3 w1=A0A0 w2=A1A1 w3=A2A2
+4E03 size: 00
+4E00 get: 00
+44 page 3 to 1: 00
+4E01 set: 00
+frame w0=A3A3 w1=A0A0 w2=A1A1 w3=A2A2
+4E02 get and set: 00
+4E04: 8F
+4E01 bad: A3
+4F02 size 2: 00
+4F02 size 5: 8B
+4F00 get 1 3: 00
+44 page 0 to 3: 00
+44 page 0 to 1: 00
+4F01 set: 00
+frame w0=A3A3 w1=A0A0 w2=A1A1 w3=A2A2
+4F00 bad segment: 8B
+44 page 256: 8A
+5000: 00
+frame w0=A3A3 w1=A2A2 w2=A1A1 w3=A0A0
+5001: 00
+frame w0=A0A0 w1=A1A1 w2=A2A2 w3=A3A3
+5000 window 7: 8B
+5000 page 9: 8A
+5002: 8F
+5000 handle 200: 83
+51 to 6: 00 BX=0006
+4C: 00 BX=0006
+42: 00 BX=007A DX=0080
+44 page 5 to 0: 00
+51 to 2: 00 BX=0002
+4C: 00 BX=0002
+44 page 2 to 0: 8A
+44 page 0 to 0: 00
+44 page 1 to 1: 00
+frame w0=A0A0 w1=A1A1 w2=A2A2 w3=A3A3
+51 to 200: 87
+51 to 4: 00 BX=0004
+51 handle 200: 83
+51 to 0: 00 BX=0000
+4C: 00 BX=0000
+51 to 4: 00 BX=0004
+5200 get: 00 AL=00
+5201 volatile: 91
+5201 non-volatile: 91
+5201 2: 91
+5202 capability: 00 AL=00
+5200 handle 200: 83
+5203: 8F
+5301 name: 00
+5300 get: 00
+ 4C 49 4F 4E 53 44 4F 53
+43 2 pages: 00 DX=0002
+5301 same name: A1
+5301 same name, same handle: A1
+5301 other name: 00
+5401 find: 00 DX=0001
+5401 not there: A0
+5401 no name: A1
+5400 directory: 00 AL=03
+ 00 00 00 00 00 00 00 00 00 00 01 00 4C 49 4F 4E 53 44 4F 53 02 00 53 45 43 4F 4E 44 00 00
+5402 handles: 00 BX=0040
+5403: 8F
+5302: 8F
+5300 handle 200: 83
+45 h2: 00
+4D all: 00 BX=0002
+ 00 00 00 00 01 00 04 00
+5700 to EMS: 00
+5700 back: 00
+ 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F
+5700 page 1: 00
+ 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F
+5700 up, overlapping: 92
+5700 back: 00
+ 08 09 0A 0B 0C 0D 0E 0F 10 0E 0F 10 11 12 13 14
+5700 down, overlapping: 92
+5700 back: 00
+ 04 05 06 0C 0D 0E 0F 10 0E 0F 10 0F 10 0E 0F 10
+5700 below 1 MB, overlapping: 92
+ 00 01 02 03 02 03 04 05 06 07 08 09
+5701 exchange: 00
+ 10 0E 0F 10
+5701 overlapping: 97
+5700 0 bytes: 00
+5700 past 1 MB long: 96
+5700 type 2: 98
+5700 offset 4000: 95
+5700 handle 200: 83
+5700 page 4: 8A
+5700 more than the handle: 93
+5700 all of the handle: 00
+5700 past 1 MB: A2
+5700 the frame: 94
+5700 into the frame: 94
+5700 up to the frame: 00
+5700 from EMS up to the frame: 00
+5700 from EMS into the frame: 94
+5702: 8F
+5800 array: 00 CX=0004
+ 00 E0 00 00 00 E4 01 00 00 E8 02 00 00 EC 03 00
+5801 entries: 00 CX=0004
+5802: 8F
+5900 hardware: 00
+ raw page, alternate sets 00 04 00 00
+ DMA sets, channel 00 00 00 00
+5901 raw pages: 00 BX=007C DX=0080
+5A00 0 pages: 00 DX=0002
+4C: 00 BX=0000
+45: 00
+5A01 3 raw pages: 00 DX=0002
+4C: 00 BX=0003
+45: 00
+5B03 allocate set: 00 BX=0000
+5B05 allocate DMA set: 00 BX=0000
+5B09: 8F
+5602 stack: 00
+44: 00
+44: 00
+44: 00
+44 page 0 to 0: 00
+5500: there, 00 w0=C2C2
+5600 call: 00
+ seen thereC3C3, afterwards w0=C1C1
+5600 bad page: 8A
+ seen there0000
+5D00 enable: 00
+5D01 wrong key: A4
+5D01 disable: 00
+5901 disabled: A4
+5B02 disabled: A4
+5D00 enable: 00
+5901: 00
+5D02 return key: 00
+5D03: 8F
+45 h1: 00
+45 again: 83
+45 handle 0: 00
+4B: 00 BX=0001
+42: 00 BX=0080 DX=0080
+49: 84
+4A: 84
+5E: 84
+3F: 84
+5C warm boot: 00

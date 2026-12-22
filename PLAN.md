@@ -302,8 +302,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
      The major layouts first (US, German, UK, French, ...). (*done*: US UK GR
      FR, 437 and 850, 1 KB; more layouts go into `tools/keyboard.py`)
    Drivers: `ANSI.SYS` (*done*), `XMS.KMD` for HIMEM (*done*), `EMSDISK.SYS`
-   for `RAMDRIVE /A` (*done*), then `RAMDRIVE SMARTDRV EMM386 DRIVER
-   PRINTER DISPLAY`.
+   for `RAMDRIVE /A` (*done*), `LTEMS.KMD`, EMS on a Lo-tech board (*done*),
+   then `RAMDRIVE SMARTDRV EMM386 DRIVER PRINTER DISPLAY`.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
    wanted (a packet driver interface, file sharing, then `SHARE` for real).
 

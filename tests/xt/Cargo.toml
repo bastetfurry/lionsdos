@@ -8,6 +8,8 @@ description = "Scriptable, headless 4.77 MHz XT built on MartyPC's core"
 [dependencies]
 marty_core = { path = "../../.emu/martypc/crates/marty_core", default-features = false, features = ["ega", "vga", "sound", "opl"] }
 marty_common = { path = "../../.emu/martypc/crates/marty_common" }
+# the same as marty_core's, for writing a diskette out
+fluxfox = { git = "https://github.com/dbalsom/fluxfox.git", branch = "martypc_consumer", default-features = false, features = ["core"] }
 
 [profile.release]
 debug = 1

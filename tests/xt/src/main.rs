@@ -6,6 +6,7 @@
 //!
 //! With a VGA BIOS the PC has a VGA, an AdLib and a mouse instead of a CGA.
 //! XT_RAM=D0000-EFFFF in the environment: a memory card there, upper memory.
+//! XT_EMS=260,E000 in the environment: a Lo-tech 2 MB EMS board, port and page frame.
 //!
 //! Commands on stdin, one per line; each is answered on stdout:
 //!     run MS          run for MS milliseconds of emulated time -> "ok"
@@ -17,6 +18,7 @@
 //!                     ro. Read from FILE once, never written: one taken out
 //!                     and put in again comes back as it was left.
 //!     eject           none
+//!     save FILE       the diskette in the drive, as it is now, to FILE as a raw image
 mod pc;
 
 use std::{
@@ -107,6 +109,11 @@ fn main() {
                 let hex = |h| u32::from_str_radix(h, 16).expect("XT_RAM in hexadecimal");
                 (hex(from), hex(to) + 1 - hex(from))
             }),
+            ems: env::var("XT_EMS").ok().map(|e| {
+                let (port, frame) = e.split_once(',').expect("XT_EMS=PORT,SEGMENT");
+                (u16::from_str_radix(port, 16).expect("XT_EMS in hexadecimal"),
+                 u32::from_str_radix(frame, 16).expect("XT_EMS in hexadecimal"))
+            }),
         },
     );
     let mut shelf = HashMap::new(); // diskettes taken out, by name
@@ -175,6 +182,17 @@ fn main() {
                     shelf.insert(name, image);
                 }
                 fdc.unload_image(0);
+                println!("ok");
+            }
+            ["save", file] => {
+                let fdc = machine.fdc().as_mut().expect("floppy controller");
+                let image = fdc.get_image(0).0.expect("a diskette in the drive");
+                let mut image = image.write().unwrap();
+                fluxfox::ImageWriter::<fs::File>::new(&mut image)
+                    .with_format(fluxfox::DiskImageFileFormat::RawSectorImage)
+                    .with_path(file.into())
+                    .write()
+                    .expect("diskette written");
                 println!("ok");
             }
             ["peek", addr, len] => {
