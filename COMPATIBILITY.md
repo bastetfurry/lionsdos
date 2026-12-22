@@ -311,7 +311,7 @@ whole piece. The count returned is too small on both.
 |---|---|
 | `CD COPY DEL ERASE MD RD REN` and their long names | **same** files on disk in the tests |
 | `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same**; with echo on, the prompt after a batch file's last line too, as MS-DOS 5's shows it |
-| `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same**; the first environment has an empty `PATH=` before `COMSPEC=`, which `PATH` shows as `No Path`, `PATH ;` leaves and `SET PATH=` removes, as in MS-DOS 5 (DR-DOS 6.0 and 7.03 have none) |
+| `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same**; the first environment has an empty `PATH=` before `COMSPEC=`, which `PATH` shows as `No Path`, `PATH ;` leaves and `SET PATH=` removes, as in MS-DOS 5 (DR-DOS 6.0 and 7.03 have none, FreeDOS 1.4 starts with `PATH=.`) |
 | `TYPE` | **same** |
 | `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does. `MODE COM1:9600,N,8,1` and `CTTY COM1`: the console is a terminal on the serial line (tested), `CTTY CON` there brings it back |
 | `BREAK`, `VERIFY` | partly: shown and stored, no effect |
@@ -329,17 +329,17 @@ whole piece. The count returned is too small on both.
 The texts of messages and listings are our own, so a program that reads the output of `DIR` may trip.
 
 A quirk: an output redirection in front of a pipe. With
-`ECHO x > A.TXT | ECHO piped` the three DOSes we tried each do something
-else:
+`ECHO x > A.TXT | ECHO piped` the DOSes we tried do three different things
+(`tests/test_others.py` checks the table):
 
 | | screen | `A.TXT` afterwards |
 |---|---|---|
-| MS-DOS 5 | nothing | `piped`: the `>` goes to the last command of the pipe |
+| MS-DOS 5, FreeDOS 1.4 | nothing | `piped`: the `>` goes to the last command of the pipe |
 | DR-DOS 6.0 and 7.03 | `piped` | as before: the `>` is ignored, no file is made |
 | LionsDOS | `piped` | empty: the `>` goes to the command it stands behind, whose output then goes into the pipe |
 
-A batch file that relies on MS-DOS's way does not do the same here (nor on
-DR-DOS). Write the redirection at the end, `ECHO x | ECHO piped > A.TXT`,
+A batch file that relies on MS-DOS's way (which FreeDOS shares) does not do
+the same here (nor on DR-DOS). Write the redirection at the end, `ECHO x | ECHO piped > A.TXT`,
 which works the same on all of them.
 
 How COMMAND finds what a line names, as MS-DOS 5 does, plus `EXECUTEWITH`:

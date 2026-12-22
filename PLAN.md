@@ -158,6 +158,7 @@ Limits: 512-byte sectors; BIOS CHS calls only, using the geometry in the BPB.
 | MartyPC core (`make emu`) | 4.77 MHz 8088, 640 KB, CGA | runner has 360K/720K floppy only so far; floppies load faster than real ones |
 | 86Box | games with EGA and AdLib | driven by hand |
 | MS-DOS 5.00 | reference, boots on QEMU and MartyPC | local copy |
+| FreeDOS 1.4, DR DOS 6.0 | second references for quirks, where the DOSes differ (`tests/test_others.py`); our MEM on FreeDOS's kernel | local copies: `testprograms/freedos14.img` (the 720k `x86BOOT.img`), `testprograms/drdos6.img` |
 
 ## Kernel status
 

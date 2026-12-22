@@ -34,6 +34,40 @@ def msdos(tmp, tools):
     return img
 
 
+FREEDOS = ROOT / "testprograms/freedos14.img"   # FreeDOS 1.4's 720k x86BOOT.img
+DRDOS6 = ROOT / "testprograms/drdos6.img"       # DR DOS 6.0's system diskette
+
+
+def other(tmp, image, tools, remove=("CONFIG.SYS",)):
+    """A copy of another DOS's boot diskette, with our AUTOEXEC.BAT and
+    tools (paths) on it, without the files that would run something else."""
+    img = pathlib.Path(tmp) / image.name
+    shutil.copyfile(image, img)
+    for name in remove:
+        subprocess.run(["mdel", "-i", str(img), "::" + name], capture_output=True)
+    bat = pathlib.Path(tmp) / "autoexec.bat"
+    bat.write_bytes(AUTOEXEC)
+    mt("mcopy", str(img), "-o", bat, "::AUTOEXEC.BAT")
+    for path in tools:
+        mt("mcopy", str(img), "-o", path, "::" + path.name)
+    return img
+
+
+def freedos(tmp, tools):
+    """FreeDOS 1.4's boot diskette, made to start a prompt instead of its
+    installer: FreeCOM goes to the root."""
+    img = other(tmp, FREEDOS, tools, ("FDCONFIG.SYS", "FDAUTO.BAT", "SETUP.BAT"))
+    shell = pathlib.Path(tmp) / "COMMAND.COM"
+    mt("mcopy", str(img), "::FREEDOS/BIN/COMMAND.COM", shell)
+    mt("mcopy", str(img), "-o", shell, "::COMMAND.COM")
+    return img
+
+
+def drdos(tmp, tools):
+    """DR DOS 6.0's system diskette (German)."""
+    return other(tmp, DRDOS6, tools)
+
+
 def lionsdos(tmp, tools):
     """Our diskette with tools (names like "attrib", or paths) on it."""
     img = pathlib.Path(tmp) / "lions.img"
