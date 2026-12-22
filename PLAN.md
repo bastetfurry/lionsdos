@@ -223,6 +223,8 @@ Small: what a batch file or a bare prompt needs. Done:
 - System: `CLS SET PATH PROMPT VER VOL DATE TIME BREAK VERIFY CTTY EXIT`,
   `/C`, `/P`; `LH` just runs the program
 - Redirection and pipes
+- INT 2Eh, for programs and a scripting language to come: the line runs in
+  this shell, so `SET` and `CD` stay
 
 `DIREXIST` is the keyword DR-DOS 7.03 uses.
 
@@ -231,7 +233,7 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 "Abort, Retry, Fail?". A batch file can then check a drive before using it,
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
-The resident part takes 960 bytes plus 512 for the environment (MS-DOS 5.00:
+The resident part takes 1072 bytes plus 512 for the environment (MS-DOS 5.00:
 4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program about 610 KB. The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and
 it is loaded again from `COMSPEC`. So commands cost programs no memory.
@@ -244,7 +246,7 @@ Later:
 - `COMMANDP.COM` with luxuries (history, completion, aliases): possible with the
   same split, as only its transient part grows
 - `SHELL=...,DISCARD`: the kernel would keep the state of the shell and restart
-  it. It saves at most the 960 bytes, so only worth it if a program needs them
+  it. It saves at most the 1072 bytes, so only worth it if a program needs them
 
 ## Steps
 

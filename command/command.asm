@@ -25,6 +25,19 @@ C_SIZE  equ     320
 F_PERM  equ     1                       ; started with /P: cannot EXIT
 F_ONCE  equ     2                       ; started with /C: one command
 F_EMPTY equ     4                       ; the line typed last was empty
+F_2E    equ     8                       ; running a line for INT 2Eh
+F_2ENEW equ     16                      ; INT 2Eh was just called
+F_2ERUN equ     32                      ; and its line is still to run
+
+; INT 2Eh keeps the caller's state on the caller's stack, below its DS:SI
+S_DTA   equ     0                       ; dword
+S_PSP   equ     4
+S_STACK equ     6                       ; dword: RES's PSP field 2Eh
+S_CTX   equ     10                      ; r_ctx: where its contexts begin
+S_CHILD equ     12                      ; r_child
+S_VECS  equ     14                      ; INT 22h-24h
+S_LINE  equ     26                      ; DS:SI as it called
+S_SIZE  equ     26
 
         section RES start=0 vstart=0x100
         jmp     r_init
@@ -48,12 +61,15 @@ r_break:        db 0                    ; Ctrl-C was pressed
 r_in:           db 0xFF                 ; handle table entries put aside
 r_out:          db 0xFF
 r_buf:          dw 0                    ; TRANS's big buffer, freed if lost
+r_top:          dw r_stack              ; lower while INT 2Eh runs a line: a
+r_2esp:         dw 0                    ; program's EXEC lies on top then
+r_2ess:         dw 0                    ; INT 2Eh's caller's stack
 
 ; TRANS jumps here to run the program DS:DX
 r_exec: cli
         mov     ax, cs
         mov     ss, ax
-        mov     sp, r_stack
+        mov     sp, [cs:r_top]
         sti
         mov     es, ax
         mov     bx, r_parm
@@ -78,7 +94,7 @@ r_enter:
         cli
         mov     ax, cs
         mov     ss, ax
-        mov     sp, r_stack
+        mov     sp, [cs:r_top]
         sti
         mov     ds, ax
         cld
@@ -154,6 +170,22 @@ r_checksum:                             ; AX = sum of TRANS
         mov     ax, bx
         pop     ds
         ret
+
+; Run the line at DS:SI (count, text, CR) as if typed, for a program this
+; shell started. All registers are lost, AX = 0; FFFFh while one runs.
+r_int2e:
+        test    byte [cs:r_flags], F_2E | F_2ENEW
+        jz      .free
+        mov     ax, 0xFFFF
+        iret
+.free:  cli
+        push    ds
+        push    si
+        mov     [cs:r_2ess], ss
+        mov     [cs:r_2esp], sp
+        or      byte [cs:r_flags], F_2E | F_2ENEW
+        mov     word [cs:r_top], r_stack - 32
+        jmp     r_enter
 
 r_int23:
         cmp     byte [cs:r_child], 0
@@ -333,6 +365,7 @@ count:          resw 1
 total:          resw 2
 number:         resb 12
 envparas:       resw 1
+floor:          resw 1                  ; r_ctx when INT 2Eh was called
 bufseg:         resw 1
 bufsize:        resw 1
 hin:            resw 1

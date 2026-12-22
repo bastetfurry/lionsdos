@@ -38,6 +38,10 @@ def disk(path):
                     b"dir " + b"d" * 140 + b"\r\n"
                     b"echo still here\r\n",
         "ECHOS.BAT": b"echo.on\r\necho.off\r\necho\r\necho off \r\necho\r\necho on\r\necho\r\n",
+        # INT 2Eh from a batch file, and a batch file it stops
+        "IN.BAT": b"@echo off\r\na:int2e echo from batch\r\necho after\r\n",
+        "P.BAT": b"@echo off\r\npause\r\necho not stopped\r\n",
+        "Q.BAT": b"@echo off\r\na:int2e p\r\necho outer goes on\r\n",
     }
     for name, data in files.items():
         f = path.with_name("x")
@@ -124,6 +128,46 @@ class Command(unittest.TestCase):
             "dir /p|!x|!x", "dir /b /p|!x|!x", "dir /w /p"],
             ["FIND.EXE", "ATTRIB.EXE"], ["find", "attrib"],
             normalize=wording)
+
+    def test_int2e(self):
+        """A program hands lines to the shell with INT 2Eh. MS-DOS 5 loses
+        the caller's DTA after some commands and its INT 23h always; ours
+        keeps both."""
+        int2e, clobber = reference.B / "int2e.com", reference.B / "clobber.com"
+        kept = lambda text: text.replace("DTA lost", "kept").replace(
+            "INT 23h changed", "INT 23h kept")
+        _, ours = reference.compare(self, disk, [
+            "a:int2e echo hello", "a:int2e set ZZ=1", "set", "a:int2e two",
+            "a:int2e dir /b a.txt", "a:int2e nosuch", "a:int2e", "a:int2e exit",
+            "a:int2e copy a.txt c.txt", "a:int2e cd \\nodir", "a:int2e a:clobber",
+            "echo alive"],
+            [int2e, clobber], [int2e, clobber], normalize=kept)
+        for out in ours:
+            self.assertNotIn("lost", out)
+            self.assertNotIn("changed", out)
+
+    def test_int2e_ours(self):
+        """Where MS-DOS 5 goes wrong: called from a batch file, it runs the
+        rest of that first; called again from a program it started, it
+        returns to the wrong one. Ours runs the line, then the batch file
+        goes on; the second call is refused with AX=FFFFh. Ctrl-C stops
+        only the batch files the line started."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            out = reference.run(reference.lionsdos(tmp, [reference.B / "int2e.com"]), work, [
+                "in", "a:int2e a:int2e echo nested", "a:int2e p|!<ctrl+c>|y",
+                "q|!<ctrl+c>|y", "echo alive"])
+        report = "AX=0000\nkept\nPSP kept\nINT 23h kept\nHandle kept"
+        self.assertEqual(out[0], "from batch\n" + report + "\nafter")
+        self.assertEqual(out[1], report.replace("0000", "FFFF") + "\n" + report)
+        for text in out[2:4]:
+            self.assertIn("Terminate batch job", text)
+            self.assertNotIn("not stopped", text)
+            self.assertIn(report, text)
+        self.assertIn(report + "\nouter goes on", out[3])
+        self.assertEqual(out[4], "alive")
 
     def test_last_fit(self):
         """A program left the strategy at last fit: a new COMMAND still finds

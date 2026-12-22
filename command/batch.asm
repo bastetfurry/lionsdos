@@ -47,9 +47,11 @@ popctx: push    es
         pop     bx
         pop     es
         ret
+; Remove all contexts: all of this shell's, or those INT 2Eh's line started
 popall: push    es
         mov     es, [rseg]
-.next:  cmp     word [es:r_ctx], 0
+.next:  mov     ax, [floor]
+        cmp     [es:r_ctx], ax
         je      .done
         call    popctx
         jmp     .next
@@ -61,8 +63,8 @@ popfile:
         pushf
 .next:  mov     es, [rseg]
         mov     ax, [es:r_ctx]
-        or      ax, ax
-        jz      .done
+        cmp     ax, [floor]             ; not below INT 2Eh's caller
+        je      .done
         mov     es, ax
         cmp     byte [es:C_TYPE], 0
         je      .file

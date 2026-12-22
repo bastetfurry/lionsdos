@@ -191,7 +191,7 @@ class Probe(unittest.TestCase):
         low, up = self.works(screen)
         self.assertLess(low, 4000)                      # data only
         self.assertGreater(up, 15000)                   # the code
-        self.assertIn("free, 625 KB\n", screen)
+        self.assertIn("free, 624 KB\n", screen)
 
     def test_qemu_high(self):
         """Memory a driver brings: the code waits for it at the end of
@@ -202,7 +202,7 @@ class Probe(unittest.TestCase):
         self.assertLess(low, 4000)
         self.assertGreater(up, 15000)
         self.assertIn("\n    73728  bytes of upper memory, 72 KB\n", screen)
-        self.assertIn("free, 624 KB\n", screen)
+        self.assertIn("free, 623 KB\n", screen)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 5. **Disk calls for tools:** AH=44h AL=0Dh (parameters, format, verify),
    AH=53h. `FORMAT` and friends need them.
 6. **Larger disks and more of them.** See "Disks".
-7. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), INT 2Eh, AH=5D0Ah, AH=4B05h, buffers in the
+7. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`), AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
 8. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
    `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX DOSKEY PRINT DEBUG EXE2BIN`
@@ -116,7 +116,7 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 24 | **same** for disk errors, tested side by side with sectors made to fail: the areas in AH, Ignore offered for file data only (not for the boot sector, a FAT or the root directory), an Ignore that is not offered counts as Fail |
 | 25, 26 | 25 **same**; 26 done |
 | 28, 29 | done, SideKick uses 28 |
-| 2E | missing, does nothing |
+| 2E | **same** as MS-DOS 5's, tested side by side: the primary `COMMAND.COM` (`/P`) runs the line at DS:SI (count, text, CR) as if typed, for a program it started; `SET` and `CD` change its environment and directory, a batch file runs to its end; `EXIT` does nothing; all registers are lost, AX = 0. Like MS-DOS, it needs the memory where `COMMAND.COM`'s transient part lies to be free. **Different:** the caller's DTA and INT 22h-24h come back unchanged (MS-DOS 5 loses its INT 23h always and its DTA after some commands); called from a batch file, the line runs first and the batch file goes on afterwards (MS-DOS 5 runs the rest of the batch file first); a call while one runs gets AX = FFFFh (MS-DOS 5 returns to the wrong program); Ctrl-C stops only the batch files the line started. Uses 30 bytes of the caller's stack |
 | 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h (DOS internals) missing |
 | CALL 5 | done, also with A20 on |
 

@@ -17,6 +17,19 @@ t_entry:                                ; BX = segment of RES
         xor     al, al
         rep     stosb
         mov     [rseg], bx
+        mov     es, bx
+        test    byte [es:r_flags], F_2ENEW
+        jz      .old2e
+        call    int2e_begin
+.old2e: mov     es, [rseg]
+        test    byte [es:r_flags], F_2E
+        jz      .no2e
+        les     di, [es:r_2esp]
+        mov     ax, [es:di + S_CTX]
+        mov     [floor], ax
+.no2e:  push    cs
+        pop     es
+        mov     bx, [rseg]
         push    ds
         mov     ds, bx
         xor     ax, ax
@@ -84,7 +97,19 @@ mainloop:
         pop     es
         call    endredir
         mov     es, [rseg]
-        cmp     word [es:r_ctx], 0
+        test    byte [es:r_flags], F_2E
+        jz      .no2e
+        mov     ax, [floor]             ; a batch file its line started
+        cmp     ax, [es:r_ctx]          ; runs to its end first
+        jne     .batch
+        test    byte [es:r_flags], F_2ERUN
+        jnz     .line
+        jmp     int2e_end
+.line:  and     byte [es:r_flags], ~F_2ERUN
+        push    cs
+        pop     es
+        jmp     .run
+.no2e:  cmp     word [es:r_ctx], 0
         jne     .batch
         test    byte [es:r_flags], F_ONCE
         jz      .keyboard
@@ -233,6 +258,12 @@ startup:
         push    cs
         pop     es
         jz      .hello
+        push    ds                      ; the primary shell takes INT 2Eh
+        mov     ds, [rseg]
+        mov     dx, r_int2e
+        mov     ax, 0x252E
+        int     0x21
+        pop     ds
         mov     si, m_autoexec
         mov     di, pname
         call    strcpy
@@ -298,7 +329,7 @@ envoption:
 ; EXIT, and the end of COMMAND /C
 cmd_exit:
         mov     es, [rseg]
-        test    byte [es:r_flags], F_PERM
+        test    byte [es:r_flags], F_PERM | F_2E
         jz      leave
         ret
 leave:  call    endredir                ; "EXIT > FILE" leaves nothing open
@@ -313,6 +344,98 @@ leave:  call    endredir                ; "EXIT > FILE" leaves nothing open
         mov     al, [es:r_level]
         mov     ah, 0x4C
         int     0x21
+
+; ---- INT 2Eh ------------------------------------------------------------
+
+; A program called INT 2Eh: become the shell again, its line in "line". Its
+; DTA, PSP, INT 22h-24h and our PSP's saved stack go on its stack, to come
+; back when the line (and a batch file it started) has run.
+int2e_begin:
+        mov     ah, 0x2F
+        int     0x21
+        mov     dx, es                  ; DX:CX = its DTA
+        mov     cx, bx
+        mov     ah, 0x51
+        int     0x21                    ; BX = its PSP
+        push    ds
+        mov     ds, [rseg]
+        and     byte [r_flags], ~F_2ENEW
+        or      byte [r_flags], F_2ERUN
+        sub     word [r_2esp], S_SIZE
+        les     di, [r_2esp]
+        xchg    ax, cx
+        stosw
+        xchg    ax, dx
+        stosw
+        xchg    ax, bx
+        stosw
+        mov     si, 0x2E
+        movsw
+        movsw
+        mov     ax, [r_ctx]
+        stosw
+        xor     ax, ax
+        xchg    al, [r_child]           ; Ctrl-C is ours until it returns
+        stosw
+        xor     ax, ax
+        mov     ds, ax
+        mov     si, 0x22 * 4
+        mov     cx, 6
+        rep     movsw
+        lds     si, [es:di]             ; its line
+        push    cs
+        pop     es
+        mov     di, line
+        lodsb
+        mov     cl, al
+.copy:  jcxz    .end
+        lodsb
+        cmp     al, 13
+        je      .end
+        stosb
+        dec     cx
+        jmp     .copy
+.end:   mov     byte [es:di], 0
+        pop     ds
+        mov     bx, [rseg]              ; handles and children are ours
+        mov     ah, 0x50
+        int     0x21
+        ret
+
+; The line has run: back to the program, as it was
+int2e_end:
+        mov     ds, [rseg]
+        les     di, [r_2esp]
+        push    ds
+        lds     dx, [es:di + S_DTA]
+        mov     ah, 0x1A
+        int     0x21
+        pop     ds
+        mov     bx, [es:di + S_PSP]
+        mov     ah, 0x50
+        int     0x21
+        mov     ax, [es:di + S_STACK]   ; after the last INT 21h of ours
+        mov     [0x2E], ax
+        mov     ax, [es:di + S_STACK + 2]
+        mov     [0x30], ax
+        mov     al, [es:di + S_CHILD]
+        mov     [r_child], al
+        and     byte [r_flags], ~F_2E
+        mov     word [r_top], r_stack
+        cli
+        push    es
+        pop     ds
+        lea     si, [di + S_VECS]
+        xor     ax, ax
+        mov     es, ax
+        mov     di, 0x22 * 4
+        mov     cx, 6
+        rep     movsw
+        mov     ax, ds
+        mov     ss, ax
+        lea     sp, [si + 4]            ; past its DS:SI
+        xor     ax, ax
+        iret
 
 ; ---- running one line --------------------------------------------------
 
