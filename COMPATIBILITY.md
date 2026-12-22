@@ -326,6 +326,7 @@ Nothing here has been played or used for long.
 | Monkey Island 1 | first screens; original installer works |
 | Paku Paku 1.6 | plays |
 | Norton Commander 4 | short sessions; its terminal opens, the serial line was not tried |
+| Norton Commander 3.0 (German) | installs onto C:; at the end it says C: cannot be started from, see below |
 | QBasic | short sessions |
 | Turbo Pascal 5.5 | compiles and runs a program |
 | WordStar 3.30, dBASE II 2.4 | run from their 160 KB disks and save files |
@@ -335,6 +336,25 @@ Nothing here has been played or used for long.
 
 Tried on QEMU and on MartyPC's XT, never on a real PC. Sound has been measured,
 but not listened to.
+
+### Programs that look for MS-DOS's files
+
+Some installers decide whether a drive can be started from by looking for
+the system files of MS-DOS, PC DOS or Tandy DOS in its root directory:
+`IO.SYS`, `MSDOS.SYS`, `IBMBIO.COM`, `IBMDOS.COM`, `TBIOS.SYS` or
+`TDOS.SYS`. LionsDOS has `LIONSDOS.SYS` instead, so they think it cannot.
+Norton Commander 3.0's installer does so (any one of the six will do for it,
+found with hidden and system files) and then asks to copy the new
+`AUTOEXEC.BAT` to the drive that starts; the installation itself is done.
+
+It is harmless. To keep such a program quiet, make an empty `IO.SYS` in the
+root before installing, and delete it afterwards if you like:
+
+    TYPE NUL > C:\IO.SYS
+
+LionsDOS itself does not look at it. A tool that wants to replace the
+system files, such as MS-DOS's `SYS`, may take it for MS-DOS's, so better
+not leave it there for good.
 
 ## Not planned
 
