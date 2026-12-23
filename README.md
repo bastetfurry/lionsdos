@@ -6,6 +6,10 @@ Windows 3.x on a 386.
 
 Version 0.2. Free software under the GNU General Public License, version 3.
 
+**Try it in your browser:** [LionsDOS on an IBM XT](https://bastetfurry.github.io/lionsdos/)
+with all its tools and Paku Paku, or [Doom on a 32-bit PC](https://bastetfurry.github.io/lionsdos/doom/),
+running with DOS/4GW. Your own diskette images can go into drive A: on both.
+
 ## Why
 
 I was disappointed at another recent DOS project that was clearly vibe-coded, apparently in the bad "make no mistakes" way. 
