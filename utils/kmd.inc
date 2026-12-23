@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: GPL-3.0-only
-; The header of a kernel module (.KMD), a LionsDOS extension (MODULES.md).
+; The header of a kernel module (.KMD), a LionsDOS extension (docs/MODULES.md).
 ; A module is assembled at offset 0 of its own segment, header first:
 ;
 ;       %include "kmd.inc"

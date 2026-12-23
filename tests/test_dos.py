@@ -333,7 +333,7 @@ class Dos(unittest.TestCase):
                 self.assertEqual(screen.count("Insert disk"), 2, screen)
 
     def test_sidekick_signature(self):
-        """SideKick finds the critical error flag by this code, see PLAN.md."""
+        """SideKick finds the critical error flag by this code, see docs/PLAN.md."""
         kernel = (B / "lionsdos.sys").read_bytes()
         found = re.findall(rb"\x80\x3e(..)\x00\x75.\xcd\x28", kernel, re.S)
         self.assertEqual(found, [b"\x20\x03"])          # offset of the SDA

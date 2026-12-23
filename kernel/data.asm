@@ -111,7 +111,7 @@ idle:           cmp     byte [criterr], 0
                 int     0x28
 .ret:           retf
 idle_ptr:       dw idle, DOSSEG
-mod_head:       dd 0                    ; the first kernel module (MODULES.md)
+mod_head:       dd 0                    ; the first kernel module (docs/MODULES.md)
 
         driver dev_con,   dev_aux,   0x8013, 'CON     ', 1
         driver dev_aux,   dev_prn,   0x8000, 'AUX     ', 2

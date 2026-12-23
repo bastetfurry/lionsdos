@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: GPL-3.0-only
-; LOADMOD: kernel modules, a LionsDOS extension (MODULES.md).
+; LOADMOD: kernel modules, a LionsDOS extension (docs/MODULES.md).
 ;
 ;   LOADMOD file[.KMD] [arguments]      load a module
 ;   LOADMOD                             list the modules loaded

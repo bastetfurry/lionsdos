@@ -812,7 +812,7 @@ i_linkdrv:
         pop     bx
         jmp     .more
 
-; ---- kernel modules (MODULES.md) ---------------------------------------
+; ---- kernel modules (docs/MODULES.md) ---------------------------------------
 ; MODULE=file [arguments]. As LOADMOD does it, but into the memory that
 ; DEVICE= drivers get: no hole is left below.
 i_domodule:

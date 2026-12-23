@@ -19,7 +19,7 @@
 
         cpu     8086
         %include "defs.inc"
-        %include "kmd.inc"               ; kernel modules (MODULES.md)
+        %include "kmd.inc"               ; kernel modules (docs/MODULES.md)
 CODE_ORG        equ 0xE0
 
         section HEAD start=0 vstart=0 align=16

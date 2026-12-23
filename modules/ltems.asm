@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; LTEMS.KMD: expanded memory (LIM EMS 4.0) on a Lo-tech 2 MB EMS board, in
-; place of the board's LTEMM.EXE. A kernel module (MODULES.md):
+; place of the board's LTEMM.EXE. A kernel module (docs/MODULES.md):
 ;
 ;   MODULE=LTEMS.KMD [/P:segment] [/I:port] [/H:handles]
 ;

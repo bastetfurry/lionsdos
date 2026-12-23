@@ -315,7 +315,7 @@ start:  mov     sp, stack_top
         xor     si, si
         xor     di, di
 .full:  mov     dx, pattern
-        mov     cx, 1024                ; a cluster; see PLAN.md on why
+        mov     cx, 1024                ; a cluster; see docs/PLAN.md on why
         mov     ah, 0x40
         int     0x21
         jc      .fulldone

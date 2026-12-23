@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Kernel modules and LOADMOD, a LionsDOS extension (MODULES.md). The test
+"""Kernel modules and LOADMOD, a LionsDOS extension (docs/MODULES.md). The test
 module KMDTEST (tests/progs/kmdtest.asm) is a device KMDDEV that gives back
 what was written to it, or with /C the console, in capitals. MS-DOS 5 has
 no modules: LOADMOD says so there."""

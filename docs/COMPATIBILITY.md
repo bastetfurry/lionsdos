@@ -1,6 +1,6 @@
 # Compatibility
 
-What LionsDOS 0.2 can do, measured against MS-DOS 5. As of 2026-12-17.
+What LionsDOS 0.2 can do, measured against MS-DOS 5. As of 2026-12-23.
 
 | Mark | Meaning |
 |---|---|
@@ -19,11 +19,12 @@ the test suite.
 Ordered by how much it seems to matter for games and the programs we want to run.
 
 1. **More drivers of our own.** `ANSI.SYS`, `XMS.KMD` (for `HIMEM`), `LTEMS.KMD` (EMS on
-   a Lo-tech board) and `EMSDISK.SYS` (for `RAMDRIVE /A`) exist.
-   Microsoft's `EMM386` and `RAMDRIVE` work, but we cannot ship them. Also missing in the kernel:
-   `DOS=HIGH`, `COUNTRY=`.
+   a Lo-tech board), `DOSMGRTB.KMD` (for Windows in 386 enhanced mode) and
+   `EMSDISK.SYS` (for `RAMDRIVE /A`) exist. Microsoft's `EMM386` and
+   `RAMDRIVE` work, but we cannot ship them; ours for upper memory on a 386
+   is missing. Also missing in the kernel: `COUNTRY=`.
 2. **A driver for a high-density drive as `B:` on an XT**, whose BIOS knows no
-   such drive. It is to hook INT 13h for drive 1 only, see `PLAN.md`.
+   such drive. It is to hook INT 13h for drive 1 only, see [PLAN.md](PLAN.md).
 3. **Countries and keyboards.** US only, code page 437: AH=38h and AH=65h know
    no other country, AH=66h cannot change the code page (as MS-DOS without
    `NLSFUNC`). `KEYB` has the layouts US, UK, GR and FR, for 437 and 850.
@@ -32,13 +33,14 @@ Ordered by how much it seems to matter for games and the programs we want to run
 5. **Disk calls for tools:** AH=44h AL=0Dh (parameters, format, verify),
    AH=53h. `FORMAT` and friends need them.
 6. **Larger disks and more of them.** See "Disks".
-7. **Internals:** INT 2Fh AH=12h and 08h (`DRIVER.SYS`, but for AX=0803h), AH=5D0Ah, AH=4B05h, buffers in the
+7. **Internals:** INT 2Fh AH=12h (but for what SHARE calls) and 08h
+   (`DRIVER.SYS`, but for AX=0803h), AH=5D0Ah, AH=4B05h, buffers in the
    List of Lists.
 8. **External commands.** `MEM FDISK FORMAT SYS CHKDSK EDIT ATTRIB LABEL MORE FIND SORT TREE COMP FC`
    `XCOPY REPLACE DISKCOPY DISKCOMP SUBST JOIN ASSIGN APPEND MODE LOADFIX DOSKEY PRINT DEBUG EXE2BIN`
-   `KEYB` exist,
-   and `LESS`, an **extension** of ours. Missing: `SHARE` (MS-DOS 5's `SHARE.EXE` works, see
-   below), a full `SCANDISK` (surface scan) and the rest; the order is in PLAN.md.
+   `KEYB` exist, and `SETUP`, `LOADMOD`, `LESS` and `LUA`, **extensions** of ours.
+   Missing: `SHARE` (MS-DOS 5's `SHARE.EXE` works, see below), a full
+   `SCANDISK` (surface scan) and the rest; the order is in [PLAN.md](PLAN.md).
 
 ## INT 21h
 
@@ -88,7 +90,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 6C | extended open | partly: the critical error handler off (2000h) for the open itself, not for later reads and writes of the handle; no commit after every write |
 
 Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
-`SHARE`. "Child does not inherit the handle" works with 3Dh and 6Ch and is the
+`SHARE`; with one, they are (below). "Child does not inherit the handle" works with 3Dh and 6Ch and is the
 **same** as on MS-DOS.
 
 **SHARE.** DOS calls SHARE through 15 far pointers at 90h in its segment, as
@@ -122,7 +124,8 @@ SHARE.
 | 04, 05 | an error for our own disks, **same**; loaded disk drivers: missing |
 | 08 | **same**, loaded drivers are asked; like 09, it does not touch the disk, so an empty drive is no error (Norton Commander's installer asks this of A: and B:) |
 | 09, 0A | answer "local", 09 with bit 15 for a `SUBST`, as MS-DOS; the other flag bits in DX differ |
-| 0B, 0D | missing |
+| 0B | **same**: the retries for SHARE's refusals, count and pause |
+| 0D | missing |
 | 0E, 0F | **same**: which name a single floppy drive has now |
 | 0C | **same**, e.g. the screen size from `ANSI.SYS` |
 | 10 | done for devices |
@@ -139,7 +142,7 @@ SHARE.
 | 28, 29 | done, SideKick uses 28 |
 | 13, 19 | DOS's INT 13h goes on to the BIOS's, or to what INT 2Fh AH=13h sets; INT 19h (reboot) puts the BIOS's INT 13h back first, as MS-DOS 5 does: a boot sector then reads over DOS |
 | 2E | **same** as MS-DOS 5's, tested side by side: the primary `COMMAND.COM` (`/P`) runs the line at DS:SI (count, text, CR) as if typed, for a program it started; `SET` and `CD` change its environment and directory, a batch file runs to its end; `EXIT` does nothing; all registers are lost, AX = 0. Like MS-DOS, it needs the memory where `COMMAND.COM`'s transient part lies to be free; unlike MS-DOS, which loads over whatever is there, it then refuses with AX = FFFFh. **Extension:** BX = the errorlevel of what the line ran (0 for internal commands). **Different:** the caller's DTA and INT 22h-24h come back unchanged (MS-DOS 5 loses its INT 23h always and its DTA after some commands); called from a batch file, the line runs first and the batch file goes on afterwards (MS-DOS 5 runs the rest of the batch file first); a call while one runs gets AX = FFFFh (MS-DOS 5 returns to the wrong program); Ctrl-C stops only the batch files the line started. Uses 30 bytes of the caller's stack |
-| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. AH=11h, the network redirector, as MS-DOS 5's own answer without one: 1100h not installed, everything else invalid function with carry (Windows 3.0's Setup takes an unchanged AX for a network). AX=0803h: DS:DI = the drive data table list, as IO.SYS keeps it for `DRIVER.SYS`: one entry for each drive on a BIOS disk, the next at +0 (FFFFh ends), the BIOS drive at +4, the drive at +5; the rest of MS-DOS's entry (the BPB and more) is missing. Windows' SMARTDRV asks, and without an answer it wrote a byte into low memory. AX=1200h: AL=FFh. For SHARE: 1201h closes the current file table entry, 1214h compares DS:SI with ES:DI (ZF), 1216h gives the entry BX in ES:DI, 1220h the handle BX's byte of the current PSP's handle table. AH=13h **same**: DS:DX becomes the INT 13h handler DOS goes on to, ES:BX the one put back for a reboot (INT 19h), the old ones come back in their place; Windows calls it. AX=1605h (Windows starts): nobody answers, MS-DOS 5 names its `WINA20.386` there; Windows 3.1 does without it. AX=1607h BX=0015h, for Windows' DOS manager: only with `DOSMGRTB.KMD` (MODULES.md), then **same** but for where DOS starts. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h's other DOS internals missing |
+| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. AH=11h, the network redirector, as MS-DOS 5's own answer without one: 1100h not installed, everything else invalid function with carry (Windows 3.0's Setup takes an unchanged AX for a network). AX=0803h: DS:DI = the drive data table list, as IO.SYS keeps it for `DRIVER.SYS`: one entry for each drive on a BIOS disk, the next at +0 (FFFFh ends), the BIOS drive at +4, the drive at +5; the rest of MS-DOS's entry (the BPB and more) is missing. Windows' SMARTDRV asks, and without an answer it wrote a byte into low memory. AX=1200h: AL=FFh. For SHARE: 1201h closes the current file table entry, 1214h compares DS:SI with ES:DI (ZF), 1216h gives the entry BX in ES:DI, 1220h the handle BX's byte of the current PSP's handle table. AH=13h **same**: DS:DX becomes the INT 13h handler DOS goes on to, ES:BX the one put back for a reboot (INT 19h), the old ones come back in their place; Windows calls it. AX=1605h (Windows starts): nobody answers, MS-DOS 5 names its `WINA20.386` there; Windows 3.1 does without it. AX=1607h BX=0015h, for Windows' DOS manager: only with `DOSMGRTB.KMD` ([MODULES.md](MODULES.md)), then **same** but for where DOS starts. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h's other DOS internals missing |
 | CALL 5 | done, also with A20 on |
 
 ## Structures that programs look at
@@ -167,10 +170,10 @@ answer. The path `\DEV\NUL` does not work, `NUL` does.
 | | Status |
 |---|---|
 | Conventional memory, all three allocation strategies | done |
-| Free for programs on a 640 KB PC | about 610 KB, nothing loaded high |
+| Free for programs on a 640 KB PC | 604 KB with no `CONFIG.SYS` (MS-DOS 5: 578 KB), see [MEMORYLAYOUT.md](MEMORYLAYOUT.md) |
 | XMS, EMS | with a loaded driver |
 | Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them. Without XMS, as on an XT with memory on a card, `UMB=` says where it is |
-| `DOS=HIGH` | the kernel's code, about 18 KB: into the first upper block of `UMB=` that has room for it, so 625 KB stay free on a 640 KB XT. Else it waits at the end of memory while the drivers load, then goes into the HMA if `HIMEM` gives it, else into upper memory, else low after the drivers. With `HIMEM` alone: 622.9 KB free (MS-DOS 5: 622.7 KB), tested side by side, also with `EMM386` and `DOS=HIGH,UMB`. Our interrupt vectors point at jumps in DOS's data (56 bytes), as MS-DOS's do, so the code can move after a driver took one. In the HMA, INT 21h and 2Fh switch A20 back on through XMS (a local enable) when they are called with it off, as MS-DOS 5's do: 64 bytes below the first memory block, there whenever the code waited for the HMA |
+| `DOS=HIGH` | the kernel's code, about 19 KB: into the first upper block of `UMB=` that has room for it, so 624 KB stay free on a 640 KB XT. Else it waits at the end of memory while the drivers load, then goes into the HMA if `HIMEM` gives it, else into upper memory, else low after the drivers. With `HIMEM` alone: 622.9 KB free (MS-DOS 5: 622.7 KB), tested side by side, also with `EMM386` and `DOS=HIGH,UMB`. Our interrupt vectors point at jumps in DOS's data (55 bytes), as MS-DOS's do, so the code can move after a driver took one. In the HMA, INT 21h and 2Fh switch A20 back on through XMS (a local enable) when they are called with it off, as MS-DOS 5's do: 64 bytes below the first memory block, there whenever the code waited for the HMA |
 | EXEPACKed programs below 64 KB | handled without `LOADFIX` |
 
 ## Floppy drives
@@ -195,8 +198,8 @@ written to it, also a copy with the same serial number, as in MS-DOS.
 |---|---|
 | `DEVICE` | **same**: what a driver is told, several drivers in one file, replacing `CON`, RAM disks |
 | `FILES` (8-255) | **same**, but never fewer than 20 |
-| `BUFFERS` (1-99) | **same**; the read-ahead number (0-8) is ignored. **Extension:** `BUFFERS=n,,HMA` or `BUFFERS=n,m,HMA` keeps two buffers below 640 KB and puts the others into the HMA, or without it into a block of their own, in upper memory if it fits (docs/MEMORYLAYOUT.md) |
-| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 140 bytes per letter |
+| `BUFFERS` (1-99) | **same**; the read-ahead number (0-8) is ignored. **Extension:** `BUFFERS=n,,HMA` or `BUFFERS=n,m,HMA` keeps two buffers below 640 KB and puts the others into the HMA, or without it into a block of their own, in upper memory if it fits ([MEMORYLAYOUT.md](MEMORYLAYOUT.md)) |
+| `LASTDRIVE` | **same**; without it `H:`, MS-DOS says `E:`. 145 bytes per letter |
 | `SHELL`, `INSTALL` | **same**; if the `SHELL` file is missing, `COMMAND.COM` is used |
 | `BREAK` | partly: stored, no effect |
 | `DEVICEHIGH` | **same**: into upper memory if it fits there, else low. `SIZE=` is ignored |
@@ -305,9 +308,10 @@ diskette with it (it is on that diskette anyway).
 | `KEYB` | **same** as MS-DOS 5's KEYB for the layouts US, UK, GR and FR, code pages 437 and 850, tested side by side through INT 16h: every key of the typewriter part plain, with Shift, Ctrl, Alt, Ctrl+Alt, AltGr, Shift+AltGr, Shift+Ctrl and Caps Lock (Shift Lock for GR and FR), scan codes included; the dead keys followed by every key (the accented letter, the accent alone after Space, the accent and then the key otherwise); Ctrl+Alt+F1 (US) and Ctrl+Alt+F2 (back); KEYB alone telling the layout, a second KEYB changing it, the messages and errorlevels; KEYBOARD.SYS found next to KEYB.COM. The layouts are in our own KEYBOARD.SYS, made by `tools/keyboard.py`; only the one chosen stays in memory. On an XT keyboard, without AltGr, Ctrl+Alt is AltGr (tested on the emulated XT). 1 KB in memory (MS-DOS's: 6.1 KB). **Different:** `/?` in our own words; `/E` and `/ID:` are taken and do nothing; other layouts and code pages are not there yet |
 | `CHKDSK` | `[d:] [/F] [/V]`. Reports **same** as MS-DOS 5's CHKDSK, line for line, for what both find (lost chains, sizes, invalid clusters, cross-links, `..`; FAT12 and FAT16), on LionsDOS and on MS-DOS. Finds more: a directory with a size, copies of the FAT that differ, chains that go round. `/F` repairs so that `fsck.fat` finds nothing, which MS-DOS 5's `/F` does not always: a file that shares clusters with another gets its own copy of them, a chain that runs into another file after its size is cut there, a file whose chain breaks gets the size of what is left. Not: `CHKDSK *.*` (fragmented files) |
 
-To install on a hard disk: start from the LionsDOS diskette, `FDISK` (`n`, Enter
-four times, `a`, `1`, `w`), `FORMAT C: /S`, copy what else is wanted. No restart
-in between; the next start can be from the hard disk.
+To install on a hard disk: start from the LionsDOS diskette and type `SETUP`.
+By hand: `FDISK` (`n`, Enter three times, `a`, `1`, `w`), `FORMAT C: /S`,
+copy what else is wanted. No restart in between; the next start can be from
+the hard disk.
 
 LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 
@@ -319,7 +323,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | 3 | DL = drive: AL = BIOS disk (FF none, FE a loaded driver's), DX:CX = first sector, SI:DI = sectors |
 | 4 | DS:SI = a path: ES:DI = it complete as the program sees it, drive as named, `SUBST` and `JOIN` not resolved (AH=60h resolves them). `DIR` shows it, as MS-DOS 5's |
 | 5 | ES:DI = the kernel's pointer to the first kernel module (0:0 = none), see [MODULES.md](MODULES.md) |
-| 6 | ES:DI = the table for Windows 3.0's DOS manager, which `DOSMGRTB.KMD` passes on (MODULES.md) |
+| 6 | ES:DI = the table for Windows 3.0's DOS manager, which `DOSMGRTB.KMD` passes on ([MODULES.md](MODULES.md)) |
 
 ## Disks
 
@@ -339,6 +343,16 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 A write that does not fit stores as much as does; MS-DOS 5 drops that
 whole piece. The count returned is too small on both.
 
+**Different:** a write that fails, as on a write-protected disk, is kept
+when the critical error is failed or aborted, and written when the disk
+takes it, so a commit or close tried again succeeds and the file system
+stays whole. MS-DOS 5 forgets it. Until then DOS shows the disk as changed
+(a file being created is there), and each later write of the disk's
+buffers asks again. A write-protected disk, or a ROM disk the BIOS shows as
+a drive, can be started from and used (tested in QEMU): nothing on it is
+written, only a pipe needs `TEMP` on a drive that can be written, as in
+MS-DOS.
+
 ## COMMAND.COM
 
 | | Status |
@@ -349,7 +363,7 @@ whole piece. The count returned is too small on both.
 | `TYPE` | **same** |
 | `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does. `MODE COM1:9600,N,8,1` and `CTTY COM1`: the console is a terminal on the serial line (tested), `CTTY CON` there brings it back |
 | `BREAK`, `VERIFY` | partly: shown and stored, no effect |
-| `DIR` | partly: `/W /P /B /A`. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/S /O /L`, `/A:` with attributes, `DIRCMD` |
+| `DIR` | partly: `/W /P /B /A`, `/A:` with attributes. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/S /O /L`, `DIRCMD` |
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | **same** as MS-DOS 5's, tested side by side: the program runs with upper memory linked in and strategy 80h, so it and its environment go up there if they fit; both set back afterwards |
@@ -414,7 +428,7 @@ Nothing here has been played or used for long.
 | SideKick 1.56 | pops up and calculates on the emulated XT. Not in QEMU, with MS-DOS 5 neither |
 | CuteMouse (8088 version) | loads, finds itself, unloads |
 | DESQview 2.25 | runs two programs with expanded memory (LTEMS) side by side on the emulated XT |
-| Windows 3.0 (German) | Setup from a directory with all diskettes' files, as under MS-DOS 5 (the same screens and files). `WIN /R`, `WIN /S` and `WIN /3` start, with DOS boxes, in QEMU; `WIN /3` (386 enhanced mode) needs `DOSMGRTB.KMD`, see MODULES.md. Setup asks for `HIMEM.SYS` and `EGA.SYS` on disk 5, where they are as `HIMEM.SY$` and `EGA.SY$` (in the English 360 KB set on disk 10): copies under the asked names help, under MS-DOS 5 too |
+| Windows 3.0 (German) | Setup from a directory with all diskettes' files, as under MS-DOS 5 (the same screens and files). `WIN /R`, `WIN /S` and `WIN /3` start, with DOS boxes, in QEMU; `WIN /3` (386 enhanced mode) needs `DOSMGRTB.KMD`, see [MODULES.md](MODULES.md). Setup asks for `HIMEM.SYS` and `EGA.SYS` on disk 5, where they are as `HIMEM.SY$` and `EGA.SY$` (in the English 360 KB set on disk 10): copies under the asked names help, under MS-DOS 5 too |
 | Windows for Workgroups 3.11 (German) | Setup from a directory with all diskettes' files, Express, as under MS-DOS 5 (the same screens). `WIN` starts in 386 enhanced mode, its only one, with and without `DOS=HIGH`, in QEMU: Program Manager, a DOS box (`MEM` there: 570 KB free), back, and out to the prompt. Needs `DOSMGRTB.KMD`. `VSHARE.386`, SHARE within Windows, loads: a file one DOS box keeps open with "deny all" cannot be read in another ("Sharing violation"), as on MS-DOS 5; no `SHARE` in `CONFIG.SYS` or `AUTOEXEC.BAT` needed. Setup puts `DEVICE=C:\WINDOWS\HIMEM.SYS` into `CONFIG.SYS`; next to `XMS.KMD` it says it is not needed and stays out, so the line can go. Networking not tried |
 | DESQview 1.03 | starts on the emulated XT. It needs a `PATH` variable, even an empty one: without one it overwrites its own code and shows nothing. The same under DR-DOS 6.0, which has none at the start; MS-DOS 5 and LionsDOS have one |
 

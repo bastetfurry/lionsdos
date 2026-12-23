@@ -246,7 +246,7 @@ busy:   push    ax
 ;   4  DS:SI = a path: ES:DI = it complete, as the program sees it: the
 ;      drive as named, a SUBST's or JOIN's directory not resolved, as
 ;      MS-DOS's DIR shows it (AH=60h resolves them). Carry and AX on failure
-;   5  ES:DI = the kernel's pointer to the first kernel module (MODULES.md),
+;   5  ES:DI = the kernel's pointer to the first kernel module (docs/MODULES.md),
 ;      0:0 for none. LOADMOD and MODULE= link and unlink them
 ;   6  ES:DI = the table a DOS 5 gives Windows 3.0's DOS manager (data.asm),
 ;      for DOSMGRTB.KMD

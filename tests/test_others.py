@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Other DOSes as references next to MS-DOS 5: FreeDOS 1.4 and DR DOS 6.0.
 
-Where the DOSes differ (COMPATIBILITY.md calls these quirks), each one is
+Where the DOSes differ (docs/COMPATIBILITY.md calls these quirks), each one is
 checked for what is written there, so the table stays true. And our MEM on
 FreeDOS's kernel, whose memory blocks are laid out differently.
 

@@ -107,8 +107,8 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
   - Its README wants the copyright notice and links on every page that runs it.
 - `make test-web` needs Node, Chromium and Firefox. Safari and phones: not tested.
 - `make test` runs each test in its own process, `JOBS=8` at a time, longest first
-  (`tests/run.py`); MS-DOS and LionsDOS side by side too. About 12 minutes on 16 cores
-  (166 one after the other). Every line in `build/test.log` as
+  (`tests/run.py`); MS-DOS and LionsDOS side by side too. About 23 minutes on 16 cores
+  (229 tests). Every line in `build/test.log` as
   `[Test-03][2026-12-19 14:55:02][INFO] test_tools Tools.test_mem: ...`. `JOBS=1` if a
   slow machine makes the screen timings fail.
 
@@ -172,7 +172,10 @@ The original installers of Loom (batch files) and Monkey Island (a program) ask
 for their three disks in turn; the installed files are byte-identical to the
 disks' and to an installation by MS-DOS 5, respectively.
 SideKick 1.56 pops up and calculates on the emulated XT; under QEMU it does not
-pop up, on MS-DOS 5 neither. Not checked: sound, the serial line, games on an XT, longer play.
+pop up, on MS-DOS 5 neither. DESQview 1.03 and 2.25 start, Windows 3.0 runs in
+all three modes and Windows for Workgroups 3.11 in 386 enhanced mode. The whole
+list is in [COMPATIBILITY.md](COMPATIBILITY.md). Not checked: sound, the serial
+line, games on an XT, longer play.
 
 `CONFIG.SYS` is read once and gone through three times: settings, `DEVICE=`,
 `INSTALL=`. Settings come first because the tables they size must lie within
@@ -202,14 +205,13 @@ no CMOS to say which drive it is. All controllers in one file, only the one in
 use stays resident. Tandy 1000: the TX's controller is DD only; the SL may have
 a rate bit at 3F7h (bit 0, 0 = 500 kbit/s), unconfirmed; the first models have no DMA.
 
-Known gaps (all of them: `COMPATIBILITY.md`):
+Known gaps (all of them: [COMPATIBILITY.md](COMPATIBILITY.md)):
 
-- AH=6Ch ignores the flags "no critical error handler" and "commit after each
-  write"
+- AH=6Ch ignores "commit after each write", and "no critical error handler"
+  holds for the open only, not for later reads and writes
 - our sector buffers are not visible through the List of Lists
 
-Deliberate differences: the time of day is not rounded down when set; the
-first program gets an environment with `COMSPEC`; a write that does not fit
+Deliberate differences: the time of day is not rounded down when set; a write that does not fit
 stores what does, where MS-DOS 5 drops that whole chunk (AX < CX on both).
 
 From FatFs (as ideas, no code): sector window, remembered cluster per file, one
@@ -224,7 +226,7 @@ Small: what a batch file or a bare prompt needs. Done:
 - Batch: `IF [NOT] EXIST / DIREXIST / ERRORLEVEL / a==b`, `GOTO CALL FOR
   SHIFT ECHO PAUSE REM`, `%0`-`%9`, `%VAR%`
 - System: `CLS SET PATH PROMPT VER VOL DATE TIME BREAK VERIFY CTTY EXIT`,
-  `/C`, `/P`; `LH` just runs the program
+  `/C`, `/P`; `LH` as MS-DOS 5's
 - Redirection and pipes
 - INT 2Eh, for programs and Lua: the line runs in this shell, so `SET`
   and `CD` stay
@@ -239,8 +241,8 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
 The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
-4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 606 KB on an XT
-(docs/MEMORYLAYOUT.md). The rest sits
+4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 605 KB on an XT
+([MEMORYLAYOUT.md](MEMORYLAYOUT.md)). The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and
 it is loaded again from `COMSPEC`. So commands cost programs no memory.
 
@@ -252,7 +254,7 @@ Later:
 - `COMMANDP.COM` with luxuries (history, completion, aliases): possible with the
   same split, as only its transient part grows
 - `SHELL=...,DISCARD`: the kernel would keep the state of the shell and restart
-  it. It saves at most the 1072 bytes, so only worth it if a program needs them
+  it. It saves at most the 1136 bytes, so only worth it if a program needs them
 
 ## Lua
 
@@ -289,9 +291,10 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
      completion of our own; PRINT plain text). `MODE COMx` with `CTTY COMx` is
      the console over a serial cable. Later: `PRINT` sends through optional
      printer drivers, ours or others' (an interface to be defined with them).
-   - `SHARE`: waits for the network (below); perhaps first a local one for file
-     locks (AH=5Ch) and sharing modes, which Windows 3.x and task switchers use
-     on one machine too.
+   - `SHARE`: the kernel calls SHARE as MS-DOS 5 does, so MS-DOS 5's
+     `SHARE.EXE` works, and Windows for Workgroups' `VSHARE.386` without
+     one (*done*). A `SHARE` of our own, for file locks and sharing modes
+     without Windows, perhaps as a module: later, with the network.
    - for programmers: `DEBUG EXE2BIN` (*done*)
    - left out, for now or for good: `DOSSHELL QBASIC HELP` (Microsoft's own
      programs), `BACKUP RESTORE MIRROR UNDELETE UNFORMAT RECOVER` (a later
@@ -304,9 +307,10 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
      FR, 437 and 850, 1 KB; more layouts go into `tools/keyboard.py`)
    Drivers: `ANSI.SYS` (*done*), `XMS.KMD` for HIMEM (*done*), `EMSDISK.SYS`
    for `RAMDRIVE /A` (*done*), `LTEMS.KMD`, EMS on a Lo-tech board (*done*),
-   then `RAMDRIVE SMARTDRV EMM386 DRIVER PRINTER DISPLAY`.
+   `DOSMGRTB.KMD` for Windows in 386 enhanced mode (*done*), then
+   `RAMDRIVE SMARTDRV EMM386 DRIVER PRINTER DISPLAY`.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
-   wanted (a packet driver interface, file sharing, then `SHARE` for real).
+   wanted (a packet driver interface, file sharing, then a `SHARE` of our own).
 
    EDIT is used like nano and draws only what a key changed; a
    test measures it on the emulated XT. Later perhaps: undo, a mark to cut
@@ -323,7 +327,10 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    The kernel takes new partitions without a restart: FDISK reads
    the tables with the same code as the start-up (`kernel/partscan.inc`) and
    hands over a list, so the kernel keeps no partition code in memory.
-8. **Bonus.** ROM version, EMS.
+8. **Bonus.** A ROM version: the kernel's code is never written to and
+   its data is apart (design rule 2), but nothing builds a ROM image yet.
+   Starting from a write-protected disk, as a ROM disk is, works. EMS:
+   `LTEMS.KMD` for the Lo-tech board is *done*.
 
 GPLv3 and games: shipping a separate game next to LionsDOS on one image should
 be plain aggregation, but the packer must include the license and a link to the

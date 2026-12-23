@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; XMS.KMD: extended memory for programs (XMS 2.00) and the HMA for DOS=HIGH,
-; on a 286 or later. A kernel module (MODULES.md):
+; on a 286 or later. A kernel module (docs/MODULES.md):
 ;
 ;   MODULE=XMS.KMD          in CONFIG.SYS, before what wants extended memory
 ;   LOADMOD XMS             later, if nothing has the HMA yet

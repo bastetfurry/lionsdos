@@ -3,12 +3,12 @@
 An **extension** of ours, not in MS-DOS: parts of the system that only some
 want are loaded when wanted, instead of making the kernel bigger for
 everyone. There is `XMS.KMD`, extended memory and the HMA on a 286 or
-later, in place of `HIMEM.SYS` ([modules/xms.asm](modules/xms.asm)), and
+later, in place of `HIMEM.SYS` ([modules/xms.asm](../modules/xms.asm)), and
 `LTEMS.KMD`, expanded memory (EMS 4.0) on a Lo-tech 2 MB EMS board, in
-place of its `LTEMM.EXE` ([modules/ltems.asm](modules/ltems.asm)), and
+place of its `LTEMM.EXE` ([modules/ltems.asm](../modules/ltems.asm)), and
 `DOSMGRTB.KMD`, for (pseudo-)32-bit protected mode systems that run DOS
 programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
-([modules/dosmgrtb.asm](modules/dosmgrtb.asm), below).
+([modules/dosmgrtb.asm](../modules/dosmgrtb.asm), below).
 Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
 driver and MSCDEX (`CDROM.KMD`), long file names.
 
@@ -21,7 +21,7 @@ driver and MSCDEX (`CDROM.KMD`), long file names.
 What it costs: nothing in the resident kernel but the pointer to the first
 module and the call that returns it. The work is done by `LOADMOD` and by
 the start-up code for `MODULE=`, which is dropped after the start; both use
-[utils/kmdlink.inc](utils/kmdlink.inc). A module costs what it keeps of
+[utils/kmdlink.inc](../utils/kmdlink.inc). A module costs what it keeps of
 itself, rounded up to paragraphs, and its memory block's 16-byte header.
 
 ## Memory
@@ -45,7 +45,7 @@ carries its name, so `MEM /V` shows it by name.
 
 A module is a flat binary assembled at offset 0 of its own segment, so it
 needs no relocations. It starts with a header of 26 bytes
-([utils/kmd.inc](utils/kmd.inc) makes it):
+([utils/kmd.inc](../utils/kmd.inc) makes it):
 
 | offset | | |
 |---|---|---|
