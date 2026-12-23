@@ -51,6 +51,7 @@ dosds:  dw      DOSSEG                  ; the only way to find our data
         %include "mem.asm"
         %include "exec.asm"
         %include "misc.asm"
+        %include "net.asm"
 code_end:
         %include "data.asm"
         %include "init.asm"

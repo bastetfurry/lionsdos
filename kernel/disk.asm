@@ -96,10 +96,16 @@ drvexists:
 ; Drive AL (0 = A:) as a program names it, through ASSIGN and SUBST: AL =
 ; the drive whose disk holds it, AH = the drive whose current directory it
 ; has, BX = that one's CDS. Carry and AX = E_DRIVE if there is no such drive,
-; or it is JOINed to a directory.
-logdrv: cmp     al, [lastdrive]
+; or it is JOINed to a directory. A redirector's drive (net.asm): [netdrv]
+; = 1 and AL = FF, no disk of ours, so that the calls that do not know them
+; fail.
+logdrv: mov     byte [netdrv], 0
+        cmp     al, [lastdrive]
         jae     drvexists.none
         call    cdsptr
+        mov     ah, al
+        test    byte [bx + CDS.attr + 1], 0x80
+        jnz     .net                    ; CDS.assign is the redirector's there
         mov     ah, [bx + CDS.assign]
         or      ah, ah
         jz      .own
@@ -110,6 +116,8 @@ logdrv: cmp     al, [lastdrive]
         call    cdsptr
 .own:   mov     ah, al
         mov     al, [bx + CDS.attr + 1]
+        test    al, 0x80                ; a network drive
+        jnz     .net
         test    al, 0x20                ; JOINed
         jnz     drvexists.none
         test    al, 0x50                ; a disk or a SUBST
@@ -117,6 +125,10 @@ logdrv: cmp     al, [lastdrive]
         mov     al, [bx + CDS.path]
         sub     al, 'A'
         ret                             ; (no carry: a letter)
+.net:   inc     byte [netdrv]
+        mov     al, 0xFF
+        clc
+        ret
 
 ; Send ioreq to the driver of [dpb]. AX = status, carry on error.
 diskreq:

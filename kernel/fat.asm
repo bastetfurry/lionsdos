@@ -310,8 +310,9 @@ isslash:
 
 ; Turn the path at ES:SI into "X:\DIR\NAME" in pathbuf: after ASSIGN and
 ; SUBST, the drive that holds it, a JOINed one not yet (see joined).
-; [cdsdrv] = the drive whose current directory was used. Carry and AX on
-; failure.
+; [cdsdrv] = the drive whose current directory was used, [cur_cds] its CDS.
+; On a redirector's drive ([netdrv]) the root is the CDS's own, such as
+; "\\D.\A." for MSCDEX's: "\\D.\A.\DIR\NAME". Carry and AX on failure.
 canon:  mov     byte [pathbuf], 0
         mov     al, [curdrive]
         cmp     byte [es:si], 0
@@ -334,7 +335,11 @@ canon:  mov     byte [pathbuf], 0
         jmp     .fail
 .selected:                              ; BX = the CDS: its root ends at
         mov     [cdsdrv], ah            ; rootofs ("C:\" or "C:\SUBST")
+        mov     [cur_cds], bx
+        mov     [cur_cds + 2], ds
         mov     cx, [bx + CDS.rootofs]
+        cmp     byte [netdrv], 0        ; a redirector's: as it says
+        jne     .long
         cmp     cx, 3
         jae     .long
         mov     cl, 3
@@ -390,7 +395,7 @@ canon:  mov     byte [pathbuf], 0
         jmp     .component
 .dot:   inc     si
         jmp     .component
-.name:  cmp     di, pathbuf + 3
+.name:  cmp     byte [di - 1], '\'     ; right after the root's backslash
         je      .first
         mov     byte [di], '\'
         inc     di
@@ -626,12 +631,33 @@ joined: mov     si, pathbuf + 3
 
 ; Full lookup of the path at ES:SI. On success either [found_dev] and DX are
 ; the segment of a device header and [found_ofs] its offset, or [isroot] is set, or dentry
-; holds the entry. Carry and AX on failure.
+; holds the entry. Carry and AX on failure; AX = E_NET on a redirector's
+; drive, with pathbuf ready for it (net.asm).
 lookup: mov     word [found_dev], 0
         mov     byte [canbenew], 0
+        push    es
+        push    si
         call    canon
+        pop     di
+        pop     es
         jc      .ret
-        mov     si, pathbuf + 3         ; a device in the root needs no disk:
+        cmp     byte [netdrv], 0
+        je      .local
+.path:  mov     al, [es:di]             ; a redirector's drive: a device only
+        inc     di                      ; in a name without a path ("D:NUL",
+        cmp     al, '\'                 ; as MS-DOS), else the name is the
+        je      .net                    ; redirector's ("D:\NUL" too)
+        cmp     al, '/'
+        je      .net
+        or      al, al
+        jnz     .path
+        call    lastpart
+        call    finddev
+        jnc     .ret
+.net:   mov     ax, E_NET
+        stc
+        ret
+.local: mov     si, pathbuf + 3         ; a device in the root needs no disk:
         cmp     byte [si], 0            ; "B:NUL" must not ask for a diskette
         je      .walk
 .slash: lodsb

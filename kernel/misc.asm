@@ -635,10 +635,35 @@ int2f_entry:                            ; only our own calls
         sti
         retf    2
 .tables:
-        cmp     al, 0x16                ; 1216h: ES:DI = SFT BX
+        cmp     al, 0x08                ; 1208h: one user less for SFT ES:DI,
+        jne     .tsft                   ; AX = how many before; FFFF (busy)
+        mov     ax, [es:di + SFT.refs]  ; instead of none, as MS-DOS: a
+        dec     ax                      ; redirector frees it (net.asm)
+        jnz     .count
+        dec     ax
+.count: xchg    ax, [es:di + SFT.refs]
+        iret
+.tsft:  cmp     al, 0x16                ; 1216h: ES:DI = SFT BX
         je      .sft
         cmp     al, 0x20                ; 1220h: ES:DI = JFT entry of handle BX
+%ifdef TRACE2F                          ; nasm -DTRACE2F: which others are
+        je      .jft                    ; asked for, to QEMU's port E9h
+        push    ax
+        push    dx
+        mov     dx, 0xE9
+        mov     al, 0xF2                ; (no INT 21h call starts so)
+        out     dx, al
+        pop     dx
+        pop     ax
+        push    dx
+        mov     dx, 0xE9
+        out     dx, al
+        pop     dx
+        jmp     iret_entry
+.jft:
+%else
         jne     iret_entry
+%endif
         push    ax
         push    ds
         mov     ds, [cs:dosds]

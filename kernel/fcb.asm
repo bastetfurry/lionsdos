@@ -329,13 +329,20 @@ fcb_load:
 fcb_first:                              ; 11
         call    fcb_get
         mov     word [fcbcount], 0
-        jmp     short fcb_search
+        mov     al, [es:di]
+        call    drvnum
+        cmp     byte [netdrv], 0
+        je      fcb_search
+        jmp     netfcbfirst             ; a redirector's drive
 fcb_next:                               ; 12
         call    fcb_get
         cmp     byte [es:di + F_DRIVE], 0
         mov     ax, E_NOMORE
         je      fcb_search.fail
-        mov     ax, [es:di + F_COUNT]
+        test    byte [es:di + F_DRIVE], 0x80
+        jz      .local
+        jmp     netfcbnext
+.local: mov     ax, [es:di + F_COUNT]
         mov     [fcbcount], ax
 fcb_search:
         call    fcb_dir

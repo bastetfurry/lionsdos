@@ -614,7 +614,10 @@ setsize:
 ; Bring the directory entry of file SI up to date if it was written to.
 ; Carry and AX on failure. Keeps SI and BX.
 updatesft:
-        test    byte [si + SFT.info], 0xC0      ; device, or unchanged
+        call    isnet                  ; a redirector's
+        jne     .local
+        jmp     netcommit
+.local: test    byte [si + SFT.info], 0xC0      ; device, or unchanged
         jnz     .ok
         push    bx
         mov     ax, [si + SFT.dev]
@@ -850,18 +853,29 @@ create_mode:                            ; AH=6Ch: as the caller asked
         pop     cx
         jc      .fail
         call    createfile
+        jnc     .made
+        cmp     ax, E_NET
+        jne     .fail
+        mov     [netword], cx           ; a redirector's: the attributes
+        mov     ax, 0x1117
+        cmp     byte [newonly], 0
+        je      .net
+        mov     word [netact], 0x10     ; AH=5Bh: only if there is none
+        mov     [netattr], cx
+        mov     al, [crmode]
+        cbw
+        mov     [netxmode], ax
+        mov     ax, 0x112E
+.net:   mov     bl, [crmode]
+        call    netopen
         jc      .fail
-        call    flushall                ; on the disk before a handle is
+        jmp     givehandle
+.made:  call    flushall                ; on the disk before a handle is
         jc      .fail                   ; given out, or there is none
         mov     bl, [crmode]
         call    mksft
         jc      .fail
-        push    ax
-        call    newhandle
-        pop     ax
-        mov     [es:di], al
-        mov     [bp + R.ax], bx
-        jmp     ok
+        jmp     givehandle
 .fail:  jmp     fail
 
 fn_temp:                                ; 5A: DS:DX = directory, gets a name
@@ -960,8 +974,10 @@ fn_extopen:
         cmp     al, 2
         je      .replace
         mov     ax, E_EXISTS
-        jmp     short .fail
+        jmp     .fail
 .missing:
+        cmp     ax, E_NET
+        je      .net
         or      ax, ax
         jnz     .fail
         and     dl, 0xF0
@@ -979,13 +995,40 @@ fn_extopen:
         mov     al, bl
         mov     dx, si
         jmp     fn_open
+.net:   mov     [netact], dx            ; a redirector's: it does it all,
+        mov     [netattr], cx           ; CX = what it did
+        mov     [netxmode], bx
+        mov     [netword], bx           ; MS-DOS 5 passes the mode
+        mov     ax, [bp + R.si]
+        mov     [netxname], ax
+        mov     ax, [bp + R.ds]
+        mov     [netxname + 2], ax
+        push    bx
+        call    newhandle               ; before anything is opened
+        pop     bx
+        jc      .fail
+        mov     [netxflag], dl          ; the action where MS-DOS has it:
+        mov     byte [netxflag + 1], 0  ; MSCDEX reads it there
+        or      byte [xopen], 1
+        mov     ax, 0x112E
+        call    netopen
+        pushf
+        and     byte [xopen], ~1
+        popf
+        jc      .fail
+        mov     [bp + R.cx], cx         ; what it did (MS-DOS 5 gives 0)
+        jmp     givehandle
 .fail:  jmp     fail
 
 fn_unlink:                              ; 41
         mov     si, dx
         call    lookup
         jnc     .found
-        cmp     ax, E_NOFILE            ; MS-DOS tells wildcards apart here
+        cmp     ax, E_NET
+        jne     .local
+        mov     ax, 0x1113
+        jmp     netsimple
+.local: cmp     ax, E_NOFILE            ; MS-DOS tells wildcards apart here
         jne     .fail
         cmp     byte [canbenew], 0
         jne     .fail
@@ -1024,7 +1067,11 @@ fn_mkdir:                               ; 39
         mov     si, dx
         call    lookupnew
         jnc     .exists
-        or      ax, ax
+        cmp     ax, E_NET
+        jne     .local
+        mov     ax, 0x1103
+        jmp     netsimple
+.local: or      ax, ax
         jnz     .fail
         call    freeentry
         jc      .fail
@@ -1077,7 +1124,27 @@ fn_mkdir:                               ; 39
 fn_rmdir:                               ; 3A
         mov     si, dx
         call    lookup
-        jc      .nofile
+        jnc     .found
+        cmp     ax, E_NET
+        jne     .nofile
+        mov     bx, [lol_cds]           ; a redirector's: not while it is a
+        mov     cl, [lastdrive]         ; current directory, by name as
+        xor     ch, ch                  ; MS-DOS
+.cds:   mov     si, pathbuf
+        mov     di, bx
+.same:  lodsb
+        cmp     al, [di]
+        jne     .other
+        inc     di
+        or      al, al
+        jnz     .same
+        mov     ax, E_CURDIR
+        jmp     .fail
+.other: add     bx, CDS_size
+        loop    .cds
+        mov     ax, 0x1101
+        jmp     netsimple
+.found:
         mov     ax, E_CURDIR
         cmp     byte [isroot], 0
         jne     .fail
@@ -1150,7 +1217,11 @@ curdir: push    bx
 fn_rename:                              ; 56: DS:DX to ES:DI
         mov     si, dx
         call    lookup
-        jc      .fail
+        jnc     .found
+        cmp     ax, E_NET
+        jne     .fail
+        jmp     netrename
+.found:
         mov     ax, E_ACCESS
         cmp     byte [isroot], 0
         jne     .fail

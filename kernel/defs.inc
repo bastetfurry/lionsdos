@@ -176,3 +176,4 @@ E_LOCK      equ 0x21                ; lock violation (SHARE)
 E_FULL      equ 39
 E_EXISTS    equ 80
 E_FAIL24    equ 83
+E_NET       equ 0xFFFF              ; ours: a redirector's drive (lookup)

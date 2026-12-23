@@ -34,8 +34,15 @@ openpath:
         push    bx
         call    lookup
         pop     bx
-        jc      .ret
-        cmp     byte [isroot], 0
+        jnc     .local
+        cmp     ax, E_NET
+        stc
+        jne     .ret
+        xor     bh, bh                  ; a redirector's
+        mov     [netword], bx
+        mov     ax, 0x1116
+        jmp     netopen
+.local: cmp     byte [isroot], 0
         jne     .denied
         cmp     word [found_dev], 0
         jne     .new
@@ -215,15 +222,15 @@ share_open:
 
 ; SFT SI has been closed (once): SHARE may forget it
 share_close:
-        test    byte [si + SFT.info], 0x80
-        jnz     share_check.ret         ; not for devices
+        test    word [si + SFT.info], 0x8080
+        jnz     share_check.ret         ; not for devices, remote files
         mov     dx, SH_CLOSE
         jmp     short sharesft
 
 ; SFT SI has changed for the other entries of the file, AX = how (0 time
 ; and date, 1 size and start)
 share_update:
-        test    byte [si + SFT.info], 0x80
+        test    word [si + SFT.info], 0x8080
         jnz     share_check.ret
         mov     dx, SH_UPDATE
         jmp     short sharesft
@@ -300,7 +307,11 @@ fn_lock:                                ; 5C: BX, AL = 0 lock, 1 unlock
         mov     [lockrange + 4], di
         mov     di, [bp + R.si]
         mov     [lockrange + 6], di
-        push    ds
+        call    isnet
+        jne     .local
+        mov     al, [bp + R.ax]
+        jmp     netlock
+.local: push    ds
         pop     es
         mov     di, si
         mov     si, SH_LOCK             ; ES:DI = SFT, DS:DX = the range
@@ -356,7 +367,10 @@ closehandle:                            ; BX
         les     di, [es:PSP.jftptr]
         mov     byte [es:di + bx], 0xFF
 closesft:
-        call    updatesft
+        call    isnet
+        jne     .local
+        jmp     netclose
+.local: call    updatesft
         pushf
         push    ax
         mov     al, 14
@@ -398,6 +412,8 @@ fn_write:                               ; 40
 .fail:  jmp     fail
 
 file_write:
+        call    isnet
+        je      netwrite
         test    byte [si + SFT.info], 0x80
         jz      .file
         jmp     device_write
@@ -405,6 +421,8 @@ file_write:
 
 ; Read CX bytes of SFT SI to ES:DI. Returns CX = bytes read, or carry and AX.
 file_read:
+        call    isnet
+        je      netread
         test    byte [si + SFT.info], 0x80
         jz      .file
         jmp     device_read
@@ -642,8 +660,11 @@ fn_seek:                                ; 42
         jc      .fail
         cmp     cl, 2
         ja      .mode
-        je      .end
-        xor     ax, ax
+        jb      .start
+        call    isnet
+        jne     .end
+        jmp     netseek                 ; the redirector knows the end
+.start: xor     ax, ax
         xor     bx, bx
         or      cl, cl
         jz      .add
@@ -672,8 +693,13 @@ fn_attr:                                ; 43
         push    ax
         call    lookup
         pop     bx
-        jc      .fail
-        cmp     word [found_dev], 0
+        jnc     .local
+        cmp     ax, E_NET
+        jne     .fail
+        mov     al, bl
+        mov     cx, [bp + R.cx]
+        jmp     netattrib
+.local: cmp     word [found_dev], 0
         mov     ax, E_NOFILE
         jne     .fail
         cmp     byte [isroot], 0
@@ -715,7 +741,10 @@ fn_ioctl:                               ; 44
 .func:  mov     ax, E_FUNC
 .fail:  jmp     fail
 .get:   mov     ax, [si + SFT.info]
-        mov     [bp + R.dx], ax
+        test    al, 0x80                ; a file's: only the low byte, as
+        jnz     .dev                    ; MS-DOS
+        xor     ah, ah
+.dev:   mov     [bp + R.dx], ax
         jmp     ok_ax
 .set:   or      dh, dh
         mov     ax, E_FUNC
@@ -837,7 +866,14 @@ fn_ioctl:                               ; 44
         mov     cl, al
         mov     al, bl
         call    drvnum
-        call    drvexists               ; no disk is needed for this, as in
+        cmp     byte [netdrv], 0
+        je      .ours
+        mov     ax, 0x1000              ; a redirector's: "remote"
+        cmp     cl, 9
+        je      .remdrv
+        mov     ax, E_FUNC              ; (08: MS-DOS 5 does not know either)
+        jmp     .fail
+.ours:  call    drvexists               ; no disk is needed for this, as in
         jc      .fail                   ; MS-DOS: an empty drive is no error
         cmp     cl, 9
         je      .remote
@@ -902,12 +938,14 @@ fn_ioctl:                               ; 44
         shl     ah, cl
         or      ah, 0x08
         mov     al, 0
+.remdrv:
         mov     [bp + R.dx], ax
         jmp     ok
-.remotefile:
-        call    getsft
+.remotefile:                            ; all of the info word, as MS-DOS:
+        call    getsft                  ; bit 15 for a redirector's file
         jc      .fail
-        mov     word [bp + R.dx], 0
+        mov     ax, [si + SFT.info]
+        mov     [bp + R.dx], ax
         jmp     ok
 
 fn_dup:                                 ; 45
@@ -1034,7 +1072,11 @@ fn_first:                               ; 4E
         mov     si, dx
         call    canon
         jc      .fail1
-        call    walk
+        cmp     byte [netdrv], 0
+        je      .local
+        pop     cx
+        jmp     netfirst
+.local: call    walk
         jc      .fail1
         pop     cx
         mov     [srchattr], cl
@@ -1080,7 +1122,10 @@ fn_first:                               ; 4E
 
 fn_next:                                ; 4F
         les     di, [dta]
-        cmp     word [es:di + DTA.index], 0xFFFF
+        test    byte [es:di + DTA.drive], 0x80
+        jz      .local
+        jmp     netnext                 ; a redirector's search
+.local: cmp     word [es:di + DTA.index], 0xFFFF
         mov     ax, E_NOMORE
         je      .fail
         mov     al, [es:di + DTA.drive]
@@ -1116,7 +1161,7 @@ search: call    dir_find
 found:  les     di, [dta]
         mov     ax, [dircount]
         mov     [es:di + DTA.index], ax
-        mov     al, [dentry + 11]
+.entry: mov     al, [dentry + 11]       ; (netfind: from here)
         mov     [es:di + DTA.fattr], al
         lea     di, [di + DTA.ftime]
         mov     si, dentry + 22
@@ -1160,7 +1205,14 @@ found:  les     di, [dta]
 fn_chdir:                               ; 3B
         mov     si, dx
         call    lookup
-        jc      .nofile
+        jnc     .found
+        cmp     ax, E_NET
+        jne     .nofile
+        mov     ax, 0x1105              ; a redirector's: it says if there
+        call    netname                 ; is such a directory, the CDS gets
+        jc      .fail                   ; it as ours do
+        jmp     short .set
+.found:
         cmp     byte [isroot], 0
         jne     .set
         cmp     word [found_dev], 0
@@ -1181,12 +1233,14 @@ fn_chdir:                               ; 3B
         mov     cx, 67
         rep     movsb
         xor     ax, ax
+        cmp     byte [netdrv], 0        ; (no cluster there)
+        jne     .done
         cmp     byte [isroot], 0
         jne     .clus
         mov     ax, [dentry + 26]
 .clus:  mov     [bx + CDS.clus], ax
         xor     ax, ax
-        jmp     ok_ax
+.done:  jmp     ok_ax
 .nofile:
         cmp     ax, E_NOFILE
         jne     .fail
@@ -1212,8 +1266,11 @@ drvnum: or      al, al
 fn_getcwd:                              ; 47: from the table, not the disk
         mov     al, dl
         call    drvnum
+        cmp     byte [netdrv], 0        ; a redirector's: no disk of ours
+        jne     .cds
         call    drvexists
         jc      .fail
+.cds:
         mov     al, ah
         call    cdsptr                  ; the path below its root, which
         mov     di, [bp + R.si]         ; for a SUBST is a directory
@@ -1226,8 +1283,11 @@ fn_getcwd:                              ; 47: from the table, not the disk
         stosb
         or      al, al
         jnz     .copy
-        mov     ax, 0x0100              ; as MS-DOS, undocumented
+        cmp     byte [netdrv], 0        ; AX as MS-DOS, undocumented: 0100h,
+        jne     .net                    ; unchanged on a redirector's drive
+        mov     ax, 0x0100
         jmp     ok_ax
+.net:   jmp     ok
 .fail:  jmp     fail
 
 ; 60: a \ at the end stays, as in MS-DOS ("Z\" is B:\Z\), though no other
@@ -1265,9 +1325,12 @@ fn_truename:
                                         ; not changed
 .put:   popf
         jc      .fail
-        call    joined                  ; what it really is
         mov     es, [bp + R.es]
         mov     di, [bp + R.di]
+        mov     si, pathbuf             ; a redirector's: as canon made it
+        cmp     byte [netdrv], 0
+        jne     .copy
+        call    joined                  ; what it really is
         add     al, 'A'
         stosb
         mov     ax, ':\'
@@ -1298,6 +1361,8 @@ fn_getdrv:                              ; 19
         ret
 
 fn_reset:                               ; 0D
+        mov     ax, 0x1120              ; the redirectors' buffers too
+        call    netcall
         jmp     flushall
 
 ; 69: AL = 0 gets, 1 sets serial number, label and file system name of drive
@@ -1347,7 +1412,17 @@ fn_media:
 fn_free:
         mov     al, dl
         call    drvnum
-        call    select
+        cmp     byte [netdrv], 0
+        je      .ours
+        call    netspace
+        jc      .bad
+        xor     ah, ah
+        mov     [bp + R.ax], ax
+        mov     [bp + R.bx], dx
+        mov     [bp + R.cx], cx
+        mov     [bp + R.dx], bx
+        ret
+.ours:  call    select
         jc      .bad
         call    countfree
         jc      .bad
@@ -1393,7 +1468,18 @@ fn_curalloc:
 fn_alloc:
         mov     al, dl
         call    drvnum
-        call    select
+        cmp     byte [netdrv], 0
+        je      .ours
+        call    netspace
+        jc      .bad
+        mov     [netfatid], ah          ; DS:BX points there
+        mov     [bp + R.ax], al
+        mov     [bp + R.cx], cx
+        mov     [bp + R.dx], bx
+        mov     word [bp + R.bx], netfatid
+        mov     [bp + R.ds], ds
+        ret
+.ours:  call    select
         jc      .bad
         mov     bx, [dpb]
         mov     al, [bx + DPB.spcmask]

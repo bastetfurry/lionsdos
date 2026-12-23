@@ -357,6 +357,37 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    Ultima VII, which runs under no V86 monitor, for `OFF`. JEMM's source
    (github.com/Baron-von-Riedesel/Jemm) is read to understand, never copied:
    it is under the Artistic License 1.0, which the GPL does not take.
+
+   CD-ROM, in this order:
+   1. The redirector in the kernel, as MS-DOS 5 has it: a drive whose CDS
+      says network goes to INT 2Fh AH=11h for everything (open, create,
+      close, read, write, find first and next, attributes, rename, delete,
+      directories, free space, seek from the end), with the swappable data
+      area's fields filled as MS-DOS fills them (the names, the current SFT,
+      the DTA, the search data) and SFT entries marked redirected. The
+      network (step 7) uses the same. Tested with Microsoft's MSCDEX.EXE and
+      a vendor's driver on LionsDOS against MS-DOS 5 with the same.
+   2. `ATAPI.KMD`: a CD-ROM device driver as a module, as MSCDEX wants one
+      (init, IOCTL input and output, read long, seek, the audio calls),
+      ATAPI packets in PIO on the primary and secondary IDE ports, the
+      first drive found or the one asked for. Tested under MSCDEX against
+      the vendor's driver.
+   3. `CDEX.KMD`: our MSCDEX, on the redirector: ISO 9660 (perhaps High
+      Sierra), the INT 2Fh AX=15xxh calls programs use (drives, the
+      volume's files, absolute sectors, device requests). Side by side with
+      MSCDEX.
+   4. `DISKCOPY D: FILE.ISO` (ours, not in MS-DOS): a CD's data track to an
+      image file, through the AX=15xxh calls (150Bh: is it a CD drive,
+      1508h: sectors of 2048 bytes; the size from the volume descriptor in
+      sector 16), so under MSCDEX as under CDEX.KMD. CDs only: DOS's file
+      pointer and FAT end at 4 GB, a FAT16 partition at 2 GB.
+   5. Mounting such an image as a drive: a module serving an ISO 9660 file
+      through the redirector, as CDEX.KMD serves a drive (later others:
+      diskette images, a FAT image).
+   References: MSCDEX 2.23 and its CD-ROM device driver specification; the
+   redirector as in "Undocumented DOS" (testprograms/); FreeDOS's SHSUCDX
+   and UDVD2 read to understand, under their own licenses. QEMU has an IDE
+   CD-ROM for data discs (no audio); the Ultima VII CD is one.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
    wanted (a packet driver interface, file sharing, then a `SHARE` of our own).
 

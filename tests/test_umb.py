@@ -82,7 +82,7 @@ class Upper(unittest.TestCase):
         self.assertTrue(want[0].endswith("\n  DOS is in the high memory area"), want[0])
         self.assertTrue(got[0].endswith("\n  DOS is in the high memory area"), got[0])
         self.assertIn("\n     1168  HIMEM     driver\n", got[1])
-        self.assertIn("   637824  free, 622 KB\n", got[0])     # MS-DOS 5: 622.7 KB
+        self.assertIn("   637632  free, 622 KB\n", got[0])     # MS-DOS 5: 622.7 KB
 
     def test_none(self):
         """DOS=UMB without upper memory, and upper memory without DOS=UMB:

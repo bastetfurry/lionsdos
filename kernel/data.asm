@@ -222,14 +222,12 @@ dpb:            resw 1                  ; drive being worked on
 isroot:         resb 1                  ; the path names a root directory
 cdsdrv:         resb 1                  ; drive whose CDS canon used
 usrdrv:         resb 1                  ; and the one named, before ASSIGN
-srchattr:       resb 1
 pathroot:       resw 1                  ; where its root ends in pathbuf
 dirclus:        resw 1                  ; directory holding name11
 dircount:       resw 1                  ; index of the next directory entry
 da_start:       resw 1                  ; directory position cache
 da_rel:         resw 1
 da_clus:        resw 1
-dentry:         resb 32                 ; directory entry found
 dentsec:        resw 2
 dentidx:        resb 1
 critok:         resb 1                  ; what INT 24h may answer (its AH)
@@ -238,7 +236,6 @@ newonly:        resb 1
 found_dev:      resw 1                  ; segment of the device the path names, or 0
 found_ofs:      resw 1                  ; and offset of its header
 sp24:           resw 1                  ; DOS stack during INT 24h
-fcbp:           resw 2                  ; FCB being worked on
 fcbattr:        resb 1                  ; keep these two together
 fcbext:         resb 1
 fcbsig:         resb 1
@@ -249,14 +246,6 @@ fcb_table:      resw 3                  ; FCBS: a table of one entry, fcbsft
                                         ; (always free: its reference count
                                         ; stays 0); Windows 3.11's WIN386
                                         ; loops forever on a table of none
-rn_sec:         resw 2
-rn_dir:         resw 1
-rn_dpb:         resw 1
-io_left:        resw 1
-io_done:        resw 1
-io_run:         resw 1
-io_tries:       resw 1
-rn_idx:         resb 1
         MSDOS 0x3A9
 lockrange:      resd 2                  ; AH=5Ch: start, length
 conchar:        resb 1
@@ -265,20 +254,37 @@ largest:        resw 1
 ex_sft:         resw 1
 ex_parm:        resw 2
 ex_env:         resw 1
+        ; From here on what a network redirector (INT 2Fh AH=11h, net.asm)
+        ; reads and writes, where MS-DOS 4 to 6 have it
         MSDOS 0x3BE
 PATHMAX         equ 128                 ; as MS-DOS: a directory 66 at most
 pathbuf:        resb PATHMAX            ; canonical path, "C:\DIR\FILE"
-linebuf_max:    resb 1                  ; cooked reads of CON
-linebuf_len:    resb 1
-linebuf:        resb 129
-EXBUF           equ 128
-exbuf:          resb EXBUF
+pathbuf2:       resb PATHMAX            ; the second one: a rename's new name
+EXBUF           equ 128                 ; also EXEC's and AH=0Ah's (keeping the
+exbuf           equ pathbuf2            ; template): no rename meanwhile
+sdb:            resb 21                 ; a redirector's search, DTA's first part
+dentry:         resb 32                 ; directory entry found (just after sdb)
+cdscopy:        resb CDS_size           ; MS-DOS's copy of the CDS used
+name11:         resb 12                 ; "FILE    EXT" being looked for
+rn_sec:         resw 2
+rn_dir:         resw 1
+rn_dpb:         resw 1
+io_left:        resw 1
+io_done:        resw 1
+io_run:         resw 1
+io_tries:       resw 1
+rn_idx:         resb 1
+        MSDOS 0x56D
+srchattr:       resb 1                  ; attributes searched for
+netmode:        resb 1                  ; open mode, for a redirector
+comahead:       resw 4                  ; COM1-4: a byte read ahead, 1 if there is one
+netword:        resw 1                  ; on the stack of a redirector call
+netdrv:         resb 1                  ; canon, logdrv: a redirected drive
 rn_entry:       resb 32                 ; rename: the old entry
-ioreq:          resb REQ_size           ; disk requests
-conreq:         resb REQ_size           ; character requests
         MSDOS 0x59E
 cur_sft:        resd 1                  ; SFT being opened, for SHARE
-comahead:       resw 4                  ; COM1-4: a byte read ahead, 1 if there is one
+cur_cds:        resd 1                  ; CDS of the drive, for a redirector
+fcbp:           resw 2                  ; FCB being worked on
 ex_mode:        resb 1                  ; EXEC
 ex_isexe:       resb 1
         MSDOS 0x5AC
@@ -292,12 +298,19 @@ linesft:        resw 1                  ; SFT of the CON a line comes from, or 0
         MSDOS 0x5CE
 file_pos:       resd 1                  ; where a read or write starts, for SHARE
 exehdr:         resb 32
-        MSDOS 0x5F6
+        MSDOS 0x5F4
+netxflag:       resw 1                  ; AH=6Ch: the action, for a redirector
 xopen:          resb 1                  ; bit 1: SHARE's errors without
-                                        ; INT 24h (and AX=6C00h's 2000h)
+                                        ; INT 24h (and AX=6C00h's 2000h);
+                                        ; bit 0: AH=6Ch on a redirector's
 sharerr:        resb 1                  ; 20h or 21h: why SHARE said no, for
                                         ; AH=59h (the program gets 5)
-name11:         resb 12                 ; "FILE    EXT" being looked for
+netfail:        resb 1                  ; a redirector's error: neterr maps it
+        MSDOS 0x5FD
+netact:         resw 1                  ; AH=6Ch: action, attributes and mode,
+netattr:        resw 1                  ; for a redirector
+netxmode:       resw 1
+netxname:       resd 1                  ; and the caller's name, DS:SI
 fcbsft:         resb SFT_size           ; also to ask SHARE about a file
 ex_psp:         resw 1
 ex_size:        resw 1
@@ -307,6 +320,11 @@ ex_reloc:       resw 1
 ex_fill:        resw 1
 ex_fcbax:       resw 1
 clkbuf:         resw 3                  ; CLOCK$ record
+linebuf_max:    resb 1                  ; cooked reads of CON
+linebuf_len:    resb 1
+linebuf:        resb 129
+ioreq:          resb REQ_size           ; disk requests
+conreq:         resb REQ_size           ; character requests
                 alignb 2
                 resb 384
 err_stack:
@@ -370,5 +388,6 @@ p_count:        resw 1
 l_ss:           resw 1
 l_sp:           resw 1
 p_apply:        resb 1
+netfatid:       resb 1                  ; AH=1Bh, 1Ch: a redirector's FAT ID
 bounce:         resb 512                ; below 64 KB, so always good for DMA
 bss_end:

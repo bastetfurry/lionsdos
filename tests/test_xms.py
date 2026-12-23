@@ -57,8 +57,8 @@ class Xms(unittest.TestCase):
         self.assertEqual(got[6].count("FC: no differences encountered"), 1, got[6])
         self.assertEqual(got[7].count("FC: no differences encountered"), 1, got[7])
         self.assertIn("    4096 bytes in 4 directories\n", got[9])
-        self.assertIn("    528384 bytes in 37 user files\n", got[9])
-        self.assertIn("       193 available allocation units on disk\n", got[9])
+        self.assertIn("    536576 bytes in 37 user files\n", got[9])
+        self.assertIn("       185 available allocation units on disk\n", got[9])
         return got[0]
 
     def test_buffers_hma(self):

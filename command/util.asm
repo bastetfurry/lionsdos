@@ -337,8 +337,10 @@ namecmp:
 .ret:   ret
 
 ; Carry if the path SI is no existing directory. Asks for the device NUL in
-; it, which also works for "A:" and "\". Keeps DI.
+; it, which also works for "A:" and "\"; on a network's drive, where that
+; does not work, for its attributes (a root and "" being one). Keeps DI.
 isdir:  push    di
+        push    si
         mov     di, temp
         call    strcpy
         cmp     di, temp
@@ -352,16 +354,34 @@ isdir:  push    di
         stosb
 .name:  mov     si, m_nul
         call    strcpy
-        pop     di
+        pop     si
         mov     dx, temp
         mov     ax, 0x3D00
         int     0x21
-        jc      .ret
+        jc      .attr
         mov     bx, ax
         mov     ah, 0x3E
         int     0x21
-        clc
-.ret:   ret
+        jmp     short .yes
+.attr:  mov     di, temp
+        call    strcpy
+        cmp     di, temp
+        je      .yes
+        mov     al, [di - 1]
+        cmp     al, '\'
+        je      .yes
+        cmp     al, ':'
+        je      .yes
+        mov     ax, 0x4300
+        int     0x21
+        jc      .ret
+        test    cl, 0x10
+        jnz     .yes
+        stc
+        jmp     short .ret
+.yes:   clc
+.ret:   pop     di
+        ret
 
 ; Value of the environment variable DS:DI (upper case) at ES:DI. Carry and
 ; ES = DS if there is none. Keeps BX, SI.

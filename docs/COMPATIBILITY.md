@@ -165,6 +165,23 @@ JOINed drives in the List of Lists at 34h) are set there, also by other programs
 CDS at 4Bh (+1), a byte MS-DOS leaves to networks, and INT 2Fh AX=0600h does not
 answer. The path `\DEV\NUL` does not work, `NUL` does.
 
+A drive whose CDS has flag 8000h belongs to a network redirector, as in MS-DOS
+4 to 6: Microsoft's `MSCDEX` sets one up for each CD-ROM drive. Every call on
+such a drive goes to INT 2Fh AH=11h as MS-DOS 5 makes it, with the swappable
+data area filled where MS-DOS has its fields (the names at 9Eh and 11Eh, the
+last part of the name as in an FCB at 22Bh, search attributes and open mode at
+24Dh, the current SFT and CDS at 27Eh, the search at 19Eh, AH=6Ch's action at
+2D4h with its flag at 2D6h) and the errors mapped to what each call may return
+as MS-DOS maps them (AH=59h tells the redirector's own). Its open files have bit
+15 of the SFT's info word. A device name is one only without a path: `D:NUL` is
+NUL, `D:\NUL` is the redirector's, as there (so `IF EXIST D:\DIR\NUL` does not
+find directories on such a drive). **Same** as MS-DOS 5 with `MSCDEX`: the calls
+and their errors one by one (tests/test_redir.py), `DIR`, `VOL`, `CD`, `TYPE`,
+`COPY` from the CD, FCB searches and the volume label, programs started from
+the CD (Dungeon Keeper's `DOS4GW`). **Different:** after AH=6Ch on an `MSCDEX`
+drive, CX says what was done, as `MSCDEX` answers (1: opened); MS-DOS 5 gives
+0. UNC names (`\\SERVER\...`, INT 2Fh AX=1123h) are not passed on yet.
+
 ## Memory
 
 | | Status |

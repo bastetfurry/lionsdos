@@ -11,8 +11,8 @@ programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
 ([modules/dosmgrtb.asm](../modules/dosmgrtb.asm), below), and
 `EMM386.KMD`, upper memory and EMS on a 386, in place of `EMM386.EXE`
 ([modules/emm386.asm](../modules/emm386.asm), below).
-Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
-driver and MSCDEX (`CDROM.KMD`), long file names.
+Planned: a console on a VESA screen (`SVGA.KMD`), CD-ROM drives without a
+vendor's driver and MSCDEX (`ATAPI.KMD` and `CDEX.KMD`), long file names.
 
     MODULE=file [arguments]             in CONFIG.SYS, among the drivers
 
@@ -220,7 +220,5 @@ through INT 29h. A console module that takes INT 29h over gets them all.
 
 ## Next
 
-- Block devices (a drive letter), for `CDROM.KMD`.
-- Calls into the file system for a module that brings its own: the buffer
-  cache, a directory search, and the redirector interface of INT 2Fh AH=11h,
-  which MSCDEX uses.
+- `ATAPI.KMD`, a CD-ROM drive for MSCDEX, then `CDEX.KMD`, our MSCDEX, on
+  the redirector ([PLAN.md](PLAN.md)).

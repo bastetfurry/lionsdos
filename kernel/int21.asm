@@ -45,6 +45,7 @@ int21_entry:
         inc     byte [indos]
         mov     [entry_ax], ax          ; for SHARE
         mov     word [xopen], 0         ; and sharerr
+        mov     byte [netfail], 0
         mov     cx, [user_ss]           ; a nested call must not lose these
         mov     dx, [user_sp]
         mov     bx, ss
@@ -145,7 +146,13 @@ ok_ax:  mov     [bp + R.ax], ax
 ok:     and     byte [bp + R.fl], 0xFE
         ret
 
-fail:   mov     [bp + R.ax], ax
+fail:   cmp     ax, E_NET               ; a call that knows no redirector
+        jne     .set
+        mov     ax, E_ACCESS
+.set:   push    ax
+        call    neterr                  ; AH=59h tells the real one
+        mov     [bp + R.ax], ax
+        pop     ax
         or      byte [bp + R.fl], 1
         push    ax
         cmp     al, E_ACCESS            ; SHARE's: AH=59h tells which
