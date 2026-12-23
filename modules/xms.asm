@@ -13,8 +13,9 @@
 ;
 ; Here is what must stay below 1 MB: the entry, the interrupts and A20. The
 ; functions are the core (xmscore.asm). With DOS=HIGH it goes into the HMA,
-; behind DOS (INT 2Fh AX=4A02h, as HIMEM does), and A20 stays on from then
-; on; else it stays here.
+; behind DOS (INT 2Fh AX=4A02h, as HIMEM does); else it stays here. A20 is
+; switched as HIMEM does it: DOS holds a local enable, and the entry switches
+; A20 on for the core in the HMA and off again after it, where it was off.
         cpu     286
         org     0
 
@@ -29,6 +30,7 @@ core:   dd      0                       ; the core's entry
 high:   db      0                       ; 1: it is in the HMA
 how:    db      0                       ; how A20 is switched: 1 BIOS,
                                         ; 2 keyboard controller, 3 port 92h
+later:  db      0                       ; 1: A20 off once the core is done
 
 ; ---- the entry --------------------------------------------------------------
 
@@ -36,7 +38,25 @@ entry:  jmp     short .go               ; as the specification wants it, so
         nop                             ; that others can hook it
         nop
         nop
-.go:    jmp     far [cs:core]
+.go:    cmp     byte [cs:high], 0
+        jne     .high
+        jmp     far [cs:core]
+.high:  push    ax                      ; the core in the HMA needs A20 on:
+        mov     al, 1                   ; off (Windows' WIN386 counts how
+        call    a20test                 ; often to disable it), then on for
+        jnc     .on                     ; the call and off again after
+        call    a20
+        mov     [cs:later], al
+.on:    pop     ax
+        call    far [cs:core]
+        push    ax
+        xor     al, al
+        xchg    al, [cs:later]
+        dec     al
+        jnz     .ret
+        call    a20
+.ret:   pop     ax
+        retf
 
 ; ---- interrupts -------------------------------------------------------------
 
@@ -59,12 +79,8 @@ int15:  cmp     ah, 0x88                ; no extended memory but ours
         jnc     .ret
         pushf
         push    ax
-        push    ds
-        push    cs
-        pop     ds
         mov     al, 1
         call    a20
-        pop     ds
         pop     ax
         popf
 .ret:   retf    2                       ; the BIOS's flags
@@ -84,16 +100,23 @@ int2f:  cmp     ax, 0x4300
 ; ---- A20 --------------------------------------------------------------------
 
 ; for the core, far: AL = 0 off, 1 on (carry: it did not work), 2 test
-; (carry: off)
-sa20:   push    ds
-        push    cs
-        pop     ds
-        cmp     al, 2
+; (carry: off). The core in the HMA cannot switch A20 off under itself: the
+; entry does that on the way out, and until then it counts as off.
+sa20:   cmp     al, 2
         je      .test
+        cmp     byte [cs:high], 0
+        je      .switch
+        mov     byte [cs:later], 1
+        or      al, al
+        jz      .out
+        mov     byte [cs:later], 0
+.switch:
         call    a20
-        jmp     short .out
-.test:  call    a20test
-.out:   pop     ds
+.out:   retf
+.test:  cmp     byte [cs:later], 0
+        stc
+        jne     .out
+        call    a20test
         retf
 
 ; Carry: A20 is off, memory wraps at 1 MB
@@ -125,11 +148,11 @@ a20test:
         pop     ax
         ret
 
-a20on:  mov     al, 1
-        jmp     short a20
-a20off: mov     al, 0
 ; AL = 1: on, 0: off, the way that worked before. Carry if it did not
 a20:    pusha
+        push    ds
+        push    cs
+        pop     ds
         mov     bl, al
         mov     bh, [how]
         or      bh, bh
@@ -145,7 +168,8 @@ a20:    pusha
         stc
         jmp     short .done
 .way:   call    .switch
-.done:  popa
+.done:  pop     ds
+        popa
         ret
 .switch:
         cmp     bh, 2

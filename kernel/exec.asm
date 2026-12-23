@@ -130,6 +130,9 @@ endprog:                                ; BL = 1: stay resident
         pop     cx
         inc     bx
         loop    .close
+        push    ds
+        call    far [SH_PROCESS]        ; SHARE: what else it had
+        pop     ds
 .keep:  mov     es, [cur_psp]
         xor     ax, ax
         push    ds

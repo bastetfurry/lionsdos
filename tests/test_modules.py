@@ -152,7 +152,7 @@ class DosMgr(unittest.TestCase):
         self.assertEqual(out[1], "DOSMGRTB loaded")
         self.assertEqual(out[3], "DOSMGRTB unloaded")
         self.assertEqual(out[4], out[0])
-        self.assertTrue(out[2].startswith("query: 1607 0001 start: yes table: yes 0005 yes\n"), out[2])
+        self.assertTrue(out[2].startswith("query: 1607 0001 start: yes table: yes 0005 yes yes\n"), out[2])
         if MSDOS5.exists():
             ms = self.probe(lambda tmp: reference.msdos(tmp, [B / "dosmgr.com"]))
             self.assertEqual(out[2], ms[0])
@@ -167,7 +167,7 @@ class DosMgr(unittest.TestCase):
             out = reference.run(reference.lionsdos(tmp, [B / "dosmgr.com", B / "dosmgrtb.kmd",
                                                          B / "loadmod.com", tmp / "CONFIG.SYS"]),
                                 work, ["a:dosmgr", "a:loadmod"])
-        self.assertTrue(out[0].startswith("query: 1607 0001 start: yes table: yes 0005 yes\n"), out[0])
+        self.assertTrue(out[0].startswith("query: 1607 0001 start: yes table: yes 0005 yes yes\n"), out[0])
         self.assertRegex(out[1], r"\nDOSMGRTB  [0-9A-F]{4}    \d+$")
 
 

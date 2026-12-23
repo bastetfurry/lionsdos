@@ -94,6 +94,23 @@ class Boot(unittest.TestCase):
         with VM(self.img) as vm:
             self.assertEqual(vm.wait_log("E"), "ISSE")
 
+    def test_ctrl_alt_del(self):
+        """Ctrl+Alt+Del, a reset that keeps the RAM, with DOS=HIGH: the
+        start-up code's variables of the last start must not count, the
+        shell comes again (S, twice)."""
+        tmp = self.img.parent
+        (tmp / "p.asm").write_text("org 0x100\nmov al, 'S'\nout 0xE9, al\nsti\n"
+                                   "stop: hlt\njmp stop\n")
+        subprocess.run(["nasm", "-f", "bin", "-o", tmp / "COMMAND.COM", tmp / "p.asm"], check=True)
+        (tmp / "CONFIG.SYS").write_bytes(b"MODULE=\\XMS.KMD\r\nDOS=HIGH\r\n")
+        build(self.img, "1440", B / "boot.bin", B / "mbr.bin",
+              [(B / "lionsdos.sys", "LIONSDOS.SYS"), (tmp / "COMMAND.COM", "COMMAND.COM"),
+               (B / "xms.kmd", "XMS.KMD"), (tmp / "CONFIG.SYS", "CONFIG.SYS")])
+        with VM(self.img) as vm:
+            self.assertEqual(vm.wait_log("S"), "S")
+            vm.key("ctrl", "alt", "delete")
+            self.assertEqual(vm.wait_log("SS"), "SS")
+
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
     def test_xt(self):
         for fmt in XT_DRIVES:

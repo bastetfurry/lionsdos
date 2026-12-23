@@ -3,7 +3,8 @@
 ; DOS 5 so (MS-DOS 5 itself, DOSMGRTB.KMD for LionsDOS). One line a call,
 ; AX BX CX DX after it; for the first only what must hold on any DOS: DX,
 ; where DOS starts (0 = 70h), is not above the List of Lists, the table is
-; in the List of Lists' segment, for DOS 5.00, its InDOS is AH=34h's.
+; in the List of Lists' segment, for DOS 5.00, its InDOS is AH=34h's, its
+; seventh word (MS-DOS 5 on) the List of Lists' first upper memory block.
         cpu     8086
         org     0x100
 
@@ -30,6 +31,7 @@ start:  mov     si, t_query
 .start: push    es
         mov     ah, 0x52
         int     0x21
+        mov     [lol], bx
         mov     ax, es
         pop     es
         cmp     dx, ax
@@ -53,6 +55,10 @@ start:  mov     si, t_query
         pop     es
         cmp     ax, [es:di + 6]
         call    yesno                   ; its InDOS
+        mov     ax, [lol]
+        add     ax, 0x66
+        cmp     ax, [es:di + 12]
+        call    yesno                   ; LoL+66h
 .rest:  call    nl
         CALLOUT 'patches 0', 1, 0
         CALLOUT 'patches 1F', 1, 0x1F
@@ -158,4 +164,5 @@ t_start:        db 'start: $'
 t_table:        db 'table: $'
 t_yes:          db 'yes $'
 t_no:           db 'no $'
+lol:            dw 0
 t_other:        db 'device 14h: $'

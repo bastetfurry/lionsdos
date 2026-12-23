@@ -58,6 +58,24 @@ mksft:  push    dx
         pop     dx
         jc      .ret
         push    ax
+        call    fillsft
+        test    byte [si + SFT.info], 0x80
+        jnz     .dev
+        call    share_open              ; a file: may it be opened?
+        jc      .no
+        mov     ax, 3                   ; SHARE: as the file's other entries
+        call    share_update
+.dev:   mov     al, 13
+        call    devnotify
+        pop     ax
+        clc
+.ret:   ret
+.no:    mov     word [si + SFT.refs], 0
+        pop     bx
+        ret
+
+; Fill SFT SI as mksft says
+fillsft:
         push    ds
         pop     es
         lea     di, [si + 2]
@@ -85,7 +103,7 @@ mksft:  push    dx
         and     al, 0x1F                ; in, out, nul, clock, fast
         or      al, 0xC0                ; a device, not at its end
         mov     [si + SFT.info], ax
-        jmp     short .done
+        ret
 .file:  mov     al, [dentry + 11]
         mov     [si + SFT.attr], al
         mov     bx, [dpb]
@@ -112,11 +130,7 @@ mksft:  push    dx
         mov     [si + SFT.dirsec + 2], ax
         mov     al, [dentidx]
         mov     [si + SFT.diridx], al
-.done:  mov     al, 13
-        call    devnotify
-        pop     ax
-        clc
-.ret:   ret
+        ret
 
 ; Tell the device of SFT SI, if it wants to know, that it has been opened
 ; (AL = 13) or closed (14). Keeps all but AL.
@@ -135,6 +149,176 @@ devnotify:
         pop     si
         pop     dx
 .ret:   ret
+
+; ---- file sharing: SHARE's routines, see share_hooks in data.asm ----------
+
+; SHARE's routine at DX for SFT SI: ES:DI = the entry. AX and CX as the
+; routine wants them. Keeps all but AX and the flags: SHARE's routines
+; keep only SS and SP (MS-DOS reads its data through SS after them).
+sharesft:
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        push    bp
+        push    ds
+        push    es
+        push    ds
+        pop     es
+        mov     di, si
+        mov     bx, dx
+        call    far [bx]
+        pop     es
+        pop     ds
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        ret
+
+; May SFT SI, filled in for a file, be opened? Tried [retries] times, then
+; as in MS-DOS INT 24h is asked: for a handle only in compatibility mode,
+; else (share_ask) always. Carry and AX = E_ACCESS if not.
+share_ask:
+        mov     ah, 0
+        jmp     short share_open.go
+share_open:
+        mov     ah, 0x70
+.go:    mov     [cur_sft], si
+        mov     [cur_sft + 2], ds
+        push    bx
+        push    ax
+.again: mov     bx, [retries]
+.try:   mov     dx, SH_OPEN
+        call    sharesft
+        jnc     .ret
+        call    share_wait
+        dec     bx
+        jnz     .try
+        mov     bx, sp
+        mov     ah, [ss:bx + 1]
+        mov     al, E_ACCESS
+        test    [si + SFT.mode], ah
+        jnz     .no
+        mov     ax, 0x1C0D              ; sharing violation (20h), and
+        call    crit_ah                 ; may retry or fail
+        jz      .again
+.no:    mov     byte [sharerr], E_SHARE
+        mov     ax, E_ACCESS
+        stc
+.ret:   pop     bx
+        pop     bx
+        ret
+
+; SFT SI has been closed (once): SHARE may forget it
+share_close:
+        test    byte [si + SFT.info], 0x80
+        jnz     share_check.ret         ; not for devices
+        mov     dx, SH_CLOSE
+        jmp     short sharesft
+
+; SFT SI has changed for the other entries of the file, AX = how (0 time
+; and date, 1 size and start)
+share_update:
+        test    byte [si + SFT.info], 0x80
+        jnz     share_check.ret
+        mov     dx, SH_UPDATE
+        jmp     short sharesft
+
+; May CX bytes from the position of SFT SI be read (AH = 1Eh) or written
+; (1Fh)? Nobody else's lock in the way: tried as share_open. Carry and AX =
+; E_ACCESS if not, after INT 24h for files in compatibility mode.
+share_check:
+        push    ax
+        push    bx
+        mov     ax, [si + SFT.pos]
+        mov     [file_pos], ax
+        mov     ax, [si + SFT.pos + 2]
+        mov     [file_pos + 2], ax
+.again: mov     bx, [retries]
+.try:   mov     dx, SH_CHECK
+        call    sharesft
+        jnc     .ok
+        call    share_wait
+        dec     bx
+        jnz     .try
+        mov     ax, E_ACCESS
+        test    byte [si + SFT.mode], 0x70
+        jnz     .no                     ; only compatibility mode asks
+        mov     bx, sp
+        mov     ah, [ss:bx + 3]         ; 1Eh or 1Fh
+        mov     al, 0x0E                ; lock violation (21h)
+        call    crit_ah
+        jz      .again
+        mov     ax, E_ACCESS
+.no:    mov     byte [sharerr], E_LOCK
+        pop     bx
+        add     sp, 2
+        stc
+        ret
+.ok:    pop     bx
+        pop     ax
+.ret:   ret
+
+; Before trying again, as in MS-DOS: [retries + 2] times 65536 loops
+share_wait:
+        push    cx
+        mov     cx, [retries + 2]
+        jcxz    .ret
+.wait:  push    cx
+        xor     cx, cx
+.loop:  loop    .loop
+        pop     cx
+        loop    .wait
+.ret:   pop     cx
+        ret
+
+; May the file of dentry be opened with mode BL (to change or delete it)?
+; Asked with fcbsft, which FCB calls only use for one call. Carry and AX
+; if not.
+share_probe:
+        mov     si, fcbsft
+        call    fillsft
+        call    share_ask
+        jc      .ret
+        mov     word [si + SFT.refs], 0
+        call    share_close
+        mov     word [si + SFT.shareofs], 0     ; nothing for SHARE to know
+        clc
+.ret:   ret
+
+fn_lock:                                ; 5C: BX, AL = 0 lock, 1 unlock
+        cmp     al, 1
+        ja      .func
+        call    getsft                  ; CX:DX from, SI:DI how much
+        jc      .fail
+        mov     [lockrange], dx
+        mov     [lockrange + 2], cx
+        mov     [lockrange + 4], di
+        mov     di, [bp + R.si]
+        mov     [lockrange + 6], di
+        push    ds
+        pop     es
+        mov     di, si
+        mov     si, SH_LOCK             ; ES:DI = SFT, DS:DX = the range
+        mov     dx, lockrange
+        mov     cx, 1
+        cmp     byte [bp + R.ax], 0
+        je      .call
+        mov     si, SH_UNLOCK
+.call:  push    bp
+        push    ds
+        call    far [si]
+        pop     ds
+        pop     bp
+        jc      .fail
+        xor     ax, ax
+        jmp     ok_ax
+.func:  mov     ax, E_FUNC
+.fail:  jmp     fail
 
 fn_open:                                ; 3D
         mov     bl, al
@@ -178,6 +362,7 @@ closesft:
         mov     al, 14
         call    devnotify
         dec     word [si + SFT.refs]
+        call    share_close
         pop     ax
         popf
 .ret:   ret
@@ -206,6 +391,8 @@ fn_write:                               ; 40
         mov     di, dx
         call    file_write
         jc      .fail
+        mov     ax, 1                   ; size and clusters, for SHARE
+        call    share_update
         mov     ax, cx
         jmp     ok_ax
 .fail:  jmp     fail
@@ -224,9 +411,11 @@ file_read:
 .file:  mov     ax, [si + SFT.dev]
         mov     [dpb], ax
         call    checkdpb                ; its disk still in?
-        jnc     .in
-        ret
-.in:    mov     word [io_done], 0
+        jc      .fail
+        mov     ah, 0x1E                ; nobody else's lock there?
+        call    share_check
+        jc      .fail
+        mov     word [io_done], 0
         mov     ax, [si + SFT.size]     ; no further than the end
         mov     dx, [si + SFT.size + 2]
         sub     ax, [si + SFT.pos]
@@ -491,6 +680,9 @@ fn_attr:                                ; 43
         jne     .root
         or      bl, bl
         jz      .get
+        mov     bl, 0x10                ; not open elsewhere (SHARE)
+        call    share_probe
+        jc      .fail
         mov     cx, [bp + R.cx]
         jmp     setattr
 .root:  or      bl, bl                  ; the root: a directory, as MS-DOS
@@ -624,6 +816,10 @@ fn_ioctl:                               ; 44
 .ready: mov     al, 0xFF
 .stat:  mov     [bp + R.ax], al
         jmp     ok
+.retries:                               ; 0B: SHARE tries DX times, CX apart
+        mov     [retries], dx
+        mov     [retries + 2], cx
+        jmp     ok
 .drive: cmp     al, 0x0E
         je      .map
         cmp     al, 0x0F
@@ -634,6 +830,8 @@ fn_ioctl:                               ; 44
         je      .generic
         cmp     al, 10
         je      .remotefile
+        cmp     al, 11
+        je      .retries
         cmp     al, 9
         ja      .func
         mov     cl, al
@@ -769,6 +967,8 @@ fn_fdate:                               ; 57
         mov     [si + SFT.date], dx
         and     byte [si + SFT.info], ~0x40
         or      byte [si + SFT.info + 1], 0x40
+        xor     ax, ax                  ; time and date, for SHARE
+        call    share_update
 .ok:    jmp     ok
 .get:
         mov     ax, [si + SFT.time]
@@ -1054,14 +1254,14 @@ fn_truename:
 .canon: push    bx
         push    ax
         push    es
-        call    canon
+        call    canon                   ; (AX: why not)
         pop     es
-        pop     ax
+        pop     cx
         pop     bx
         pushf
         or      bx, bx
         jz      .put
-        mov     [es:bx], al             ; as it was: the caller's name is
+        mov     [es:bx], cl             ; as it was: the caller's name is
                                         ; not changed
 .put:   popf
         jc      .fail

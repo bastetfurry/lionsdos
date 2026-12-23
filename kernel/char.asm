@@ -75,6 +75,8 @@ getsft: push    es
         call    sftptr
         cmp     word [si + SFT.refs], 0
         je      .bad
+        mov     [cur_sft], si           ; as MS-DOS: SHARE reads it
+        mov     [cur_sft + 2], ds
         pop     di
         pop     es
         clc

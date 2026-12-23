@@ -22,6 +22,9 @@ init:
         mov     cx, init_end
         cld
         rep     movsb
+        mov     cx, i_cfg - init_end    ; and its variables zero: after a
+        xor     al, al                  ; reset (Ctrl+Alt+Del) the RAM still
+        rep     stosb                   ; holds those of the last start
         pop     dx
         pop     ax
         mov     [es:i_drive], dl
@@ -62,6 +65,7 @@ init:
         sub     cx, di
         xor     al, al
         rep     stosb
+        mov     word [es:wfp_start], pathbuf    ; for SHARE
         mov     bx, bss_end + 15
         mov     cl, 4
         shr     bx, cl
@@ -82,8 +86,26 @@ init:
         add     ax, bx
         mov     [cs:i_tables], ax
         mov     byte [switchar], '/'
+        mov     word [fcb_table], 0xFFFF
+        mov     word [fcb_table + 2], 0xFFFF
+        mov     byte [fcb_table + 4], 1
 
-        ; interrupt vectors
+        ; interrupt vectors; INT 13h's goes on to the BIOS's, INT 19h's
+        push    es
+        push    bx
+        xor     ax, ax
+        mov     es, ax
+        les     bx, [es:0x19 * 4]
+        mov     [orig19], bx
+        mov     [orig19 + 2], es
+        mov     es, ax
+        les     bx, [es:0x13 * 4]
+        mov     [orig13], bx
+        mov     [orig13 + 2], es
+        mov     [boot13], bx
+        mov     [boot13 + 2], es
+        pop     bx
+        pop     es
         mov     dx, es
         call    i_setvecs
         xor     ax, ax
@@ -331,7 +353,11 @@ i_layout:
         add     ax, DOSSEG
         mov     [buf_seg], ax
         add     ax, bx
-        ; one free block, and one for this code at the end of memory
+        cmp     word [cs:i_park], 0     ; waiting for the HMA: room for
+        je      .chain                  ; a20stub (i_a20stub)
+        mov     [cs:i_a20seg], ax
+        add     ax, A20_PARAS
+.chain: ; one free block, and one for this code at the end of memory
         mov     [first_mcb], ax
         mov     es, ax
         mov     bx, [cs:i_park]         ; up to the code that waits there
@@ -627,8 +653,13 @@ i_codeseg:
         mov     ds, ax
         mov     [drv_codeseg], dx
         mov     [upcase_seg], dx
-        mov     bx, stubs + 3
-.stub:  mov     [bx], dx
+        mov     bx, stubs
+        mov     si, i_stubs
+.stub:  mov     byte [bx], 0xEA         ; jmp CODE:entry
+        mov     ax, [cs:si]
+        mov     [bx + 1], ax
+        mov     [bx + 3], dx
+        add     si, 2
         add     bx, 5
         cmp     bx, stubs_end
         jb      .stub
@@ -649,10 +680,20 @@ i_codeseg:
         pop     ds
         ret
 
+i_stubs:                                ; in the order of stubs in data.asm
+        dw      int0_entry, int1b_entry, int20_entry, int21_entry
+        dw      int23_default, int24_default, int25_entry, int26_entry
+        dw      int27_entry, int29_entry, int2f_entry
+%if ($ - i_stubs) * 5 != (stubs_end - stubs) * 2
+%error i_stubs does not match the stubs in data.asm
+%endif
+
 i_vectors:
         vector  0x00, s_int0_entry
         vector  0x01, d_iret
         vector  0x03, d_iret
+        vector  0x13, d_int13
+        vector  0x19, d_int19
         vector  0x1B, s_int1b_entry
         vector  0x20, s_int20_entry
         vector  0x21, s_int21_entry
@@ -705,6 +746,7 @@ i_size:         resw 1                  ; driver: room, first and last segment
 i_start:        resw 1
 i_end:          resw 1
 i_hdr:          resw 2
+i_fparas:       resw 1                  ; the driver file's paragraphs
 i_call:         resw 2
 i_plist:        resb 26 * 10
 i_call2:        resw 2
@@ -714,6 +756,7 @@ i_umb:          resb 1                  ; DOS=UMB
 i_numb:         resb 1                  ; how many UMB= gave
 i_kcode:        resw 1                  ; DOS=HIGH: the code's block up there
 i_park:         resw 1                  ; or where it waits for the HMA
+i_a20seg:       resw 1                  ; room for a20stub below 1 MB
 i_dhigh:        resb 1                  ; DOS=HIGH
 i_hi:           resb 1                  ; this line: upper memory if it can
 I_UMBS          equ 8

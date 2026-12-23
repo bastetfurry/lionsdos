@@ -17,7 +17,7 @@ stub:   dd      0                       ; xms.asm's A20 routine
 pool:   dw      0                       ; KB of it
 poolkb: dw      0                       ; where it starts: 1024 or 1088 KB
 hma:    db      0                       ; 1: there is one
-high:   db      0                       ; 1: this is in the HMA, A20 stays on
+high:   db      0                       ; 1: this is in the HMA
 hmaused: db     0
 on:     db      0                       ; A20 on for good (function 3)
 locals: dw      0                       ; and how often for function 5
@@ -69,7 +69,9 @@ ok:     mov     ax, 1
 
 version:                                ; 00
         mov     ax, 0x0200
-        mov     bx, 0x0100
+        mov     bx, 0x0310              ; the revision: Windows 3.1's Setup
+                                        ; wants 3.00 or later, HIMEM's own,
+                                        ; and replaces any older than 3.10
         mov     dl, [hma]
         xor     dh, dh
         ret
@@ -99,12 +101,10 @@ genable:                                ; 03
 
 ; As HIMEM 2.77 does it: the count goes below 0 too, and A20 goes off
 ; while it is not above 0, whether on for good or not; off already: 82h.
-; In the HMA it stays on, and that is fine too (as HIMEM with DOS=HIGH).
+; With DOS=HIGH DOS holds one local enable, as with HIMEM.
 gdisable:                               ; 04
         mov     byte [on], 0
-still:  cmp     byte [high], 0
-        jne     ok
-        cmp     word [locals], 0
+still:  cmp     word [locals], 0
         jg      ok
         mov     bl, 0x82
         call    a20test

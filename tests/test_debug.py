@@ -427,7 +427,7 @@ def kernel_asm():
                 t = parts[2]
                 t = re.sub(r"\b(byte|word) ([+-])0x", r"\2", t)
                 t = re.sub(r"\b(short|near) ", "", t)
-                t = re.sub(r"\b(jmp|call) word ", r"\1 ", t)
+                t = re.sub(r"\b(jmp|call|retf?) word ", r"\1 ", t)
                 t = re.sub(r"\b(les|lds) (\w+),word ", r"\1 \2,", t)
                 t = re.sub(r"\b(byte|word|dword) \[", r"\1 ptr [", t)
                 t = re.sub(r"\bint byte ", "int ", t)

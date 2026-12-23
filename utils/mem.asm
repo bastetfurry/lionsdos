@@ -174,7 +174,7 @@ settings:
         call    puts_si
         call    small
         mov     si, t_farhma
-        cmp     byte [es:0x1A], 0
+        cmp     byte [es:0x17], 0         ; far_hma
         jne     .where
         mov     si, t_farblock
 .where: call    puts_si

@@ -114,8 +114,18 @@ cmd_type:
         int     0x21
 .ret:   ret
 
-notfound:                               ; "File not found - NAME"
+notfound:                               ; "File not found - NAME", or
+        push    ds                      ; what SHARE said
+        push    es
+        mov     ah, 0x59
+        xor     bx, bx
+        int     0x21
+        pop     es
+        pop     ds
         mov     si, m_notfound_
+        cmp     al, 0x20
+        jne     .say
+        mov     si, m_sharing_
 .say:   call    puts
         mov     si, path1
         call    puts

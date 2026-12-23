@@ -478,7 +478,7 @@ class Dos(unittest.TestCase):
         parts, totals = screen.split("Bytes\n")[1].split("\n\n")[:2]
         sizes = [int(line.split()[0]) for line in parts.splitlines()]
         self.assertEqual(sum(sizes), int(totals.split()[0]), screen)
-        self.assertIn("LASTDRIVE=Z, 140 each; unused: 22 = 3080 bytes wasted", screen)
+        self.assertIn("LASTDRIVE=Z, 145 each; unused: 22 = 3190 bytes wasted", screen)
         self.assertIn("FILES=30, 59 each", screen)
         self.assertIn("TESTDRV   driver", parts)
 

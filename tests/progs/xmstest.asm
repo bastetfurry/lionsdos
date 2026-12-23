@@ -94,6 +94,27 @@ start:  mov     ax, 0x4300
         mov     ah, 7
         call    xcall
         call    crlf
+        mov     si, t_a20d              ; as Windows' WIN386 starts: local
+        call    say                     ; disables until A20 is off (with
+        xor     cx, cx                  ; DOS=HIGH DOS holds one), counted,
+.w_off: mov     ah, 7                   ; then as many enables
+        call    far [xms]
+        or      ax, ax
+        jz      .w_cnt
+        mov     ah, 6
+        call    far [xms]
+        inc     cx
+        cmp     cx, 8
+        jb      .w_off
+.w_cnt: mov     ax, cx
+        call    hexw
+        jcxz    .w_on
+.w_en:  mov     ah, 5
+        call    far [xms]
+        loop    .w_en
+.w_on:  mov     ah, 7
+        call    xcall
+        call    crlf
 
         ; blocks
         mov     si, t_free
@@ -410,6 +431,7 @@ t_hma:          db 'hma ', 0
 t_a20:          db 'a20 ', 0
 t_a20b:         db 'a20b ', 0
 t_a20c:         db 'a20c ', 0
+t_a20d:         db 'a20d ', 0
 t_free:         db 'free ', 0
 t_alloc:        db 'alloc ', 0
 t_move:         db 'move ', 0

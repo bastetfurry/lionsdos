@@ -38,6 +38,7 @@ m_nolabel:      db 'Label not found', 13, 10, 0
 m_nobatch:      db 'Batch file missing', 13, 10, 0
 m_notfound:     db 'File not found', 13, 10, 0
 m_notfound_:    db 'File not found - ', 0
+m_sharing_:     db 'Sharing violation - ', 0
 m_nopath_:      db 'Path not found - ', 0
 m_pathnf:       db 'Path not found', 13, 10, 0
 m_continuing:   db '(continuing ', 0

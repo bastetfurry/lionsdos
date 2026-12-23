@@ -7,7 +7,7 @@ later, in place of `HIMEM.SYS` ([modules/xms.asm](modules/xms.asm)), and
 `LTEMS.KMD`, expanded memory (EMS 4.0) on a Lo-tech 2 MB EMS board, in
 place of its `LTEMM.EXE` ([modules/ltems.asm](modules/ltems.asm)), and
 `DOSMGRTB.KMD`, for (pseudo-)32-bit protected mode systems that run DOS
-programs under them, such as Windows 3.0 in 386 enhanced mode
+programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
 ([modules/dosmgrtb.asm](modules/dosmgrtb.asm), below).
 Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
 driver and MSCDEX (`CDROM.KMD`), long file names.
@@ -99,18 +99,20 @@ BX = 6: ES:DI = the table for `DOSMGRTB.KMD` (below), in the kernel's data.
 ## DOSMGRTB.KMD
 
 A system that runs DOS programs in virtual machines of a 386, such as
-Windows 3.0 in 386 enhanced mode, has to know where DOS keeps the state of
+Windows 3.0 and 3.11 in 386 enhanced mode, has to know where DOS keeps the state of
 the program it serves: which machine is in DOS, the registers DOS saved, and
-so on. Windows 3.0's DOS manager (DOSMGR in `WIN386.EXE`) knows the MS-DOS
+so on. Windows' DOS manager (DOSMGR in `WIN386.EXE`) knows the MS-DOS
 versions before it, and patches their code. A DOS that came later tells it
 instead, through INT 2Fh AX=1607h BX=0015h; MS-DOS 5 does. Nobody answers
 there in LionsDOS (nor in DR DOS 6), and DOSMGR then searches the kernel for
 MS-DOS's own instructions, finds none and stops: "unsupported DOS version".
-Standard mode (`WIN /S`) and real mode (`WIN /R`) don't need it.
+Standard mode (`WIN /S`) and real mode (`WIN /R`) of Windows 3.0 don't need
+it; Windows for Workgroups 3.11 has 386 enhanced mode only.
 
 `DOSMGRTB.KMD` answers as MS-DOS 5 does: a table of where the kernel keeps
-these (in the kernel, 20 bytes, call 6 above), and that what DOSMGR would
-patch is in place. One difference: where DOS starts in memory, which
+these (in the kernel, 22 bytes, call 6 above; from DOS 5 on it also names
+the List of Lists' first upper memory block, where Windows 3.11 links in
+its own), and that what DOSMGR would patch is in place. One difference: where DOS starts in memory, which
 MS-DOS 5 gives as 0 for 70h, is our kernel's segment; with 0 the DOS boxes
 stay black. It keeps 175 bytes. An XT has no
 use for it; `SETUP` puts it in `CONFIG.SYS` on a 386:

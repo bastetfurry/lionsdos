@@ -43,6 +43,8 @@ int21_entry:
         je      int21_exit.get_psp
 
         inc     byte [indos]
+        mov     [entry_ax], ax          ; for SHARE
+        mov     word [xopen], 0         ; and sharerr
         mov     cx, [user_ss]           ; a nested call must not lose these
         mov     dx, [user_sp]
         mov     bx, ss
@@ -65,7 +67,9 @@ int21_entry:
         sti
         push    cx
         push    dx
-        mov     es, [cur_psp]
+        mov     dx, [cur_psp]
+        mov     [share_psp], dx
+        mov     es, dx
         mov     [es:PSP.stack], si
         mov     [es:PSP.stack + 2], bx
         sub     sp, R_size
@@ -141,10 +145,15 @@ ok_ax:  mov     [bp + R.ax], ax
 ok:     and     byte [bp + R.fl], 0xFE
         ret
 
-fail:   mov     [errcode], ax
-        mov     [bp + R.ax], ax
+fail:   mov     [bp + R.ax], ax
         or      byte [bp + R.fl], 1
         push    ax
+        cmp     al, E_ACCESS            ; SHARE's: AH=59h tells which
+        jne     .code
+        cmp     byte [sharerr], 0
+        je      .code
+        mov     al, [sharerr]
+.code:  mov     [errcode], ax
         mov     bx, errinfo - 4         ; class, action, locus for AH=59h
 .find:  add     bx, 4
         cmp     byte [cs:bx], 0
@@ -178,6 +187,8 @@ errinfo:        ; error, class, action, locus
         db      E_NOMORE,  8, 3, 2
         db      E_FULL,    1, 4, 2
         db      E_EXISTS,  12, 3, 2
+        db      E_SHARE,   10, 2, 2
+        db      E_LOCK,    10, 2, 2
         db      0,         13, 5, 1
 
 fn_invalid:
@@ -211,7 +222,7 @@ functions:
         dw fn_none,     fn_none,    fn_lol,     fn_none         ; 50
         dw fn_getver,   fn_mkpsp,   fn_rename,  fn_fdate
         dw fn_strategy, fn_exterr,  fn_temp,    fn_mknew
-        dw fn_invalid,  fn_sda,     fn_mname,   fn_invalid
+        dw fn_lock,     fn_sda,     fn_mname,   fn_invalid
         dw fn_truename, fn_none,    fn_none,    fn_dbcs         ; 60
         dw fn_none,     fn_nls,     fn_codepage, fn_sethandles
         dw fn_commit,   fn_media,   fn_invalid, fn_none

@@ -398,6 +398,7 @@ canon:  mov     byte [pathbuf], 0
         ja      .nopath
         mov     cx, 8
         call    .part
+        call    .trim
         cmp     byte [di - 1], '\'    ; nothing before the dot (".A")
         je      .badname
         cmp     al, '.'
@@ -407,6 +408,7 @@ canon:  mov     byte [pathbuf], 0
         mov     cx, 3
         inc     si
         call    .part
+        call    .trim
         cmp     byte [di - 1], '.'      ; "NAME." is "NAME"
         jne     .ext
         dec     di
@@ -454,8 +456,9 @@ canon:  mov     byte [pathbuf], 0
         je      .stop
         cmp     al, '.'
         je      .stop
-        cmp     al, ' '
-        jbe     .stopbad
+        cmp     al, ' '                 ; a blank is a character as any
+        jb      .stopbad                ; other, as in MS-DOS (WfW 3.11's
+                                        ; Setup starts "DOSX.EXE ")
         push    cx
         push    di
         push    es
@@ -492,6 +495,13 @@ canon:  mov     byte [pathbuf], 0
 .stopbad:
         mov     al, 1                   ; neither end nor dot
         ret
+
+; Drop the blanks at the end of the part just copied: padding in the
+; directory, "A .B" is "A.B" (AL kept)
+.trim:  cmp     byte [di - 1], ' '
+        jne     .stop
+        dec     di
+        jmp     .trim
 .illegal:
         db      '"+,;=[]|<>:'
 .illegal_end:

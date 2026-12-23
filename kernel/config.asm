@@ -421,6 +421,7 @@ i_dodevice:
         loop    .paras
         or      ax, ax
         jz      i_missing
+        mov     [i_fparas], ax
         inc     ax
         mov     cx, ax                  ; load it into the largest block,
         call    i_high                  ; in upper memory if it fits there
@@ -452,9 +453,12 @@ i_dodevice:
         mov     dx, i_path
         mov     ax, 0x4B03
         int     0x21
-        jnc     .header
+        jnc     .loaded
         call    .free
         jmp     i_missing
+.loaded:
+        call    i_himem
+        jmp     short .header
 .free:  mov     ax, [i_start]
         dec     ax
         mov     es, ax
@@ -527,6 +531,95 @@ i_dodevice:
 .done:  push    cs
         pop     es
         ret
+
+; HIMEM.SYS (2.77 of MS-DOS 5, 3.07 of Windows for Workgroups 3.11) loaded
+; below 40 KB copies its code up to there, to the segment 40 KB less its own
+; size above where it was loaded, and moves it down by that many paragraphs
+; later. When that is less than the code, the two places overlap, and HIMEM
+; reads its own segment from the moved code and writes a word to [that:8]:
+; anywhere, into DOS too. MS-DOS is too big to leave room for HIMEM there.
+; Such a driver goes further up in its block then, past the overlap, by moving
+; it before it starts: the block ends where HIMEM's code does in any case, so
+; no memory is lost.
+HM_PARAS        equ 0x100               ; more than the code it moves
+i_himem:
+        push    ds
+        cld
+        mov     es, [i_hdr + 2]
+        mov     cx, [i_fparas]          ; look in its first 32 KB for the code
+        cmp     cx, 0x800
+        jb      .size
+        mov     cx, 0x800
+.size:  shl     cx, 1
+        shl     cx, 1
+        shl     cx, 1
+        shl     cx, 1
+        sub     cx, .sig_end - .sig + 5
+        jbe     .ret
+        xor     bx, bx
+.look:  cmp     word [es:bx], 0xC88C    ; MOV AX,CS / MOV CX,size / the rest
+        jne     .next
+        cmp     byte [es:bx + 2], 0xB9
+        jne     .next
+        lea     di, [bx + 5]
+        mov     si, .sig
+        push    cx
+        mov     cx, .sig_end - .sig
+        repe    cmpsb
+        pop     cx
+        je      .found
+.next:  inc     bx
+        loop    .look
+.ret:   pop     ds
+        push    cs
+        pop     es
+        ret
+.found: mov     ax, [es:bx + 3]         ; its size: AX = paragraphs above
+        add     ax, 15
+        shr     ax, 1
+        shr     ax, 1
+        shr     ax, 1
+        shr     ax, 1
+        add     ax, [i_hdr + 2]
+        sub     ax, 0xA00
+        jbe     .ret                    ; at 40 KB or below: it stays there
+        cmp     ax, HM_PARAS
+        jae     .ret                    ; far enough
+        neg     ax
+        add     ax, HM_PARAS            ; AX = paragraphs to go up
+        mov     dx, [i_fparas]
+        add     dx, ax
+        mov     cx, [i_hdr + 2]
+        sub     cx, [i_start]
+        add     dx, cx
+        cmp     dx, [i_size]
+        ja      .ret                    ; no room for it
+        mov     bx, [i_fparas]          ; a paragraph at a time, from the end
+        mov     dx, [i_hdr + 2]
+        add     dx, bx
+        std
+.move:  dec     dx
+        mov     ds, dx
+        add     dx, ax
+        mov     es, dx
+        sub     dx, ax
+        mov     si, 14
+        mov     di, si
+        mov     cx, 8
+        rep     movsw
+        dec     bx
+        jnz     .move
+        cld
+        pop     ds
+        add     [i_hdr + 2], ax
+        mov     ax, [i_hdr + 2]
+        mov     [i_end], ax
+        push    cs
+        pop     es
+        ret
+.sig:   db      0x83, 0xC1, 0x0F, 0xD1, 0xE9, 0xD1, 0xE9, 0xD1, 0xE9, 0xD1, 0xE9
+        db      0x03, 0xC1, 0x3D, 0x00, 0x0A
+.sig_end:
 
 ; Let the driver at [i_hdr] start up. Carry if it does not want to stay.
 i_initdrv:
@@ -1118,7 +1211,9 @@ i_unpark:
         call    far [i_xms]
         cmp     ax, 1
         jne     .block
-        mov     ah, 3                   ; and A20 on for good
+        mov     ah, 5                   ; and A20 on: a local enable, as
+                                        ; MS-DOS's (Windows' WIN386 counts
+                                        ; them with function 6)
         call    far [i_xms]
         cmp     ax, 1
         je      .hma
@@ -1155,9 +1250,84 @@ i_unpark:
         mov     ax, [i_park]            ; its old block is free
         mov     es, ax
         mov     word [es:1], 0
+        call    i_a20stub
         push    cs
         pop     es
 .ret:   ret
+
+; In the HMA, DOS needs A20 on. A program may switch it off (XMS local
+; disable), and MS-DOS switches it on again when INT 21h comes: here INT 21h
+; and 2Fh go through a20stub first, below 1 MB in DOS's own memory, which
+; i_layout keeps for it while the code waits for the HMA.
+A20_PARAS       equ (a20stub_end - a20stub + 15) / 16
+i_a20stub:
+        mov     ax, [i_a20seg]
+        or      ax, ax
+        jz      .ret
+        push    ds
+        mov     dx, DOSSEG
+        mov     ds, dx
+        cmp     byte [in_hma], 0
+        pop     ds
+        je      .ret
+        mov     es, ax
+        xor     di, di
+        mov     si, a20stub
+        mov     cx, a20stub_end - a20stub
+        rep     movsb
+        mov     ax, [i_xms]
+        mov     [es:a20stub.xms - a20stub], ax
+        mov     ax, [i_xms + 2]
+        mov     [es:a20stub.xms - a20stub + 2], ax
+        push    ds
+        mov     ds, dx
+        mov     si, s_int21_entry + 1
+        mov     di, a20stub.t21 - a20stub
+        mov     ax, a20stub.h21 - a20stub
+        call    .via
+        mov     si, s_int2f_entry + 1
+        mov     di, a20stub.t2f - a20stub
+        mov     ax, a20stub.h2f - a20stub
+        call    .via
+        pop     ds
+.ret:   ret
+.via:   movsw                           ; where the stub went, then here
+        movsw
+        mov     [si - 4], ax
+        mov     [si - 2], es
+        ret
+
+a20stub:
+.h21:   call    .chk
+        db      0xEA
+.t21:   dd      0
+.h2f:   call    .chk
+        db      0xEA
+.t2f:   dd      0
+.chk:   push    ds
+        push    es
+        push    ax
+        xor     ax, ax
+        mov     ds, ax
+        dec     ax
+        mov     es, ax
+        mov     ax, [0]                 ; 0:0 and FFFF:10 the same: A20
+        cmp     ax, [es:0x10]           ; may be off, XMS knows
+        jne     .on
+        push    bx
+        mov     ah, 7
+        call    far [cs:.xms - a20stub]
+        or      ax, ax
+        jnz     .back
+        mov     ah, 5
+        call    far [cs:.xms - a20stub]
+.back:  pop     bx
+.on:    pop     ax
+        pop     es
+        pop     ds
+        ret
+.xms:   dd      0
+a20stub_end:
 
 ; BUFFERS=n,,HMA, after i_unpark: i_layout made two of them, the rest go into
 ; the HMA behind DOS, as many as fit. Without the HMA into a block of DOS's

@@ -672,8 +672,12 @@ setsector:
 ; retry, else ignore; carry set and AX = E_FAIL24 = fail. Does not return if
 ; the program is to be ended.
 critical:
+        xor     ah, ah                  ; what INT 24h may answer: from ioreq
+crit_ah:                                ; AH = that (sharing errors)
         cmp     byte [criterr], 0       ; already inside a handler
         jne     .fail
+        test    byte [xopen], 2         ; AX=6C00h or SHARE: no INT 24h
+        jnz     .fail
         push    bx
         push    cx
         push    dx
@@ -682,6 +686,7 @@ critical:
         push    bp
         push    es
         push    word [ioreq + REQ.cmd]
+        mov     bl, ah
         xor     ah, ah
         mov     di, ax                  ; DI = error
         add     ax, 19
@@ -691,7 +696,13 @@ critical:
         mov     si, [dpb]
         mov     al, [si + DPB.drive]
         mov     [errdrive], al
-        mov     ah, 0x18                ; may retry or fail
+        mov     ah, bl
+        or      ah, ah
+        jz      .disk
+        mov     di, 12                  ; as MS-DOS: "general failure"
+        mov     word [erraction], 0x0A02 ; locked, retry later
+        jmp     short .area
+.disk:  mov     ah, 0x18                ; may retry or fail
         mov     cl, [ioreq + REQ.cmd]
         cmp     cl, 4
         jb      .area                   ; the boot sector, to mount

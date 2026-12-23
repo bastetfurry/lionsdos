@@ -21,7 +21,7 @@ class Xms(unittest.TestCase):
             want = both.submit(run, "ms", "DEVICE=B:\\HIMEM.SYS\n" + more, ["a:xmstest"], (), [B / "xmstest.com"])
             got = both.submit(run, "ours", XMS + more, ["a:xmstest"], TOOLS)
             want, got = want.result()[0].splitlines(), got.result()[0].splitlines()
-        self.assertEqual(len(got), 16, got)
+        self.assertEqual(len(got), 17, got)
         for w, g in zip(want, got):
             if g.startswith("move "):
                 self.assertEqual(w, "move 0001 0001 y 0001 0001 y n 0001 0001 n")
@@ -41,13 +41,13 @@ class Xms(unittest.TestCase):
 
     def test_high(self):
         """DOS=HIGH with it, as with HIMEM: its functions behind DOS in the
-        HMA, 512 bytes left below. It cannot go while it is there."""
+        HMA, 592 bytes left below. It cannot go while it is there."""
         got = run("ours", XMS + "DOS=HIGH\n", ["a:mem", "a:loadmod /u xms", "a:loadmod"], TOOLS)
         self.assertTrue(got[0].endswith("\n  2949120  of it free (XMS), 2880 KB\n"
                                         "  DOS is in the high memory area"), got[0])
         self.assertIn("free, 623 KB\n", got[0])
         self.assertEqual(got[1], "XMS is in use")
-        self.assertRegex(got[2], r"\nXMS       [0-9A-F]{4}    512$")
+        self.assertRegex(got[2], r"\nXMS       [0-9A-F]{4}    592$")
 
     def buffers(self, config):
         """MEM /V, then much work for few buffers here: copied, compared,
@@ -57,8 +57,8 @@ class Xms(unittest.TestCase):
         self.assertEqual(got[6].count("FC: no differences encountered"), 1, got[6])
         self.assertEqual(got[7].count("FC: no differences encountered"), 1, got[7])
         self.assertIn("    4096 bytes in 4 directories\n", got[9])
-        self.assertIn("    525312 bytes in 37 user files\n", got[9])
-        self.assertIn("       196 available allocation units on disk\n", got[9])
+        self.assertIn("    528384 bytes in 37 user files\n", got[9])
+        self.assertIn("       193 available allocation units on disk\n", got[9])
         return got[0]
 
     def test_buffers_hma(self):

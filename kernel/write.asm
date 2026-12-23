@@ -380,9 +380,16 @@ filewrite:
         mov     ax, [si + SFT.dev]
         mov     [dpb], ax
         call    checkdpb                ; its disk still in?
-        jnc     .in
-        ret
-.in:    mov     word [io_done], 0
+        jc      .error
+        push    cx                      ; nobody else's lock there? Writing
+        or      cx, cx                  ; nothing sets the size: to the end
+        jnz     .check
+        dec     cx
+.check: mov     ah, 0x1F
+        call    share_check
+        pop     cx
+        jc      .error
+        mov     word [io_done], 0
         mov     [io_left], cx
         and     byte [si + SFT.info], ~0x40     ; changed since opening
         and     byte [si + SFT.info + 1], ~0x40
@@ -771,6 +778,11 @@ createat:                               ; with the result of looking for it
         test    byte [dentry + 11], 0x19        ; read-only, label, directory
         jnz     .fail
         push    cx
+        mov     bl, [crmode]
+        call    share_probe
+        pop     cx
+        jc      .ret
+        push    cx
         mov     ax, [dentry + 26]
         call    freechain
         pop     cx
@@ -924,7 +936,10 @@ fn_temp:                                ; 5A: DS:DX = directory, gets a name
 ; 6C: BX = mode, CX = attributes, DX = action, DS:SI = path. Low digit of
 ; the action: 1 open, 2 replace an existing file; high digit: 1 create.
 fn_extopen:
-        push    bx
+        test    bh, 0x20                ; errors without INT 24h
+        jz      .int24
+        or      byte [xopen], 2
+.int24: push    bx
         push    cx
         push    dx
         push    es
@@ -986,6 +1001,13 @@ fn_unlink:                              ; 41
         mov     ax, E_NOFILE
         test    byte [dentry + 11], 0x18
         jnz     .fail
+        mov     bl, 0x10                ; not open elsewhere (SHARE)
+        call    share_probe
+        jnc     .remove
+        test    byte [xopen], 2         ; as MS-DOS 5: access denied, but
+        jnz     .fail                   ; "not found" when INT 24h failed it
+        mov     al, E_NOFILE
+        jmp     short .fail
 .remove:
         call    editentry
         jc      .fail
@@ -1138,7 +1160,12 @@ fn_rename:                              ; 56: DS:DX to ES:DI
         mov     ax, E_CURDIR
         je      .fail
 .notdir:
-        push    ds                      ; keep all about the old entry
+        test    byte [dentry + 11], 0x10
+        jnz     .keep
+        mov     bl, 0x10                ; not open elsewhere (SHARE)
+        call    share_probe
+        jc      .fail
+.keep:  push    ds                      ; keep all about the old entry
         pop     es
         mov     si, dentry
         mov     di, rn_entry

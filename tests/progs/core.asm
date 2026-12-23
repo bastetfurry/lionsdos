@@ -137,6 +137,11 @@ start:  mov     sp, stack_top
         OPEN    'open wildcard', 'BIG.*'
         OPEN    'open file as dir', 'BIG.DAT\X'
         OPEN    'open trailing', 'SUB\'
+        OPEN    'open blanks', 'BIG    .DAT  '  ; blanks at the end fall away
+        jc      .blank
+        mov     bx, ax
+        DOS     0x3E00
+.blank: OPEN    'open blank inside', 'B IG.DAT'
         mov     ax, 0x3D07
         mov     dx, f_big
         int     0x21
@@ -691,6 +696,24 @@ start:  mov     sp, stack_top
         int     0x21
         SHOW    'free psp', cf
 
+        ; ---- INT 2Fh AH=13h: DOS's INT 13h handler and the one for a
+        ; reboot, set (the old ones come back) and set back
+        push    ds
+        mov     ax, 0x1234
+        mov     ds, ax
+        mov     dx, 0x5678
+        mov     ax, 0x9ABC
+        mov     es, ax
+        mov     bx, 0xDEF0
+        mov     ah, 0x13
+        int     0x2F
+        mov     ah, 0x13
+        int     0x2F
+        mov     ax, ds
+        mov     cx, es
+        pop     ds
+        SHOW    '2f 13', ax, dx, cx, bx
+
         ; ---- the file tables: the first in DOS's segment, the last in
         ; one of its own (Windows 3.0's WIN386 counts on it)
         mov     ah, 0x52
@@ -707,6 +730,45 @@ start:  mov     sp, stack_top
         neg     bx
         mov     cx, [es:di]
         SHOW    'sft chain', ax, bx, cx
+
+        ; ---- the FCB table: entries, the first one free (Windows 3.11's
+        ; WIN386 loops forever over a table of none)
+        mov     ah, 0x52
+        int     0x21
+        les     di, [es:bx + 0x1A]
+        mov     ax, [es:di + 4]
+        neg     ax
+        sbb     ax, ax
+        neg     ax
+        mov     bx, [es:di + 6]
+        SHOW    'fcb table', ax, bx
+
+        ; ---- INT 2Fh AX=0803h: the drive data table list, as SMARTDRV
+        ; asks for it (DS:DI = 0 in): entries, the first and the last one's
+        ; BIOS drive (low) and drive (high)
+        push    ds
+        xor     di, di
+        mov     ds, di
+        mov     ax, 0x0803
+        int     0x2F
+        mov     ax, ds
+        pop     ds
+        mov     es, ax
+        xor     cx, cx
+        mov     bx, cx
+        mov     dx, cx
+        or      ax, di
+        jz      .dtend
+        mov     bx, [es:di + 4]
+.dtnext:
+        inc     cx
+        mov     dx, [es:di + 4]
+        cmp     word [es:di], 0xFFFF
+        je      .dtend
+        les     di, [es:di]
+        cmp     cx, 30
+        jb      .dtnext
+.dtend: SHOW    'drive table', cx, bx, dx
         LOG     'END', 10
         mov     dx, m_end
         mov     ah, 9

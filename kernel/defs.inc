@@ -117,8 +117,11 @@ struc DTA                       ; FindFirst state kept in the caller's DTA
 endstruc
 
 struc UNIT                      ; block driver: one per drive
+.next:      resd 1              ; the first 6 bytes as the drive data table
+                                ; of MS-DOS's IO.SYS (INT 2Fh AX=0803h)
 .bios:      resb 1              ; BIOS drive number, FF = no such drive
                                 ; FOREIGN = belongs to a loaded driver
+.drive:     resb 1              ; 0 = A:, for that table
 .ticks:     resw 1              ; time of last access, floppies only
 .spt:       resw 1
 .heads:     resw 1
@@ -168,6 +171,8 @@ E_DRIVE     equ 15
 E_CURDIR    equ 16
 E_DEVICE    equ 17
 E_NOMORE    equ 18
+E_SHARE     equ 0x20                ; sharing violation (SHARE)
+E_LOCK      equ 0x21                ; lock violation (SHARE)
 E_FULL      equ 39
 E_EXISTS    equ 80
 E_FAIL24    equ 83

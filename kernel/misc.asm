@@ -591,9 +591,141 @@ int2f_entry:                            ; only our own calls
         or      byte [bp + 6], 1
         pop     bp
         iret
-.dos:   cmp     ax, 0x1200              ; DOS is installed
-        jne     .hma
+.dos:   cmp     ah, 0x12                ; DOS's own services: those that SHARE
+        jne     .disk                   ; calls
+        cmp     al, 0                   ; 1200h: DOS is installed
+        jne     .close
         mov     al, 0xFF
+        iret
+.close: push    ds
+        push    si
+        mov     ds, [cs:dosds]
+        cmp     al, 1                   ; 1201h: close the SFT [cur_sft]
+        jne     .cmp
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    di
+        push    es
+        mov     si, [cur_sft]
+        call    closesft
+        pop     es
+        pop     di
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+.out:   pop     si
+        pop     ds
+        iret
+.cmp:   pop     si                      ; 1214h: DS:SI = ES:DI? (ZF)
+        pop     ds
+        cmp     al, 0x14
+        jne     .tables
+        push    ax
+        push    bx
+        mov     ax, ds
+        mov     bx, es
+        cmp     ax, bx
+        jne     .cmpd
+        cmp     si, di
+.cmpd:  pop     bx
+        pop     ax
+        sti
+        retf    2
+.tables:
+        cmp     al, 0x16                ; 1216h: ES:DI = SFT BX
+        je      .sft
+        cmp     al, 0x20                ; 1220h: ES:DI = JFT entry of handle BX
+        jne     iret_entry
+        push    ax
+        push    ds
+        mov     ds, [cs:dosds]
+        mov     es, [cur_psp]
+        cmp     bx, [es:PSP.jftsize]
+        jae     .bad
+        les     di, [es:PSP.jftptr]
+        add     di, bx
+        jmp     short .good
+.sft:   push    ax
+        push    ds
+        mov     ds, [cs:dosds]
+        or      bh, bh
+        jnz     .bad
+        cmp     bl, [nfiles]
+        jae     .bad
+        push    si
+        mov     al, bl
+        call    sftptr
+        mov     di, si
+        pop     si
+        push    ds
+        pop     es
+.good:  clc
+        db      0xB0                    ; mov al, (stc): skips it
+.bad:   stc
+        pop     ds
+        pop     ax
+        sti
+        retf    2
+; AH=13h: DS:DX = where DOS's INT 13h goes on to, ES:BX = INT 13h for a
+; reboot; returns the ones before, as MS-DOS
+.disk:  cmp     ah, 0x13
+        jne     .drvtab
+        push    ax
+        push    ds
+        mov     ds, [cs:dosds]
+        pop     ax
+        xchg    ax, [orig13 + 2]
+        xchg    dx, [orig13]
+        push    ax
+        mov     ax, es
+        xchg    ax, [boot13 + 2]
+        xchg    bx, [boot13]
+        mov     es, ax
+        pop     ds
+        pop     ax
+        iret
+; AX=0803h: DS:DI = the drive data table list, as IO.SYS keeps it for
+; DRIVER.SYS: +4 the BIOS drive, +5 the drive (0 = A:), +0 the next, FFFFh
+; ends. One for each drive on a BIOS disk; made anew on each call. SMARTDRV
+; asks with DS:DI = 0, and without the list it went on with DS = 0 and wrote
+; into low memory.
+.drvtab:
+        cmp     ax, 0x0803
+        jne     .hma
+        push    ax
+        push    cx
+        push    ds
+        push    di
+        mov     ds, [cs:dosds]
+        mov     al, UNIT_size
+        mov     cl, [slots]
+        mul     cl
+        add     ax, [units]             ; past the last
+        mov     di, 0xFFFF              ; the list so far
+.dtab:  sub     ax, UNIT_size
+        dec     cx                      ; CL = its drive
+        xchg    ax, di
+        cmp     byte [di + UNIT.bios], FOREIGN
+        jae     .dnot                   ; none, or a driver's
+        mov     [di + UNIT.drive], cl
+        mov     [di + UNIT.next], ax
+        mov     [di + UNIT.next + 2], ds
+        mov     ax, di                  ; heads it now
+.dnot:  xchg    ax, di
+        or      cl, cl
+        jnz     .dtab
+        cmp     di, 0xFFFF
+        je      .dnone                  ; no list: as before
+        add     sp, 4
+        push    ds
+        push    di
+.dnone: pop     di
+        pop     ds
+        pop     cx
+        pop     ax
         iret
 ; AX=4A01h: BX = bytes free in the HMA, ES:DI = where; 4A02h: BX of them,
 ; ES:DI = where, DI = FFFFh if they are not there. As MS-DOS 5 has it with
