@@ -385,6 +385,11 @@ cols:           resb 1
 lines:          resb 1
 count:          resw 1
 total:          resw 2
+gcount:         resw 1                  ; DIR /S: all directories'
+gtotal:         resw 2
+spat:           resb 13                 ; the pattern
+sbest:          resb 13                 ; next subdirectory, by name
+dirhead:        resb 1                  ; its header still to come
 number:         resb 12
 envparas:       resw 1
 withpos:        resw 1                  ; EXECUTEWITH: the next entry

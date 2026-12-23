@@ -321,6 +321,21 @@ isfile: mov     ax, 0x4300              ; carry if DX is no existing file
         stc
 .ret:   ret
 
+; Compare the names SI and DI, each ending in 0 or "\": flags as for
+; CMP SI's, DI's
+namecmp:
+.next:  lodsb
+        mov     ah, [di]
+        inc     di
+        cmp     ah, '\'
+        jne     .cmp
+        xor     ah, ah
+.cmp:   cmp     al, ah
+        jne     .ret
+        or      al, al
+        jnz     .next
+.ret:   ret
+
 ; Carry if the path SI is no existing directory. Asks for the device NUL in
 ; it, which also works for "A:" and "\". Keeps DI.
 isdir:  push    di

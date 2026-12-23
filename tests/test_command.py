@@ -139,6 +139,19 @@ class Command(unittest.TestCase):
             ["FIND.EXE", "ATTRIB.EXE"], ["find", "attrib"],
             normalize=wording)
 
+    def test_dir_tree(self):
+        """DIR /S: subdirectories by name, not into hidden ones, a header only
+        where something is listed (also with /A), full names with /B."""
+        reference.compare(self, disk, [
+            r"md p", r"md q", r"md p\p1", r"md p\p2", r"md p\p1\x", r"copy a.txt p",
+            r"copy a.txt p\p1", r"copy a.txt q", r"copy b.txt p\p1\x\x.txt", r"md sub",
+            r"md sub\deep", r"md empty", r"copy a.txt sub", r"attrib +h q",
+            r"dir /s a.txt", r"dir /s /b", r"dir /s x.txt", r"dir /s /b x.txt", r"dir p /s",
+            r"dir p /s /w", r"dir /s *.zzz", r"dir /s /b *.zzz", r"dir /s /ad /b",
+            r"dir p\p1\*.* /s", r"cd p", r"dir /s /b", r"dir /a /s /b", r"dir b:\sub /s",
+            r"dir /s /ah"],
+            ["ATTRIB.EXE"], ["attrib"], normalize=wording)
+
     def test_int2e(self):
         """A program hands lines to the shell with INT 2Eh. MS-DOS 5 loses
         the caller's DTA after some commands and its INT 23h always; ours

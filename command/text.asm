@@ -67,6 +67,7 @@ m_is:           db ' is ', 0
 m_nolabelled:   db ' has no label', 0
 m_serial:       db ' Volume Serial Number is ', 0
 m_dirof:        db ' Directory of ', 0
+m_listed:       db 13, 10, 'Total files listed:', 13, 10, 0
 m_files:        db ' file(s) ', 0
 m_bytes:        db ' bytes', 13, 10, 0
 m_free:         db ' bytes free', 13, 10, 0

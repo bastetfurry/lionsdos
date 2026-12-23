@@ -364,7 +364,7 @@ MS-DOS.
 | `TYPE` | **same** |
 | `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does. `MODE COM1:9600,N,8,1` and `CTTY COM1`: the console is a terminal on the serial line (tested), `CTTY CON` there brings it back |
 | `BREAK`, `VERIFY` | partly: shown and stored, no effect |
-| `DIR` | partly: `/W /P /B /A`, `/A:` with attributes. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/S /O /L`, `DIRCMD` |
+| `DIR` | partly: `/W /P /B /A /S`, `/A:` with attributes. `/S` **same** as MS-DOS 5: subdirectories by name, not hidden ones, a directory only where something is listed, full names with `/B`. `Directory of` as MS-DOS 5 with `SUBST`, `JOIN` and `ASSIGN`; not found through `APPEND /X`, as there. Missing: `/O /L`, `DIRCMD` |
 | `COPY` | `/A /B /V`, `a+b`; `/V` is ignored. A single source is looked for first, as by MS-DOS 5 (a hidden one is not found; `APPEND` finds it only with `/X`) |
 | `DEL /P` | missing |
 | `LH`, `LOADHIGH` | **same** as MS-DOS 5's, tested side by side: the program runs with upper memory linked in and strategy 80h, so it and its environment go up there if they fit; both set back afterwards |

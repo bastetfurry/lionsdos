@@ -802,9 +802,11 @@ S_WIDE  equ     1
 S_PAGE  equ     2
 S_BARE  equ     4
 S_ALL   equ     8
+S_SUB   equ     16
 
 cmd_dir:
         mov     byte [sw], 0
+        mov     byte [dirhead], 0
         mov     word [amask], 0
         mov     byte [path1], 0
 .arg:   call    skipdelim
@@ -829,6 +831,9 @@ cmd_dir:
         je      .set
         mov     ah, S_BARE
         cmp     al, 'B'
+        je      .set
+        mov     ah, S_SUB
+        cmp     al, 'S'
         je      .set
         mov     ah, S_ALL
         cmp     al, 'A'
@@ -911,7 +916,10 @@ cmd_dir:
         test    byte [sw], S_BARE
         jnz     .bare
         call    showlabel               ; then the search, as MS-DOS: a path
-.bare:  call    .find                   ; that is not there gets no header
+.bare:  test    byte [sw], S_SUB        ; that is not there gets no header
+        jz      .one
+        jmp     .tree
+.one:   call    .find
         jnc     .found
         mov     si, m_pathnf
         cmp     ax, 3
@@ -921,43 +929,10 @@ cmd_dir:
         je      .fail
         stc
 .found: pushf
-        mov     si, path1               ; directory part, made complete
-        mov     di, path2
-        call    strcpy
-        mov     si, path2
-        call    filepart
-        mov     word [si], 'X'
-        mov     si, path2               ; as seen, not resolved as AH=60h
-        mov     di, temp                ; would do SUBST and JOIN
-        mov     ax, 0x4C44
-        mov     bx, 4
-        int     0x2F
-        mov     si, temp
-        call    filepart
-        mov     byte [si], 0
-        cmp     si, temp + 3
-        jbe     .root
-        mov     byte [si - 1], 0
-.root:  mov     byte [lines], 1         ; bare: one less, as MS-DOS
-        test    byte [sw], S_BARE
-        jnz     .nohead
-        mov     si, m_dirof
-        call    puts
-        mov     si, temp
-        call    puts
-        call    .newline
-        call    .newline
-        mov     byte [lines], 5         ; with the label and serial number
-.nohead:
+        call    .head
         popf
         jc      .none
-.next:  call    .entry
-        mov     ah, 0x4F
-        int     0x21
-        jnc     .next
-        cmp     byte [cols], 0
-        je      .summary
-        call    .newline
+        call    .entries
 .summary:
         cmp     word [count], 0         ; /A let none through
         je      .none
@@ -965,18 +940,7 @@ cmd_dir:
         test    byte [sw], S_BARE
         jnz     .ret
         push    dx
-        mov     ax, [count]
-        xor     dx, dx
-        mov     cl, 9
-        call    putnum
-        mov     si, m_files
-        call    puts
-        mov     ax, [total]
-        mov     dx, [total + 2]
-        mov     cl, 10
-        call    putnum
-        mov     si, m_bytes
-        call    puts
+        call    .counts
         pop     dx
         mov     ah, 0x36
         int     0x21
@@ -1005,6 +969,178 @@ cmd_dir:
 .fail:  pop     dx
         jmp     puts
 
+; /S: each directory with something found, from path1's on, the
+; subdirectories by name (as MS-DOS 5), then the sum of all
+.tree:  mov     si, path1               ; the pattern apart, path1 the
+        call    filepart                ; directory
+        push    si
+        mov     di, spat
+        call    strcpy
+        pop     si
+        mov     byte [si], 0
+        xor     ax, ax
+        mov     [gcount], ax
+        mov     [gtotal], ax
+        mov     [gtotal + 2], ax
+        call    .walk
+        cmp     word [gcount], 0        ; nothing anywhere: as without /S,
+        jne     .total                  ; the first one's header and "not
+        mov     si, path1               ; found"
+        mov     di, path1
+        call    strcpy
+        mov     si, spat
+        call    strcpy
+        jmp     .one
+.total: mov     si, gcount
+        mov     di, count
+        movsw
+        movsw
+        movsw
+        test    byte [sw], S_BARE
+        jnz     .summary
+        mov     si, m_listed
+        call    puts
+        jmp     .summary
+
+; path1 = a directory ("B:\SUB\", "B:", ""): it with spat, then those in it
+.walk:  mov     si, path1
+        mov     di, path1
+        call    strcpy
+        push    di                      ; where its name ends
+        mov     si, spat
+        call    strcpy
+        xor     ax, ax
+        mov     [count], ax
+        mov     [total], ax
+        mov     [total + 2], ax
+        mov     [cols], al
+        call    .find
+        jc      .subs
+        mov     byte [dirhead], 1       ; the header with the first entry
+        call    .entries                ; /A lets through
+        mov     byte [dirhead], 0
+        cmp     word [count], 0
+        je      .subs
+        mov     si, count
+        mov     di, gcount
+        lodsw
+        add     [di], ax
+        lodsw
+        add     [di + 2], ax
+        lodsw
+        adc     [di + 4], ax
+        test    byte [sw], S_BARE
+        jnz     .subs
+        call    .counts
+.subs:  pop     di
+        push    di
+        mov     byte [di], 0            ; none visited yet
+.sub:   pop     cx                      ; the next one by name: the least
+        push    cx                      ; after the last visited (behind
+        sub     cx, path1               ; this one's name in path1)
+        mov     si, path1
+        mov     di, path2
+        rep     movsb
+        mov     si, m_all
+        call    strcpy
+        mov     byte [sbest], 0
+        mov     dx, path2
+        mov     cx, 0x10                ; not into hidden ones, as MS-DOS
+        call    dirfind
+        jc      .picked
+.cand:  cmp     byte [dta + 30], '.'
+        je      .other
+        test    byte [dta + 21], 0x10
+        jz      .other
+        pop     di
+        push    di
+        mov     si, dta + 30
+        call    namecmp
+        jbe     .other
+        mov     di, sbest
+        cmp     byte [di], 0
+        je      .take
+        mov     si, dta + 30
+        call    namecmp
+        jae     .other
+.take:  mov     si, dta + 30
+        mov     di, sbest
+        call    strcpy
+.other: mov     ah, 0x4F
+        int     0x21
+        jnc     .cand
+.picked:
+        pop     di
+        cmp     byte [sbest], 0
+        je      .wdone
+        push    di
+        mov     si, sbest
+        call    strcpy
+        mov     ax, '\'
+        stosw
+        call    .walk
+        jmp     .sub
+.wdone: mov     byte [di], 0
+        ret
+
+.counts:
+        mov     ax, [count]
+        xor     dx, dx
+        mov     cl, 9
+        call    putnum
+        mov     si, m_files
+        call    puts
+        mov     ax, [total]
+        mov     dx, [total + 2]
+        mov     cl, 10
+        call    putnum
+        mov     si, m_bytes
+        jmp     puts
+
+.entries:
+        call    .entry
+        mov     ah, 0x4F
+        int     0x21
+        jnc     .entries
+        cmp     byte [cols], 0
+        je      .ret
+        mov     byte [cols], 0
+        jmp     .newline
+
+.head:  mov     si, path1               ; directory part, made complete
+        mov     di, path2
+        call    strcpy
+        mov     si, path2
+        call    filepart
+        mov     word [si], 'X'
+        mov     si, path2               ; as seen, not resolved as AH=60h
+        mov     di, temp                ; would do SUBST and JOIN
+        mov     ax, 0x4C44
+        mov     bx, 4
+        int     0x2F
+        mov     si, temp
+        call    filepart
+        mov     byte [si], 0
+        cmp     si, temp + 3
+        jbe     .root
+        mov     byte [si - 1], 0
+.root:  mov     byte [lines], 1         ; bare: one less, as MS-DOS
+        test    byte [sw], S_BARE
+        jnz     .nohead
+        mov     si, m_dirof
+        test    byte [sw], S_SUB        ; /S: a line before, no blank, as
+        jz      .head1                  ; MS-DOS 5
+        call    .newline
+        inc     si
+.head1: call    puts
+        mov     si, temp
+        call    puts
+        call    .newline
+        call    .newline
+        mov     byte [lines], 5         ; with the label and serial number
+.nohead:
+        ret
+
 .find:  mov     cx, 0x10
         test    byte [sw], S_ALL
         jz      .normal
@@ -1017,11 +1153,19 @@ cmd_dir:
         and     al, [amask]
         cmp     al, [awant]
         jne     .ret
+        cmp     byte [dirhead], 0
+        je      .headed
+        mov     byte [dirhead], 0
+        call    .head
+.headed:
         inc     word [count]
+        test    byte [dta + 21], 0x10   ; a directory's size is not counted:
+        jnz     .counted                ; a CD's have one (MSCDEX)
         mov     ax, [dta + 26]
         add     [total], ax
         mov     ax, [dta + 28]
         adc     [total + 2], ax
+.counted:
         test    byte [sw], S_WIDE
         jnz     .wide
         test    byte [sw], S_BARE
@@ -1029,7 +1173,16 @@ cmd_dir:
         mov     si, dta + 30
         cmp     byte [si], '.'
         je      .ret
+        test    byte [sw], S_SUB        ; /S: with the directory, as MS-DOS
+        jz      .bname
+        mov     si, temp
         call    puts
+        mov     al, '\'
+        cmp     byte [temp + 3], 0      ; "B:\" has its backslash
+        je      .broot
+        call    putc
+.broot: mov     si, dta + 30
+.bname: call    puts
         jmp     .newline
 .full:  mov     si, dta + 30
         mov     cx, 9
