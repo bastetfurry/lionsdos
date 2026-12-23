@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """The live demo: one web page with LionsDOS and all its tools on an emulated
-IBM XT (4.77 MHz 8088, 640 KB, VGA, AdLib, mouse, a 40 MB hard disk). The
-player can put diskette images of their own into drive A:.
+IBM XT (4.77 MHz 8088, 640 KB, VGA, AdLib, mouse, a 40 MB hard disk), and
+Paku Paku (web/games/pakupaku, public domain, by Jason M. Knight) to play.
+The player can put diskette images of their own into drive A:.
 
     tools/mkdemo.py -o build/demo/index.html
 
@@ -30,7 +31,8 @@ ECHO   DIR C:\DOS /W     what there is
 ECHO   MEM /V            what is in memory
 ECHO   EDIT NOTES.TXT    the editor, used like nano: Ctrl+G shows its keys
 ECHO   LESS C:\DOS\README.TXT
-{luatip}ECHO.
+{luatip}ECHO   PAKU              Paku Paku by Jason M. Knight: arrows, Esc ends it
+ECHO.
 ECHO Your own diskette images (.IMG) go into drive A: with the button under
 ECHO the screen. What you write on C: stays in this browser.
 ECHO.
@@ -52,6 +54,8 @@ def folder(where):
     readme = (ROOT / "README.md").read_text().replace("\r\n", "\n").replace("\n", "\r\n")
     (dos / "README.TXT").write_bytes(readme.encode("cp437", "replace"))
     shutil.copy(mkweb.MOUSE, where / "CTMOUSE.EXE")
+    shutil.copytree(ROOT / "web/games/pakupaku", where / "PAKU")
+    (where / "PAKU.BAT").write_bytes(b"@ECHO OFF\r\nCD \\PAKU\r\nPAKU %1 %2\r\nCD \\\r\n")
     lua = (B / "lua.exe").exists()
     text = AUTOEXEC.format(lua="SET EXECUTEWITH=LUA,C:\\DOS\\LUA.EXE\n" if lua else "",
                            luatip="ECHO   LUA               the Lua language, Ctrl+Z and Enter ends it\n"

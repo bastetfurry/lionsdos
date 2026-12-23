@@ -98,9 +98,11 @@ Reports from real hardware are very welcome, working or not.
 
 The quickest way is the [live demo](https://bastetfurry.github.io/lionsdos/):
 LionsDOS with all its tools on an emulated XT with VGA and a 40 MB hard disk,
-in the browser. Diskette images of your own go into drive A:, and what is
-written on them can be downloaded again. GitHub builds the page after every
-push (`make demo`).
+in the browser, with Paku Paku to play. Diskette images of your own go into
+drive A:, and what is written on them can be downloaded again. A second page
+runs [Doom](https://bastetfurry.github.io/lionsdos/doom/), a DOS/4GW
+program, on a 32-bit PC emulated by [v86](https://github.com/copy/v86).
+GitHub builds both after every push (`make demo`, `make doom`).
 
 Ready-made diskette images of 360 KB, 720 KB, 1.2 MB and 1.44 MB are on the
 [releases page](https://github.com/bastetfurry/lionsdos/releases). GitHub

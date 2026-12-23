@@ -212,6 +212,30 @@ web: all $(B)/web/xtweb.js $(CTMOUSE)
 demo: all $(B)/web/xtweb.js $(CTMOUSE) $(B)/keyboard.sys
 	python3 tools/mkdemo.py -o $(B)/demo/index.html
 
+# The second demo, build/demo/doom/: Doom 1.9 shareware and its DOS/4GW on
+# LionsDOS with XMS.KMD and DOS=HIGH, on a 32-bit PC emulated by v86
+# (BSD-2-Clause, with SeaBIOS and VGABIOS: LGPL). Both are fetched and checked.
+V86 := .emu/v86
+V86_VERSION := 0.5.494
+V86_COMMIT := 3d290f2fcdde31e41a70374fc87fc6ba19bc6849
+$(V86)/libv86.js:
+	mkdir -p $(V86)
+	curl -sfL -o $(V86)/v86.tgz https://registry.npmjs.org/v86/-/v86-$(V86_VERSION).tgz
+	for f in seabios.bin vgabios.bin; do \
+	  curl -sfL -o $(V86)/$$f https://raw.githubusercontent.com/copy/v86/$(V86_COMMIT)/bios/$$f || exit 1; done
+	cd $(V86) && sha256sum -c $(CURDIR)/web/v86.sha256
+	tar xzf $(V86)/v86.tgz -C $(V86) --strip-components=1 package/LICENSE package/build/libv86.js package/build/v86.wasm
+	mv $(V86)/build/* $(V86)/ && rmdir $(V86)/build
+DOOM := .emu/doom19s.zip
+$(DOOM):
+	mkdir -p .emu
+	curl -sfL -o $@.part https://youfailit.net/pub/idgames/idstuff/doom/doom19s.zip || \
+	  curl -sfL -o $@.part https://ftpmirror1.infania.net/pub/idgames/idstuff/doom/doom19s.zip
+	echo "cacf0142b31ca1af00796b4a0339e07992ac5f21bc3f81e7532fe1b5e1b486e6  $@.part" | sha256sum -c
+	mv $@.part $@
+doom: all $(V86)/libv86.js $(DOOM) $(CTMOUSE) $(B)/keyboard.sys
+	python3 tools/mkdoom.py -o $(B)/demo/doom
+
 # Distribution disks: 360k, 720k, 1200k, 1440k [SOURCE=where the source is]
 # A diskette that tests EMSDISK.SYS with an EMS board's EMM, for 86Box or a
 # real PC: EMM="LTEMM.EXE /p:D000" FORMAT=720 (or EMM="LTEMS.KMD /P:D000", ours),
@@ -229,4 +253,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: emstest-disk all test run emu web demo dist test-web clean trace lua FORCE
+.PHONY: emstest-disk all test run emu web demo doom dist test-web clean trace lua FORCE

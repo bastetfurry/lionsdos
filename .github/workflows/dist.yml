@@ -102,6 +102,7 @@ jobs:
       - name: Build
         run: |
           make demo
+          make doom
           touch build/demo/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
