@@ -371,7 +371,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
       (init, IOCTL input and output, read long, seek, the audio calls),
       ATAPI packets in PIO on the primary and secondary IDE ports, the
       first drive found or the one asked for. Tested under MSCDEX against
-      the vendor's driver.
+      the vendor's driver. *Done*, with `ATA8086.KMD` for an 8086
+      ([MODULES.md](MODULES.md)).
    3. `CDEX.KMD`: our MSCDEX, on the redirector: ISO 9660 (perhaps High
       Sierra), the INT 2Fh AX=15xxh calls programs use (drives, the
       volume's files, absolute sectors, device requests). Side by side with

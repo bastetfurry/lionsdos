@@ -19,7 +19,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "xms.kmd", "emm386.kmd", "ltems.kmd", "dosmgrtb.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
+         "xms.kmd", "emm386.kmd", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
 TOOLS = ["less.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
@@ -64,6 +64,8 @@ On this disk
                 LTEMM.EXE: MODULE=LTEMS.KMD (ours)
   DOSMGRTB.KMD  what a DOS 5 tells 32-bit GUIs such as Windows 3.0 in 386
                 enhanced mode about itself: MODULE=DOSMGRTB.KMD (ours)
+  ATAPI.KMD     an IDE CD-ROM drive for MSCDEX, in place of a vendor's
+                driver: MODULE=ATAPI.KMD (ours; ATA8086.KMD on an 8086)
   EMSDISK.SYS   a RAM disk in EMS (expanded memory), the rest of it stays
                 free for programs: DEVICE=EMSDISK.SYS 512 (KB; ours)
   LOADMOD.COM   load, list and unload kernel modules (ours)

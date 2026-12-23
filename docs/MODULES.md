@@ -10,9 +10,11 @@ place of its `LTEMM.EXE` ([modules/ltems.asm](../modules/ltems.asm)), and
 programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
 ([modules/dosmgrtb.asm](../modules/dosmgrtb.asm), below), and
 `EMM386.KMD`, upper memory and EMS on a 386, in place of `EMM386.EXE`
-([modules/emm386.asm](../modules/emm386.asm), below).
-Planned: a console on a VESA screen (`SVGA.KMD`), CD-ROM drives without a
-vendor's driver and MSCDEX (`ATAPI.KMD` and `CDEX.KMD`), long file names.
+([modules/emm386.asm](../modules/emm386.asm), below), and
+`ATAPI.KMD` and `ATA8086.KMD`, an IDE CD-ROM drive for MSCDEX, in place of
+a vendor's driver ([modules/atapi.asm](../modules/atapi.asm), below).
+Planned: a console on a VESA screen (`SVGA.KMD`), our own MSCDEX
+(`CDEX.KMD`), long file names.
 
     MODULE=file [arguments]             in CONFIG.SYS, among the drivers
 
@@ -218,7 +220,42 @@ before it, or in protected mode already.
 The kernel's own console is CON with the fast-output bit: characters go
 through INT 29h. A console module that takes INT 29h over gets them all.
 
+## ATAPI.KMD and ATA8086.KMD
+
+An IDE (ATAPI) CD-ROM drive as the device MSCDEX asks for, in place of a
+vendor's driver such as `OAKCDROM.SYS`:
+
+    MODULE=ATAPI.KMD [/D:name] [/P:n]
+    MSCDEX /D:MSCD001                   in AUTOEXEC.BAT
+
+`/D:` is the device's name, `MSCD001` without it; MSCDEX's `/D:` names the
+same. `/P:` picks the drive: 0 primary master, 1 primary slave, 2 secondary
+master, 3 secondary slave. Without it, the first CD-ROM drive in that order
+(IDENTIFY PACKET DEVICE, which hard disks refuse).
+
+The device does what the CD-ROM driver specification of Microsoft's CD-ROM
+Extensions asks: IOCTL input and output (the device's address, the head's
+place, the device's status, sector and volume size, disc changed, the audio
+disc's and tracks' data, the Q channel, the audio status; eject, lock,
+close the tray), read long in cooked sectors of 2048 bytes (raw sectors are
+refused), seek and prefetch, play, stop and resume audio. The drive gets
+ATAPI packets in PIO, polled, with the BIOS clock for timeouts.
+
+`ATAPI.KMD` needs a 186 or later (it reads the drive with `REP INSW`) and
+keeps 1554 bytes. `ATA8086.KMD` is the same assembled for an 8086, with
+the word loop instead; it keeps 1573 bytes. On an 8086, `ATAPI.KMD` says
+so and loads nothing. Neither can be unloaded: MSCDEX keeps its address.
+
+Tested (tests/test_redir.py) in QEMU, its IDE CD-ROM on the secondary
+master: MSCDEX on either module on LionsDOS prints the same as on
+`OAKCDROM.SYS` on MS-DOS 5, and files copied from the CD are the CD's.
+Reading 16 MB through MSCDEX in QEMU took 9.9 s with either module,
+10.2 s with `OAKCDROM.SYS` on LionsDOS and 10.5 s on MS-DOS 5. (QEMU
+charges by port access, so the loop costs nothing extra there; on a real
+machine `REP INSW` is the faster one.) QEMU plays no
+audio, so the audio calls are untested; the Q channel gives track and
+index in BCD.
+
 ## Next
 
-- `ATAPI.KMD`, a CD-ROM drive for MSCDEX, then `CDEX.KMD`, our MSCDEX, on
-  the redirector ([PLAN.md](PLAN.md)).
+- `CDEX.KMD`: our MSCDEX, on the redirector ([PLAN.md](PLAN.md)).
