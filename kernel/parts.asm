@@ -248,8 +248,10 @@ busy:   push    ax
 ;      MS-DOS's DIR shows it (AH=60h resolves them). Carry and AX on failure
 ;   5  ES:DI = the kernel's pointer to the first kernel module (MODULES.md),
 ;      0:0 for none. LOADMOD and MODULE= link and unlink them
+;   6  ES:DI = the table a DOS 5 gives Windows 3.0's DOS manager (data.asm),
+;      for DOSMGRTB.KMD
 lionsfn:
-        cmp     bx, 5
+        cmp     bx, 6
         ja      .iret
         push    ds
         push    es
@@ -294,7 +296,7 @@ lionsfn:
         pop     ds
 .iret:  iret
 .calls: dw      .check, .rescan, .forget, .info, .seen
-        dw      .modules
+        dw      .modules, .dosmgr
 
 .seen:  push    di
         call    .caller
@@ -318,9 +320,11 @@ lionsfn:
         or      al, al
         jnz     .copy
         ret
+.dosmgr: mov     di, dosmgr_tab
+        jmp     short .give
 .modules:
         mov     di, mod_head
-        call    .caller                 ; ES for the caller: on its stack
+.give:  call    .caller                 ; ES for the caller: on its stack
         mov     [es:bp + 2], ds
         ret
 .caller:                                ; ES:BP = the caller's stack

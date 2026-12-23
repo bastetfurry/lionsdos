@@ -104,6 +104,32 @@ fn_switchar:                            ; 37
         mov     byte [bp + R.ax], 0
         ret
 
+; 5E00h and 5E01h: get and set the machine name. Kept by DOS itself, as in
+; MS-DOS: without a network, 5E00h still answers (no name), and a program
+; such as Windows 3.0's Setup that gets an error takes it for a network.
+fn_mname:
+        cmp     al, 1
+        ja      fn_invalid
+        mov     si, mname
+        mov     di, dx                  ; ES = the caller's DS
+        je      .set
+        mov     cx, 8
+        rep     movsw
+        mov     ax, [mname_cx]
+        mov     [bp + R.cx], ax
+        jmp     short .ok
+.set:   mov     [mname_cx], cx
+        push    es
+        pop     ds
+        mov     es, [cs:dosds]
+        xchg    si, di
+        mov     cx, 15
+        rep     movsb
+        push    es
+        pop     ds
+.ok:    xor     ax, ax
+        jmp     ok_ax
+
 fn_country:                             ; 38
         cmp     dx, 0xFFFF
         je      .set
@@ -553,8 +579,22 @@ fn_parse:
 
 int2f_entry:                            ; only our own calls
         cmp     ax, 0x4C44
-        jne     .hma
+        jne     .redir
         jmp     lionsfn
+.redir: cmp     ah, 0x11                ; no network redirector, as MS-DOS's
+        jne     .dos                    ; own answers: 1100h not installed,
+        or      al, al                  ; others invalid with CF (Windows 3.0's
+        jz      iret_entry              ; Setup takes an unchanged AX and no
+        mov     ax, 1                   ; carry for a network)
+        push    bp
+        mov     bp, sp
+        or      byte [bp + 6], 1
+        pop     bp
+        iret
+.dos:   cmp     ax, 0x1200              ; DOS is installed
+        jne     .hma
+        mov     al, 0xFF
+        iret
 ; AX=4A01h: BX = bytes free in the HMA, ES:DI = where; 4A02h: BX of them,
 ; ES:DI = where, DI = FFFFh if they are not there. As MS-DOS 5 has it with
 ; DOS=HIGH, and already while the code waits for HIMEM: HIMEM puts its own

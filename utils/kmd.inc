@@ -45,3 +45,5 @@ endstruc
 ; INT 2Fh AX=4C44h, BX = this: ES:DI = the kernel's pointer to the first
 ; module (kernel/parts.asm)
 KM_LIST         equ     5
+; and this: ES:DI = the table for Windows 3.0's DOS manager (DOSMGRTB.KMD)
+KM_DOSMGR       equ     6

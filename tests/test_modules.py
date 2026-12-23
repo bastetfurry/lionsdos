@@ -133,5 +133,43 @@ class Modules(unittest.TestCase):
         self.assertEqual(out, ["This DOS has no kernel modules", "EL"])
 
 
+class DosMgr(unittest.TestCase):
+    """DOSMGRTB.KMD answers Windows 3.0's DOS manager (INT 2Fh AX=1607h
+    BX=0015h, tests/progs/dosmgr.asm) as MS-DOS 5 does; without it nobody
+    answers, as under DR DOS 6."""
+    def probe(self, boot):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            return reference.run(boot(tmp), work, ["a:dosmgr", "a:loadmod a:dosmgrtb", "a:dosmgr",
+                                                   "a:loadmod /u dosmgrtb", "a:dosmgr"])
+
+    def test_module(self):
+        files = [B / "dosmgr.com", B / "dosmgrtb.kmd", B / "loadmod.com"]
+        out = self.probe(lambda tmp: reference.lionsdos(tmp, files))
+        self.assertEqual(out[0].splitlines()[0], "query: 1607 0000")
+        self.assertEqual(out[1], "DOSMGRTB loaded")
+        self.assertEqual(out[3], "DOSMGRTB unloaded")
+        self.assertEqual(out[4], out[0])
+        self.assertTrue(out[2].startswith("query: 1607 0001 start: yes table: yes 0005 yes\n"), out[2])
+        if MSDOS5.exists():
+            ms = self.probe(lambda tmp: reference.msdos(tmp, [B / "dosmgr.com"]))
+            self.assertEqual(out[2], ms[0])
+
+    def test_config(self):
+        """MODULE= in CONFIG.SYS, as SETUP writes it on a 386."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "CONFIG.SYS").write_bytes(b"MODULE=A:\\DOSMGRTB.KMD\r\n")
+            work = tmp / "work.img"
+            disk(work)
+            out = reference.run(reference.lionsdos(tmp, [B / "dosmgr.com", B / "dosmgrtb.kmd",
+                                                         B / "loadmod.com", tmp / "CONFIG.SYS"]),
+                                work, ["a:dosmgr", "a:loadmod"])
+        self.assertTrue(out[0].startswith("query: 1607 0001 start: yes table: yes 0005 yes\n"), out[0])
+        self.assertRegex(out[1], r"\nDOSMGRTB  [0-9A-F]{4}    \d+$")
+
+
 if __name__ == "__main__":
     unittest.main()

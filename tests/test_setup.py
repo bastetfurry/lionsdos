@@ -70,7 +70,8 @@ class Setup(unittest.TestCase):
     def test_empty(self):
         """An empty disk: one partition of all of it, formatted, LionsDOS on
         it with its files in C:\\DOS, and it starts: with XMS and DOS=HIGH,
-        as the PC has extended memory."""
+        as the PC has extended memory, and DOSMGRTB for Windows, as it is a
+        386 or later."""
         self.empty()
         screen = setup(self.hd, [("one for LionsDOS (Y/N)?", "y"),
                                  ("Proceed with Format (Y/N)?", "y")])
@@ -81,7 +82,8 @@ class Setup(unittest.TestCase):
         self.assertEqual(files(self.hd, "::DOS"), sorted(
             f.upper() for f in mkdist.FILES if f not in ("lionsdos.sys", "setup.com")))
         self.assertEqual(text(self.hd, "CONFIG.SYS"),
-                         "MODULE=C:\\DOS\\XMS.KMD\nDOS=HIGH\nFILES=30\nBUFFERS=20\n")
+                         "MODULE=C:\\DOS\\DOSMGRTB.KMD\nMODULE=C:\\DOS\\XMS.KMD\nDOS=HIGH\n"
+                         "FILES=30\nBUFFERS=20\n")
         self.assertEqual(text(self.hd, "AUTOEXEC.BAT"), "@ECHO OFF\nPROMPT $P$G\nPATH C:\\DOS\n")
         with VM(str(self.hd), hd=True) as vm:
             vm.wait_for("C:\\>", 30)

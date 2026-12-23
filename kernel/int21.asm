@@ -211,7 +211,7 @@ functions:
         dw fn_none,     fn_none,    fn_lol,     fn_none         ; 50
         dw fn_getver,   fn_mkpsp,   fn_rename,  fn_fdate
         dw fn_strategy, fn_exterr,  fn_temp,    fn_mknew
-        dw fn_invalid,  fn_sda,     fn_invalid, fn_invalid
+        dw fn_invalid,  fn_sda,     fn_mname,   fn_invalid
         dw fn_truename, fn_none,    fn_none,    fn_dbcs         ; 60
         dw fn_none,     fn_nls,     fn_codepage, fn_sethandles
         dw fn_commit,   fn_media,   fn_invalid, fn_none

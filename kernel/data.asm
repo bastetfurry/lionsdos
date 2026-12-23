@@ -90,6 +90,18 @@ mod_head:       dd 0                    ; the first kernel module (MODULES.md)
         driver dev_com3,  dev_com4,  0x8000, 'COM3    ', 0x22
         driver dev_com4,  0xFFFF,    0x8000, 'COM4    ', 0x32
 
+mname:          db '               ', 0 ; AH=5Eh: the machine name, and
+mname_cx:       dw 0                    ; CH = defined, CL = its NetBIOS number
+; Windows 3.0's DOS manager (WIN386's DOSMGR) asks a DOS 5 for this table:
+; INT 2Fh AX=1607h BX=0015h, answered by DOSMGRTB.KMD, which finds it with
+; INT 2Fh AX=4C44h BX=6. Offsets in this segment. MS-DOS 5 keeps the
+; caller's DS and BX in the first two; WIN386 only looks for MS-DOS's code
+; that writes them, and not when the module says the patches are in place
+dosmgr_tab:     db 5, 0                 ; DOS version
+                dw dm_save, dm_save + 2, indos, dm_user, dm_crit
+dm_save:        dw 0, 0
+dm_user:        dw 0                    ; the machine number, one per VM
+dm_crit:        dw 0                    ; the critical sections to patch: none
 bufinfo:        dw 0, 0, 0, 0, 0, 0
 fcb_table:      dw 0xFFFF, 0xFFFF, 0
 nlsinfo:        db 1                    ; AH=65h AL=01: what follows,

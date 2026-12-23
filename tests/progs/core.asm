@@ -60,6 +60,36 @@ start:  mov     sp, stack_top
         call    nls
         DOS     0x1900
         SHOW    'drive', al
+
+        ; ---- no network: the machine name and the redirector's answers
+        jmp     short .names
+.mname: times 16 db 0xAA
+.mnew:  db      'LIONS          ', 0
+.names: mov     dx, .mname
+        DOS     0x5E00
+        mov     bx, [.mname]
+        mov     si, [.mname + 14]
+        SHOW    'machine name', ax, cx, bx, si, cf
+        mov     cx, 0x0107
+        mov     dx, .mnew
+        DOS     0x5E01
+        SHOW    'set machine name', ax, cf
+        mov     dx, .mname
+        DOS     0x5E00
+        mov     bx, [.mname]
+        SHOW    'machine name', ax, cx, bx, cf
+        DOS     0x5E02
+        SHOW    'printer setup', ax, cf
+        mov     ax, 0x1100
+        int     0x2F
+        SHOW    'redirector', ax
+        mov     ax, 0x1130
+        int     0x2F
+        SHOW    'redirector 1130', ax, cf
+        mov     ax, 0x1200
+        int     0x2F
+        xor     ah, ah
+        SHOW    'dos installed', ax
         mov     ah, 0x62
         int     0x21
         mov     ax, ds
@@ -601,6 +631,82 @@ start:  mov     sp, stack_top
         int     0x21
         mov     ah, 0
         SHOW    '  scan code', ax
+
+        ; ---- AH=55h: a copy of the current PSP (Windows 3.0 reads its
+        ; tasks' environment through such), with the fields of a new one
+        mov     bx, 0x20
+        mov     ah, 0x48
+        int     0x21
+        SHOW    'alloc for psp', cf
+        mov     [childseg], ax
+        mov     dx, ax
+        mov     si, ax
+        add     si, 0x20
+        mov     ah, 0x55
+        int     0x21
+        mov     ah, 0x51
+        int     0x21
+        sub     bx, [childseg]
+        SHOW    '55 current', bx
+        mov     bx, cs
+        mov     ah, 0x50
+        int     0x21
+        mov     es, [childseg]
+        mov     ax, [es:0x2C]
+        sub     ax, [0x2C]
+        mov     bx, [es:0x16]
+        mov     cx, cs
+        sub     bx, cx
+        mov     cx, [es:0x02]
+        sub     cx, [childseg]
+        SHOW    '55 env parent top', ax, bx, cx
+        mov     ax, [es:0x5C]
+        sub     ax, [0x5C]
+        mov     bx, [es:0x80]
+        sub     bx, [0x80]
+        mov     cx, [es:0x32]
+        mov     dx, [es:0x34]
+        SHOW    '55 fcb tail jft', ax, bx, cx, dx
+        mov     ax, [es:0x36]
+        mov     bx, es
+        sub     ax, bx
+        mov     bx, [es:0x38]
+        mov     cx, [es:0x40]
+        mov     dx, [es:0x50]
+        SHOW    '55 jftseg prev version int21', ax, bx, cx, dx
+        mov     bx, es                  ; its handles hold references:
+        mov     ah, 0x50                ; close them through it
+        int     0x21
+        xor     bx, bx
+.close: mov     ah, 0x3E
+        int     0x21
+        inc     bx
+        cmp     bx, 20
+        jb      .close
+        mov     bx, cs
+        mov     ah, 0x50
+        int     0x21
+        mov     es, [childseg]
+        mov     ah, 0x49
+        int     0x21
+        SHOW    'free psp', cf
+
+        ; ---- the file tables: the first in DOS's segment, the last in
+        ; one of its own (Windows 3.0's WIN386 counts on it)
+        mov     ah, 0x52
+        int     0x21
+        mov     dx, es
+        les     di, [es:bx + 4]
+        mov     ax, es
+        sub     ax, dx
+        les     di, [es:di]
+        mov     bx, es
+        sub     bx, dx
+        neg     bx
+        sbb     bx, bx
+        neg     bx
+        mov     cx, [es:di]
+        SHOW    'sft chain', ax, bx, cx
         LOG     'END', 10
         mov     dx, m_end
         mov     ah, 9
@@ -848,6 +954,7 @@ ovl:    dw      0, 0
 m_text: db      'Tabs:', 9, 'a', 9, 'bc', 9, 'def', 8, 'X', 13, 10, '$'
 m_raw:  db      'raw', 9, 'y', 13, 10, 'z', 13
 m_end:  db      13, 10, 'TEST END$'
+childseg: dw     0
 line:   db      11, 0
         times   12 db 0
         align   16, db 0

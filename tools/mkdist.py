@@ -19,7 +19,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "xms.kmd", "ltems.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
+         "xms.kmd", "ltems.kmd", "dosmgrtb.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
 TOOLS = ["less.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
@@ -60,6 +60,8 @@ On this disk
                 CONFIG.SYS: MODULE=XMS.KMD (ours, MS-DOS has HIMEM.SYS)
   LTEMS.KMD     EMS 4.0 on a Lo-tech 2 MB EMS board, in place of its
                 LTEMM.EXE: MODULE=LTEMS.KMD (ours)
+  DOSMGRTB.KMD  what a DOS 5 tells 32-bit GUIs such as Windows 3.0 in 386
+                enhanced mode about itself: MODULE=DOSMGRTB.KMD (ours)
   EMSDISK.SYS   a RAM disk in EMS (expanded memory), the rest of it stays
                 free for programs: DEVICE=EMSDISK.SYS 512 (KB; ours)
   LOADMOD.COM   load, list and unload kernel modules (ours)

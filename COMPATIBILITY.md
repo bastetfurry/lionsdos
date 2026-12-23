@@ -80,7 +80,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 59 | extended error | **same** in the cases tested |
 | 5C | lock | **same** as MS-DOS without `SHARE`: an error |
 | 5D | internals | partly: AL=06h done, 0Ah (set extended error) and the rest missing |
-| 5E, 5F | network | missing |
+| 5E, 5F | network | 5E00h and 5E01h (machine name) **same** as MS-DOS 5 without a network: 5E00h answers "no name" (15 blanks) until 5E01h sets one; Windows 3.0's Setup takes an error there for a network. The rest: invalid function, as there |
 | 60 | full path name | **same**, a `\` at the end kept (`Z\` is `B:\Z\`), which MS-DOS 5's `XCOPY.EXE` relies on. Through `ASSIGN`, `SUBST` and `JOIN`, as MS-DOS 5: the true name |
 | 63 | double-byte characters | **same**: AL=00h the empty lead byte table with carry clear (without it MS-DOS 5's `XCOPY.EXE` reads a table from memory it never wrote), 01h and 02h the interim console flag |
 | 65, 66 | country tables, code page | **same** for the United States and code page 437: the upper case, file name, terminator, collating and DBCS tables are MS-DOS 5's, byte for byte; 6520h-6523h upper case and yes/no. Setting a code page fails, as on MS-DOS without `NLSFUNC`. MS-DOS 5's `SORT.EXE` needs them |
@@ -118,13 +118,17 @@ Sharing modes of AH=3Dh are accepted and not enforced, as on MS-DOS without
 | 25, 26 | 25 **same**; 26 done |
 | 28, 29 | done, SideKick uses 28 |
 | 2E | **same** as MS-DOS 5's, tested side by side: the primary `COMMAND.COM` (`/P`) runs the line at DS:SI (count, text, CR) as if typed, for a program it started; `SET` and `CD` change its environment and directory, a batch file runs to its end; `EXIT` does nothing; all registers are lost, AX = 0. Like MS-DOS, it needs the memory where `COMMAND.COM`'s transient part lies to be free; unlike MS-DOS, which loads over whatever is there, it then refuses with AX = FFFFh. **Extension:** BX = the errorlevel of what the line ran (0 for internal commands). **Different:** the caller's DTA and INT 22h-24h come back unchanged (MS-DOS 5 loses its INT 23h always and its DTA after some commands); called from a batch file, the line runs first and the batch file goes on afterwards (MS-DOS 5 runs the rest of the batch file first); a call while one runs gets AX = FFFFh (MS-DOS 5 returns to the wrong program); Ctrl-C stops only the batch files the line started. Uses 30 bytes of the caller's stack |
-| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h (DOS internals) missing |
+| 2F | AX=4C44h: LionsDOS's own calls (below); AX=B7xxh once `APPEND` is loaded. AX=4A01h and 4A02h, free space in the HMA, as MS-DOS 5 with `DOS=HIGH`: `HIMEM` puts its own code there then. AH=11h, the network redirector, as MS-DOS 5's own answer without one: 1100h not installed, everything else invalid function with carry (Windows 3.0's Setup takes an unchanged AX for a network). AX=1200h: AL=FFh. AX=1605h (Windows starts): nobody answers, MS-DOS 5 names its `WINA20.386` there. AX=1607h BX=0015h, for Windows 3.0's DOS manager: only with `DOSMGRTB.KMD` (MODULES.md), then **same** but for where DOS starts. Else nothing answers. **Same** as a bare MS-DOS 5 for SHARE, XMS, Windows, ANSI and CD-ROM; AH=12h's DOS internals missing |
 | CALL 5 | done, also with A20 on |
 
 ## Structures that programs look at
 
 PSP, memory control blocks, List of Lists, file table, current directories, drive
-parameters and swappable data area are laid out as in MS-DOS 5. Network and
+parameters and swappable data area are laid out as in MS-DOS 5. As in MS-DOS, the
+file table is two tables, the first in DOS's segment, the second in a segment of its
+own: Windows 3.0 walks the chain in DOS's segment without looking for its end.
+AH=55h makes a copy of the current PSP with the fields of a new one, as MS-DOS does;
+Windows reads its tasks' environment and `PATH` through such. Network and
 sharing fields are empty. The current directory structure (CDS) works as in MS-DOS:
 `SUBST` (flag 1000h, the root at its offset 4Fh) and `JOIN` (flag 2000h, the count of
 JOINed drives in the List of Lists at 34h) are set there, also by other programs.
@@ -151,10 +155,13 @@ INT 2Fh AX=4A00h can answer instead. The prompts come in the same order as on
 MS-DOS 5, and both diskettes end up the same, for `COPY`, `TYPE`, `REN` and `DIR`.
 The letter in use is kept at 0000:0504, as in MS-DOS.
 
-A diskette is trusted for 2 seconds after the last access; after that, as in
-MS-DOS, DOS reads it anew when nothing is waiting to be written to it, also a
-copy with the same serial number. The drive's change line is not used, so it
-works the same on an XT's drives, which have none.
+A drive with a change line (INT 13h AH=15h says so: 1.2 MB and 1.44 MB drives
+on an AT) is asked whether the diskette was changed, as MS-DOS does; Windows
+3.0's Setup reads the drive again and again while it waits for the next
+diskette, so a clock alone never notices the change. Without one, as on an
+XT, a diskette is trusted for 2 seconds after the last access. Either way, a
+changed or doubtful diskette is read anew when nothing is waiting to be
+written to it, also a copy with the same serial number, as in MS-DOS.
 
 ## CONFIG.SYS
 
@@ -286,6 +293,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | 3 | DL = drive: AL = BIOS disk (FF none, FE a loaded driver's), DX:CX = first sector, SI:DI = sectors |
 | 4 | DS:SI = a path: ES:DI = it complete as the program sees it, drive as named, `SUBST` and `JOIN` not resolved (AH=60h resolves them). `DIR` shows it, as MS-DOS 5's |
 | 5 | ES:DI = the kernel's pointer to the first kernel module (0:0 = none), see [MODULES.md](MODULES.md) |
+| 6 | ES:DI = the table for Windows 3.0's DOS manager, which `DOSMGRTB.KMD` passes on (MODULES.md) |
 
 ## Disks
 
@@ -380,6 +388,7 @@ Nothing here has been played or used for long.
 | SideKick 1.56 | pops up and calculates on the emulated XT. Not in QEMU, with MS-DOS 5 neither |
 | CuteMouse (8088 version) | loads, finds itself, unloads |
 | DESQview 2.25 | runs two programs with expanded memory (LTEMS) side by side on the emulated XT |
+| Windows 3.0 (German) | Setup from a directory with all diskettes' files, as under MS-DOS 5 (the same screens and files). `WIN /R`, `WIN /S` and `WIN /3` start, with DOS boxes, in QEMU; `WIN /3` (386 enhanced mode) needs `DOSMGRTB.KMD`, see MODULES.md. Setup asks for `HIMEM.SYS` and `EGA.SYS` on disk 5, where they are as `HIMEM.SY$` and `EGA.SY$` (in the English 360 KB set on disk 10): copies under the asked names help, under MS-DOS 5 too |
 | DESQview 1.03 | starts on the emulated XT. It needs a `PATH` variable, even an empty one: without one it overwrites its own code and shows nothing. The same under DR-DOS 6.0, which has none at the start; MS-DOS 5 and LionsDOS have one |
 
 Tried on QEMU and on MartyPC's XT, never on a real PC. Sound has been measured,

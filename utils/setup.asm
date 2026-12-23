@@ -9,8 +9,9 @@
 ;
 ; Then SYS C:, all the files of the diskette into C:\DOS, and CONFIG.SYS and
 ; AUTOEXEC.BAT where there are none (on a 286 or later with extended memory
-; CONFIG.SYS loads XMS.KMD and DOS=HIGH). Files already on C: stay, but for
-; those of the same name in C:\DOS.
+; CONFIG.SYS loads XMS.KMD and DOS=HIGH, on a 386 also DOSMGRTB.KMD for
+; Windows 3.0's 386 enhanced mode). Files already on C: stay, but for those
+; of the same name in C:\DOS.
         cpu     8086
         org     0x100
 
@@ -183,6 +184,9 @@ install:
         call    cpu286                  ; with extended memory: XMS too
         jc      .config
         mov     si, c_xms
+        call    cpu386                  ; and on a 386 what Windows needs
+        jc      .config
+        mov     si, c_dosmgr
 .config:
         call    newfile
         mov     si, c_auto
@@ -483,6 +487,24 @@ cpu286: pushf
 .no:    stc
         ret
 
+; After cpu286: a 386? Only it lets a program set IOPL and NT (bits 12-14
+; of FLAGS) in real mode. CF set if not.
+cpu386: pushf
+        pushf
+        pop     ax
+        or      ah, 0x70
+        push    ax
+        popf
+        pushf
+        pop     ax
+        popf
+        test    ah, 0x70
+        jnz     .yes
+        stc
+        ret
+.yes:   clc
+        ret
+
 ; SI to DI with its 0; DI on the 0
 copyz:  lodsb
         stosb
@@ -513,6 +535,7 @@ dosdir_end:     equ $ - 1
                 times 13 db 0           ; \ and the name, as it is copied
 n_config:       db 'C:\CONFIG.SYS', 0
 n_auto:         db 'C:\AUTOEXEC.BAT', 0
+c_dosmgr:       db 'MODULE=C:\DOS\DOSMGRTB.KMD', 13, 10
 c_xms:          db 'MODULE=C:\DOS\XMS.KMD', 13, 10
                 db 'DOS=HIGH', 13, 10
 c_config:       db 'FILES=30', 13, 10

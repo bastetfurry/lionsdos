@@ -5,7 +5,10 @@ want are loaded when wanted, instead of making the kernel bigger for
 everyone. There is `XMS.KMD`, extended memory and the HMA on a 286 or
 later, in place of `HIMEM.SYS` ([modules/xms.asm](modules/xms.asm)), and
 `LTEMS.KMD`, expanded memory (EMS 4.0) on a Lo-tech 2 MB EMS board, in
-place of its `LTEMM.EXE` ([modules/ltems.asm](modules/ltems.asm)).
+place of its `LTEMM.EXE` ([modules/ltems.asm](modules/ltems.asm)), and
+`DOSMGRTB.KMD`, for (pseudo-)32-bit protected mode systems that run DOS
+programs under them, such as Windows 3.0 in 386 enhanced mode
+([modules/dosmgrtb.asm](modules/dosmgrtb.asm), below).
 Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
 driver and MSCDEX (`CDROM.KMD`), long file names.
 
@@ -90,6 +93,32 @@ exit = 0.
 INT 2Fh AX=4C44h, BX = 5: ES:DI = the kernel's pointer to the first
 module's header (0:0 = none); each header leads to the next. Without it
 (MS-DOS) the call returns DI unchanged.
+
+BX = 6: ES:DI = the table for `DOSMGRTB.KMD` (below), in the kernel's data.
+
+## DOSMGRTB.KMD
+
+A system that runs DOS programs in virtual machines of a 386, such as
+Windows 3.0 in 386 enhanced mode, has to know where DOS keeps the state of
+the program it serves: which machine is in DOS, the registers DOS saved, and
+so on. Windows 3.0's DOS manager (DOSMGR in `WIN386.EXE`) knows the MS-DOS
+versions before it, and patches their code. A DOS that came later tells it
+instead, through INT 2Fh AX=1607h BX=0015h; MS-DOS 5 does. Nobody answers
+there in LionsDOS (nor in DR DOS 6), and DOSMGR then searches the kernel for
+MS-DOS's own instructions, finds none and stops: "unsupported DOS version".
+Standard mode (`WIN /S`) and real mode (`WIN /R`) don't need it.
+
+`DOSMGRTB.KMD` answers as MS-DOS 5 does: a table of where the kernel keeps
+these (in the kernel, 20 bytes, call 6 above), and that what DOSMGR would
+patch is in place. One difference: where DOS starts in memory, which
+MS-DOS 5 gives as 0 for 70h, is our kernel's segment; with 0 the DOS boxes
+stay black. It keeps 175 bytes. An XT has no
+use for it; `SETUP` puts it in `CONFIG.SYS` on a 386:
+
+    MODULE=C:\DOS\DOSMGRTB.KMD
+
+It costs nothing when not loaded; other graphical systems of the time that
+run DOS programs in a 386's virtual machines likely ask the same.
 
 The kernel's own console is CON with the fast-output bit: characters go
 through INT 29h. A console module that takes INT 29h over gets them all.

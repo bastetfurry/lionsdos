@@ -276,10 +276,16 @@ i_layout:
         mov     word [sft_table + 4], NFILES
         mov     al, [cs:i_files]
         mov     [nfiles], al
-        sub     al, NFILES
-        jz      .nomore
-        mov     [sft_table], di
-        mov     [sft_table + 2], ds
+        sub     al, NFILES              ; the rest, maybe none: a second table
+        mov     bx, di                  ; always, as in MS-DOS, and linked
+        mov     cl, 4                   ; through a segment of its own:
+        shr     bx, cl                  ; Windows 3.0's WIN386 follows the
+        mov     dx, ds                  ; tables in DOS's segment without
+        add     bx, dx                  ; looking for the end
+        mov     [sft_table + 2], bx
+        mov     bx, di
+        and     bx, 15
+        mov     [sft_table], bx
         lea     bx, [di + 6 - NFILES * SFT_size]
         mov     [sft2], bx
         mov     word [di], 0xFFFF
@@ -292,7 +298,6 @@ i_layout:
         mov     cx, ax
         xor     al, al
         rep     stosb
-.nomore:
         inc     di
         and     di, ~1
         mov     [bufs], di

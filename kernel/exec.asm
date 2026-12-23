@@ -183,6 +183,17 @@ makepsp:
         xor     ax, ax
         mov     cx, 128
         rep     stosw
+        mov     di, PSP.fcb1 + 1        ; blank file names
+        mov     al, ' '
+        mov     cx, 11
+        rep     stosb
+        mov     di, PSP.fcb2 + 1
+        mov     cx, 11
+        rep     stosb
+        mov     byte [es:PSP.tail + 1], 13
+; The fields every new PSP gets; ES = DX = the PSP, SI = its end.
+fillpsp:
+        xor     ax, ax
         mov     word [es:PSP.int20], 0x20CD
         mov     [es:PSP.top], si
         mov     byte [es:PSP.cpm], 0x9A ; CALL FAR that wraps to 0:00C0
@@ -205,14 +216,6 @@ makepsp:
         mov     word [es:PSP.version], 5
         mov     word [es:PSP.int21], 0x21CD
         mov     byte [es:PSP.int21 + 2], 0xCB
-        mov     di, PSP.fcb1 + 1        ; blank file names
-        mov     al, ' '
-        mov     cx, 11
-        rep     stosb
-        mov     di, PSP.fcb2 + 1
-        mov     cx, 11
-        rep     stosb
-        mov     byte [es:PSP.tail + 1], 13
         ; inherit handles
         xor     bx, bx
 .handle:
@@ -231,9 +234,19 @@ makepsp:
         jb      .handle
         ret
 
-fn_mkpsp:                               ; 55
-        push    dx
-        call    makepsp
+fn_mkpsp:                               ; 55: a copy of the current PSP, as
+        push    dx                      ; in MS-DOS: Windows 3.0 reads the
+        push    si                      ; environment and PATH of its tasks
+        push    ds                      ; through the PSPs it makes so
+        mov     es, dx
+        mov     ds, [cur_psp]
+        xor     si, si
+        xor     di, di
+        mov     cx, 128
+        rep     movsw
+        pop     ds
+        pop     si
+        call    fillpsp
         pop     word [cur_psp]
         ret
 

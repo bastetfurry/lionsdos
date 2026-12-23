@@ -386,9 +386,46 @@ drv_block:
 
 .media: ; 1 = same disk, 0 = cannot tell
         mov     byte [bx + REQ.media + 1], 1
-        cmp     byte [es:si + UNIT.bios], 0x80
+        mov     dl, [es:si + UNIT.bios]
+        cmp     dl, 0x80
         jae     .ok
-        call    disk_clock              ; no disk is swapped within 2 seconds
+        push    bx                      ; a drive with a change line says so,
+        push    dx                      ; as MS-DOS asks it: Windows 3.0's
+        push    si                      ; Setup reads the drive all the time
+        push    es                      ; while it asks for the next disk
+        push    ds
+        mov     ah, 0x15
+        int     0x13
+        pop     ds
+        pop     es
+        pop     si
+        pop     dx
+        push    dx
+        push    si
+        push    es
+        push    ds
+        mov     al, 0xFF                ; not known: by the clock
+        jc      .line
+        cmp     ah, 2
+        jne     .line
+        mov     ah, 0x16
+        int     0x13
+        mov     al, 1
+        jnc     .line                   ; not changed
+        mov     al, 0
+        cmp     ah, 6                   ; changed; else (no disk) by the clock
+        je      .line
+        mov     al, 0xFF
+.line:  pop     ds
+        pop     es
+        pop     si
+        pop     dx
+        pop     bx
+        cmp     al, 0xFF
+        je      .clock
+        mov     [bx + REQ.media + 1], al
+        jmp     short .ok
+.clock: call    disk_clock              ; no disk is swapped within 2 seconds
         sub     ax, [es:si + UNIT.ticks]
         cmp     ax, 36
         jb      .ok
