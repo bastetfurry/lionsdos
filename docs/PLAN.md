@@ -331,7 +331,31 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    Drivers: `ANSI.SYS` (*done*), `XMS.KMD` for HIMEM (*done*), `EMSDISK.SYS`
    for `RAMDRIVE /A` (*done*), `LTEMS.KMD`, EMS on a Lo-tech board (*done*),
    `DOSMGRTB.KMD` for Windows in 386 enhanced mode (*done*), then
-   `RAMDRIVE SMARTDRV EMM386 DRIVER PRINTER DISPLAY`.
+   `EMM386.KMD` (next, below), `RAMDRIVE SMARTDRV DRIVER PRINTER DISPLAY`.
+
+   `EMM386.KMD`, a V86 monitor as a module, needing `XMS.KMD` as EMM386
+   needs HIMEM. Its protected-mode part (GDT, IDT, TSS with the I/O bitmap,
+   page tables, fault handlers) lives in extended memory; below 1 MB only a
+   small part for INT 67h and switching. In this order:
+   1. Done: the monitor: into V86 mode and out again (`LOADMOD /U`,
+      for now in place of `EMM386 OFF`), interrupts reflected to real mode,
+      privileged instructions emulated, INT 15h AH=87h and A20 (the BIOS,
+      the keyboard controller, port 92h) done by the monitor, so that
+      `XMS.KMD` works on unchanged. See [MODULES.md](MODULES.md).
+   2. DMA: the DMA ports trapped and a buffer, once memory is remapped (a
+      diskette must not be written from the wrong place); VDS, INT 4Bh, for
+      bus-mastering drivers.
+   3. UMBs, as `NOEMS`: RAM mapped into the free parts of C000-EFFF, handed
+      to the kernel as `UMB=` is now.
+   4. EMS 4.0: LTEMS's INT 67h, split into a core and a back end (as
+      `xms.asm` and `xmscore.asm` are), with page tables as the back end.
+   5. VCPI, for DOS extenders: DOS/4GW, so Doom, tests it.
+   6. Windows in 386 enhanced mode with the monitor running (the handover on
+      INT 2Fh AX=1605h). Until then `EMM386 OFF` or no module.
+   References: MS-DOS 5's `EMM386.EXE` first, JEMM386 (v5.87) second; also
+   Ultima VII, which runs under no V86 monitor, for `OFF`. JEMM's source
+   (github.com/Baron-von-Riedesel/Jemm) is read to understand, never copied:
+   it is under the Artistic License 1.0, which the GPL does not take.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
    wanted (a packet driver interface, file sharing, then a `SHARE` of our own).
 

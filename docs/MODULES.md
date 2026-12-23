@@ -8,7 +8,9 @@ later, in place of `HIMEM.SYS` ([modules/xms.asm](../modules/xms.asm)), and
 place of its `LTEMM.EXE` ([modules/ltems.asm](../modules/ltems.asm)), and
 `DOSMGRTB.KMD`, for (pseudo-)32-bit protected mode systems that run DOS
 programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
-([modules/dosmgrtb.asm](../modules/dosmgrtb.asm), below).
+([modules/dosmgrtb.asm](../modules/dosmgrtb.asm), below), and
+`EMM386.KMD`, a 386's V86 mode for DOS, in place of `EMM386.EXE`
+([modules/emm386.asm](../modules/emm386.asm), below; its first step).
 Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
 driver and MSCDEX (`CDROM.KMD`), long file names.
 
@@ -121,6 +123,48 @@ use for it; `SETUP` puts it in `CONFIG.SYS` on a 386:
 
 It costs nothing when not loaded; other graphical systems of the time that
 run DOS programs in a 386's virtual machines likely ask the same.
+
+## EMM386.KMD
+
+In place of MS-DOS 5's `EMM386.EXE`, and like it needing an XMS driver
+before it, `XMS.KMD`:
+
+    MODULE=C:\DOS\XMS.KMD
+    MODULE=C:\DOS\EMM386.KMD
+
+Step 1 of [PLAN.md](PLAN.md) is done: the monitor alone. DOS and its
+programs run in V86 mode of the 386, as under `EMM386.EXE`; there is no EMS,
+no upper memory and no VCPI yet. Its protected-mode part (descriptor tables,
+the task with its I/O bitmap, the page tables, the handlers) lives in a
+32 KB block of extended memory, locked; below 1 MB stay 288 bytes, for
+INT 15h and the way back. In the monitor:
+
+- Interrupts and exceptions of V86 mode go on to the real-mode vectors, as
+  if there were no monitor: the BIOS, DOS and every handler a program
+  installs work on as they are. A division by zero ends in DOS's
+  "Divide overflow".
+- INT 15h AH=87h, the BIOS's move, which `XMS.KMD` uses: done by the
+  monitor, through two windows in its page tables. AH=89h (protected mode)
+  is refused, as `EMM386.EXE` does.
+- A20: the ports of the keyboard controller (60h, 64h) and port 92h are
+  trapped. A20 stays on, and the monitor gives the first 64 KB above 1 MB
+  the memory below it when a program switches it off: memory wraps as on an
+  8086. `XMS.KMD` answers as without the monitor, tested function by
+  function.
+- Reading CR0 (`MOV EAX, CR0`) works, it says protected mode; `SMSW` too.
+  `HLT` is passed over: the program goes on at once, as if an interrupt
+  had come. Other privileged instructions (`MOV CR3`, `LGDT`, ...) stop
+  the machine with a message in the top line, "EMM386: a program did what
+  V86 mode does not allow, exception 0D at segment:offset"; Enter restarts
+  it. In the BIOS (segment F000h) they restart it at once, for a BIOS
+  that restarts that way on Ctrl+Alt+Del.
+
+`LOADMOD /U EMM386` goes back to real mode and gives everything back, for a
+program that wants the processor for itself (`EMM386 OFF`). A DOS extender
+that finds V86 mode without VCPI says so and stops: Doom's DOS/4GW with
+"system software does not follow VCPI or DPMI specifications". On a 286 or
+an XT the module says it needs a 386 and loads nothing; the same without
+`XMS.KMD` before it, or in protected mode already.
 
 The kernel's own console is CON with the fast-output bit: characters go
 through INT 29h. A console module that takes INT 29h over gets them all.

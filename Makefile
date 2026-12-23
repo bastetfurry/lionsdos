@@ -53,6 +53,8 @@ $(B)/ltems.kmd: modules/ltems.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/dosmgrtb.kmd: modules/dosmgrtb.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/emm386.kmd: modules/emm386.asm utils/kmd.inc | $(B)
+	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -w-reloc-abs-dword -w-reloc-rel-dword -o $@ $<
 $(B)/keyboard.sys: tools/keyboard.py | $(B)
 	python3 tools/keyboard.py > $@
 $(B)/debug.com: utils/debug.asm utils/debugtab.inc
@@ -76,7 +78,7 @@ $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 $(B)/pam.sys: tests/progs/pam.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com: $(B)/%.com: tests/progs/%.asm | $(B)
+$(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd tools/mkimage.py
@@ -163,13 +165,14 @@ SUITES := tests/test_boot.py \
 	tests/test_share.py \
 	tests/test_umb.py \
 	tests/test_xms.py \
+	tests/test_emm386.py \
 	tests/test_ems.py \
 	tests/test_setup.py \
 	tests/test_lua.py
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
