@@ -240,6 +240,29 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 "Abort, Retry, Fail?". A batch file can then check a drive before using it,
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
+TODO: `/?`, in three steps (MS-DOS 5 has `/?` on all its commands; ours
+have none):
+
+- Without anything else, `/?` on a built-in command prints one line of what
+  it takes, from COMMAND.COM itself, as a reminder: `DIR [path] /W /P /B
+  /A:attr`. Only commands with arguments get one (not `CLS` or `VER`); some 30
+  such lines, perhaps 400 to 500 bytes of the transient part, which costs
+  programs no memory (see below). The external tools do the same with their
+  own line.
+- With the help file (`HELP.DAT`, say) somewhere along `PATH`, `/?` prints the
+  command's quick help from it instead, as long as MS-DOS 5's. COMMAND.COM
+  keeps the path where it found the file, so that the next `/?` opens it
+  without searching `PATH`; if that open fails (deleted, moved, another
+  diskette), it searches again. Where a page is in the file is not kept: the
+  file begins with an index (names and offsets, one sector), read each time,
+  so a newer file copied over the old one cannot give a wrong page. No
+  position on the disk is kept either: a changed diskette writes nothing, and
+  nothing would notice. The external tools read the same file, so their own
+  quick help moves out of them too.
+- `MAN command`, as on Linux: a full page with examples, from a separate
+  manual file kept small with light compression, shown with `LESS`. Both go
+  onto the 360 KB set's tools disk, next to `LESS.COM` and `LUA.EXE`.
+
 The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
 4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 605 KB on an XT
 ([MEMORYLAYOUT.md](MEMORYLAYOUT.md)). The rest sits
