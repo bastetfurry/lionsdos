@@ -202,9 +202,15 @@ $(B)/web/xtweb.js: web/src/lib.rs web/Cargo.toml web/Cargo.lock tests/xt/src/pc.
 	$(WASMENV) wasm-bindgen --target no-modules --no-typescript --out-dir $(B)/web .emu/target/wasm32-unknown-unknown/release/xtweb.wasm
 
 # make web GAME=folder [RUN="GAME.EXE /x"] [TITLE="My Game"] [CREDIT="by me"]
-#          [BARE=1 | TEMPLATE=my.html] [VGA=1] [MOUSE=1] [ANSI=1] [TURBO=1]
+#          [BARE=1 | TEMPLATE=my.html] [VGA=1] [MOUSE=1] [ANSI=1] [TURBO=1] [DISK=40]
 web: all $(B)/web/xtweb.js $(CTMOUSE)
-	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(ANSI),--ansi) $(if $(TURBO),--turbo) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
+	python3 tools/mkweb.py "$(GAME)" -o "$(B)/$(notdir $(GAME:/=)).html" $(if $(RUN),--run "$(RUN)") $(if $(TITLE),--title "$(TITLE)") $(if $(CREDIT),--credit "$(CREDIT)") $(if $(VGA),--vga) $(if $(MOUSE),--mouse) $(if $(ANSI),--ansi) $(if $(TURBO),--turbo) $(if $(DISK),--disk $(DISK)) $(if $(BARE),--bare) $(if $(TEMPLATE),--template "$(TEMPLATE)")
+
+# The live demo, build/demo/index.html: LionsDOS with all its tools on an XT
+# with VGA, mouse and a 40 MB disk; the player's own diskettes go into A:.
+# LUA.EXE is on it when it is built ("make lua").
+demo: all $(B)/web/xtweb.js $(CTMOUSE) $(B)/keyboard.sys
+	python3 tools/mkdemo.py -o $(B)/demo/index.html
 
 # Distribution disks: 360k, 720k, 1200k, 1440k [SOURCE=where the source is]
 # A diskette that tests EMSDISK.SYS with an EMS board's EMM, for 86Box or a
@@ -223,4 +229,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: emstest-disk all test run emu web dist test-web clean trace lua FORCE
+.PHONY: emstest-disk all test run emu web demo dist test-web clean trace lua FORCE

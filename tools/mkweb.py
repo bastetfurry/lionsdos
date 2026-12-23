@@ -20,6 +20,8 @@ VGA = ROMS / "VGA/BOCHS-VGABIOS.bin"
 MOUSE = ROOT / ".emu/ctmouse/ctmouse.exe"
 # cylinders, heads, sectors: 20, 68 and 136 MB; types that the emulator knows
 DISKS = (615, 4, 17), (1024, 8, 17), (1024, 16, 17)
+# --disk: one of these sizes in MB instead of the smallest that fits
+SIZES = {20: (615, 4, 17), 40: (977, 5, 17), 68: (1024, 8, 17), 136: (1024, 16, 17)}
 NAME = re.compile(r"[A-Z0-9!#$%&'()@^_`{}~-]{1,8}(\.[A-Z0-9!#$%&'()@^_`{}~-]{1,3})?")
 RUNNABLE = (".EXE", ".COM", ".BAT")
 
@@ -57,7 +59,7 @@ def start_command(files, run):
     return programs[0].rsplit(".", 1)[0]
 
 def page(folder, title, run=None, credit="", template=ROOT / "web/player.html",
-         vga=False, mouse=False, turbo=False, ansi=False):
+         vga=False, mouse=False, turbo=False, ansi=False, disk_mb=None):
     files = collect(folder)
     command = start_command(files, run)
     if mouse:                                   # with an own AUTOEXEC.BAT: up to that
@@ -81,11 +83,11 @@ def page(folder, title, run=None, credit="", template=ROOT / "web/player.html",
                   (ROOT / "build/command.com", "COMMAND.COM")]
         content = system + [(p, n) for n, p in files.items()]
         size = sum(-(-p.stat().st_size // 4096) * 4096 for p, _ in content)
-        for chs in DISKS:                       # leave 4 MB for saved games
+        for chs in [SIZES[disk_mb]] if disk_mb else DISKS:   # leave 4 MB for saved games
             if size + (4 << 20) < chs[0] * chs[1] * chs[2] * 512:
                 break
         else:
-            sys.exit(f"{size >> 20} MB do not fit on the biggest disk, 136 MB")
+            sys.exit(f"{size >> 20} MB do not fit on " + (f"{disk_mb} MB" if disk_mb else "the biggest disk, 136 MB"))
         # Saved games belong to exactly this disk, so packing the same files
         # again must give the same image: no clock, no random serial number.
         digest = hashlib.sha256()
@@ -127,6 +129,7 @@ if __name__ == "__main__":
     p.add_argument("--mouse", action="store_true", help="load the mouse driver CuteMouse")
     p.add_argument("--ansi", action="store_true", help="load ANSI.SYS for colours in texts and batch files")
     p.add_argument("--turbo", action="store_true", help="7.16 MHz instead of 4.77")
+    p.add_argument("--disk", type=int, choices=sorted(SIZES), help="hard disk size in MB; default: the smallest that fits")
     look = p.add_mutually_exclusive_group()
     look.add_argument("--bare", dest="template", action="store_const", const=ROOT / "web/bare.html",
                       help="a page with the screen and nothing else")
@@ -137,5 +140,5 @@ if __name__ == "__main__":
     if not a.folder.is_dir():
         sys.exit(f"{a.folder} is not a folder")
     a.out.write_text(page(a.folder, a.title or a.folder.resolve().name, a.run, a.credit, a.template,
-                          a.vga, a.mouse, a.turbo, a.ansi))
+                          a.vga, a.mouse, a.turbo, a.ansi, a.disk))
     print(f"{a.out}: {a.out.stat().st_size // 1024} KB")

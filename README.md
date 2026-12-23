@@ -77,7 +77,8 @@ Back to Claude.
 These were tried, though nothing has been used for long:
 
 - **Games:** Monkey Island 1, Loom, Commander Keen 1, Catacomb 3-D,
-  Paku Paku.
+  Paku Paku; Doom 1.9 (shareware) with DOS/4GW, installed from its own
+  installer, with and without `XMS.KMD`.
 - **Applications:** Norton Commander, Turbo Pascal 5.5, QBasic, WordStar 3.30,
   dBASE II, SideKick.
 - **Multitasking:** DESQview 1.03 and 2.25.
@@ -95,7 +96,17 @@ Reports from real hardware are very welcome, working or not.
 
 ## Trying it
 
-You need NASM, Python 3 and mtools; QEMU to run it.
+The quickest way is the [live demo](https://bastetfurry.github.io/lionsdos/):
+LionsDOS with all its tools on an emulated XT with VGA and a 40 MB hard disk,
+in the browser. Diskette images of your own go into drive A:, and what is
+written on them can be downloaded again. GitHub builds the page after every
+push (`make demo`).
+
+Ready-made diskette images of 360 KB, 720 KB, 1.2 MB and 1.44 MB are on the
+[releases page](https://github.com/bastetfurry/lionsdos/releases). GitHub
+builds them from this repository (`.github/workflows/dist.yml`).
+
+To build them yourself, you need NASM, Python 3 and mtools; QEMU to run it.
 
     make            # build/lionsdos.img, a 1.44 MB diskette that starts
     make run        # start it in QEMU

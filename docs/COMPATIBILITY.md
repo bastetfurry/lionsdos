@@ -419,6 +419,7 @@ Nothing here has been played or used for long.
 | Loom | up to the copy protection question; original installer works |
 | Monkey Island 1 | first screens; original installer works |
 | Paku Paku 1.6 | plays |
+| Doom 1.9 shareware | installs from its own `INSTALL.BAT` (DE-ICE, the self-extracting archive, SETUP) onto C:; its DOS/4GW runs the demos in QEMU (486, 16 MB) with and without `XMS.KMD` and `DOS=HIGH`. Quitting through the menu, twice, gives back all conventional and extended memory |
 | Norton Commander 4 | short sessions; its terminal opens, the serial line was not tried |
 | Norton Commander 3.0 (German) | installs onto C:; at the end it says C: cannot be started from, see below |
 | QBasic | short sessions |

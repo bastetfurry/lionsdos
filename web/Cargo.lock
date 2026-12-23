@@ -1594,6 +1594,7 @@ dependencies = [
 name = "xtweb"
 version = "0.1.0"
 dependencies = [
+ "fluxfox",
  "marty_common",
  "marty_core",
  "wasm-bindgen",

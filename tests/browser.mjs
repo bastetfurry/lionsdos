@@ -99,7 +99,7 @@ async function fox() {
   await send("session.subscribe", { events: ["log.entryAdded", "network.beforeRequestSent"], contexts: [context] });
   // WebDriver names the special keys by private characters
   const special = { Enter: "\uE007", ShiftLeft: "\uE008", Escape: "\uE00C", Space: " ", ArrowLeft: "\uE012",
-                    ArrowUp: "\uE013", ArrowRight: "\uE014", ArrowDown: "\uE015" };
+                    ArrowUp: "\uE013", ArrowRight: "\uE014", ArrowDown: "\uE015", Semicolon: ";", Period: "." };
   const act = (type, id, actions, more) => send("input.performActions", { context, actions: [{ type, id, actions, ...more }] });
   return {
     open: () => send("browsingContext.navigate", { context, url: address, wait: "complete" }),

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """tools/mkweb.py and the pages it makes, in headless Chromium and Firefox."""
-import json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import base64, gzip, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCREEN = ("Array.from({length:2000},(_,i)=>String.fromCharCode("
@@ -115,6 +115,32 @@ class Browser:
         self.assertGreater(after[0], before[0])
         self.assertGreater(after[1], before[1])
         self.assertEqual((before[2], after[2], down[2], up[2], rate), (0, 0, 1, 0, 48000))
+
+    def test_floppy(self):
+        """A diskette of the player's own in A:: read, written, kept over
+        Restart and Eject, given back with what was written; a file that is
+        no diskette is refused."""
+        img = self.tmp / "f.img"
+        img.write_bytes(bytes(368640))
+        subprocess.run(["mformat", "-i", img, "-f", "360", "::"], check=True)
+        (self.tmp / "x").write_bytes(b"from the diskette\r\n")
+        subprocess.run(["mcopy", "-i", img, self.tmp / "x", "::HELLO.TXT"], check=True)
+        packed = base64.b64encode(gzip.compress(img.read_bytes())).decode()
+        (self.game / "go.bat").write_bytes(b"@echo off\r\necho ready\r\n")
+        self.assertEqual(self.pack("--run", "go.bat", "--disk", "40").returncode, 0)
+        shifted = {":": "Semicolon", ">": "Period"}
+        typed = lambda text: [k for c in text for k in (
+            ["+ShiftLeft", shifted[c], "-ShiftLeft"] if c in shifted else
+            [{".": "Period", " ": "Space"}.get(c, "Key" + c.upper())])]
+        bad, _, size, _, out, kept = self.play(
+            "click", shows("ready"), "=insertFloppy(new Uint8Array(1000), 'no.img')",
+            f"=(unpack('{packed}').then(b => insertFloppy(b, 'f.img')), 1)", "500",
+            *typed("type a:hello.txt"), "Enter", shows("from the diskette"),
+            *typed("echo written>a:w.txt"), "Enter", "3000", "=xt.floppy().length",
+            "=document.getElementById('reset').click()", "500", shows("ready"),
+            "=(ejectFloppy(), xt.floppy() === undefined)",
+            "=new TextDecoder().decode(ejected.bytes).includes('written')")
+        self.assertEqual((bad, size, out, kept), ("false", "368640", "true", "true"))
 
     def test_ansi(self):
         (self.game / "go.bat").write_bytes(

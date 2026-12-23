@@ -4,6 +4,10 @@
 // and may have buttons with the ids sound, full, reset and forget (deletes what
 // was saved), an element with the id saved for messages about saving, and any
 // number of buttons with data-key="ArrowLeft" and so on (KeyboardEvent.code).
+// A button with the id insert lets the player put a diskette image of their
+// own into drive A: (a file dropped on the screen, too), one with the id eject
+// takes it out, one with the id download saves it as it is now, an element
+// with the id drive says what is in.
 "use strict";
 const $ = id => document.getElementById(id);
 const screen_ = $("screen"), canvas = document.querySelector("canvas"), power = $("power");
@@ -42,8 +46,10 @@ async function start() {
 function boot() {
   held.clear();
   const old = xt;
+  if (old && floppy) floppy.bytes = old.floppy() ?? floppy.bytes;
   xt = new wasm_bindgen.Xt(bios, xub, disk, vga, DATA.turbo);
   if (old) old.free(); else requestAnimationFrame(tick);
+  if (floppy) insertFloppy(floppy.bytes, floppy.name);   // a restart leaves it in, as on a PC
   speaker.rate = xt.speaker_rate();
   adlib.rate = xt.adlib_rate();
   // a CGA picture has some border around the 4:3 of the screen
@@ -239,6 +245,64 @@ function save() {
     say(theirs ? "Not saved: the game is also open in another tab" : "Not saved: " + work.error?.message);
   };
 }
+
+// ---- diskettes from the player's computer, in drive A: ----
+// What DOS writes on one stays in the page, also over Restart and Eject, until
+// it is downloaded: the file on the player's computer is not changed.
+let floppy = null;                      // { name, bytes } as it was put in
+let ejected = null;                     // the last one taken out, to download
+
+function insertFloppy(bytes, name) {
+  if (xt && !xt.insert(bytes)) {
+    floppy = null;
+    showDrive(name + " is no diskette image: a .IMG file of 160 KB to 1.44 MB");
+    return false;
+  }
+  floppy = { name, bytes };
+  showDrive();
+  return true;
+}
+
+function ejectFloppy() {
+  if (floppy) ejected = { name: floppy.name, bytes: xt?.floppy() ?? floppy.bytes };
+  floppy = null;
+  if (xt) xt.eject();
+  showDrive();
+}
+
+function downloadFloppy() {
+  const disk = floppy ? { name: floppy.name, bytes: xt?.floppy() ?? floppy.bytes } : ejected;
+  if (!disk) return;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([disk.bytes], { type: "application/octet-stream" }));
+  link.download = disk.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function showDrive(text) {
+  if ($("drive")) $("drive").textContent = text ?? (floppy ? "A: " + floppy.name : "A: empty");
+  if ($("eject")) $("eject").disabled = !floppy;
+  if ($("download")) $("download").disabled = !floppy && !ejected;
+}
+
+async function pick(file) {
+  if (file) insertFloppy(new Uint8Array(await file.arrayBuffer()), file.name);
+  screen_.focus();
+}
+
+if ($("insert")) {
+  const chooser = Object.assign(document.createElement("input"),
+    { type: "file", accept: ".img,.ima,.vfd,.flp,.dsk", hidden: true });
+  chooser.onchange = () => { pick(chooser.files[0]); chooser.value = ""; };
+  document.body.append(chooser);
+  $("insert").onclick = () => chooser.click();
+  screen_.addEventListener("dragover", e => e.preventDefault());
+  screen_.addEventListener("drop", e => { e.preventDefault(); pick(e.dataTransfer.files[0]); });
+  showDrive();
+}
+if ($("eject")) $("eject").onclick = () => { ejectFloppy(); screen_.focus(); };
+if ($("download")) $("download").onclick = () => { downloadFloppy(); screen_.focus(); };
 
 function key(code, down) {
   if (!xt || !xt.key(code, down)) return false;

@@ -12,6 +12,8 @@ crate-type = ["cdylib"]
 marty_core = { path = "../.emu/martypc/crates/marty_core", default-features = false, features = ["ega", "vga", "sound", "opl"] }
 marty_common = { path = "../.emu/martypc/crates/marty_common" }
 wasm-bindgen = "=0.2.100"
+# the same as MartyPC's; for diskettes from the player's computer
+fluxfox = { git = "https://github.com/dbalsom/fluxfox.git", branch = "martypc_consumer", default-features = false, features = ["core"] }
 
 [profile.release]
 opt-level = 3
