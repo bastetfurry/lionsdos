@@ -20,7 +20,7 @@ m_ctrlz:        db 0x1A
 m_nul:          db 'NUL', 0
 m_all:          db '*.*', 0
 m_prompt:       db '$P$G', 0
-m_version:      db 'LionsDOS 0.2', 0
+m_version:      db 'LionsDOS 0.3', 0
 m_days:         db 'Sun', 0, 'Mon', 0, 'Tue', 0, 'Wed', 0, 'Thu', 0, 'Fri', 0, 'Sat', 0
 m_on:           db 'on', 0
 m_off:          db 'off', 0

@@ -724,7 +724,7 @@ i_defend:
 i_noshell:
         db      'SHELL= not found, using COMMAND.COM', 13, 10, '$'
 i_banner:
-        db      'LionsDOS 0.2', 13, 10, '$'
+        db      'LionsDOS 0.3', 13, 10, '$'
 i_drive:        db 0
 i_top:          dw 0
 i_code:         dw 0

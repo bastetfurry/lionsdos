@@ -9,8 +9,8 @@ place of its `LTEMM.EXE` ([modules/ltems.asm](../modules/ltems.asm)), and
 `DOSMGRTB.KMD`, for (pseudo-)32-bit protected mode systems that run DOS
 programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
 ([modules/dosmgrtb.asm](../modules/dosmgrtb.asm), below), and
-`EMM386.KMD`, a 386's V86 mode for DOS, in place of `EMM386.EXE`
-([modules/emm386.asm](../modules/emm386.asm), below; its first step).
+`EMM386.KMD`, upper memory and EMS on a 386, in place of `EMM386.EXE`
+([modules/emm386.asm](../modules/emm386.asm), below).
 Planned: a console on a VESA screen (`SVGA.KMD`), a CD-ROM drive without a
 driver and MSCDEX (`CDROM.KMD`), long file names.
 
@@ -127,17 +127,51 @@ run DOS programs in a 386's virtual machines likely ask the same.
 ## EMM386.KMD
 
 In place of MS-DOS 5's `EMM386.EXE`, and like it needing an XMS driver
-before it, `XMS.KMD`:
+before it, `XMS.KMD`. The same options, as far as there are any:
 
     MODULE=C:\DOS\XMS.KMD
-    MODULE=C:\DOS\EMM386.KMD
+    MODULE=C:\DOS\EMM386.KMD [KB] [RAM | NOEMS] [FRAME=seg] [I=from-to]
+                             [X=from-to] [H=handles]
+    DOS=UMB
 
-Step 1 of [PLAN.md](PLAN.md) is done: the monitor alone. DOS and its
-programs run in V86 mode of the 386, as under `EMM386.EXE`; there is no EMS,
-no upper memory and no VCPI yet. Its protected-mode part (descriptor tables,
-the task with its I/O bitmap, the page tables, the handlers) lives in a
-32 KB block of extended memory, locked; below 1 MB stay 288 bytes, for
-INT 15h and the way back. In the monitor:
+- No option: EMS, 256 KB, no upper memory, as with `EMM386.EXE`. KB: 16 to
+  4080 (`EMM386.EXE` goes to 32768; ours has at most 255 pages, the EMS
+  core's limit).
+- `RAM`: EMS and upper memory. `NOEMS`: upper memory, no EMS: no INT 67h
+  and no `EMMXXXX0` then, so programs find none.
+- `FRAME`: the page frame's segment, A000 to E000 in steps of 400; else the
+  first free 64 KB from C000h, D000h, E000h, else any 64 KB that are.
+- `I` and `X`: segments that are free (I) or not (X) where it would see
+  otherwise; X wins. Several of each, eight in all.
+- `H`: EMS handles, 2 to 255 (64).
+
+Free is what has no ROM (55h AAh, its length) and reads all the same,
+00h or FFh, 16 KB at a time from C000h to DFFFh; E000h to EFFFh only as a
+whole, as many BIOSes have code there. So it finds what `EMM386.EXE` finds:
+in QEMU, CC00h to DFFFh (the VGA BIOS ends at C8DFFh, SeaBIOS lies from
+E0000h), 80 KB with `NOEMS`, 16 KB before the frame at D000h with `RAM`.
+The blocks are handed out as `EMM386.EXE` does it, a paragraph in and one
+shorter (CC01h, 13FFh paragraphs), through XMS functions 10h and 11h:
+`EMM386.KMD` hooks `XMS.KMD`'s entry for them, as the specification wants
+it. `DOS=UMB` links them in as with MS-DOS; `DEVICEHIGH`, `LH`, `MODULE=`
+and `LOADMOD` use them. Tested side by side with HIMEM and EMM386, every
+XMS function with each option, the upper blocks, `LH`.
+
+EMS is the same core as `LTEMS.KMD`'s ([modules/emscore.inc](../modules/emscore.inc)):
+all of EMS 4.0, functions 40h to 5Dh, EMSCHK's checks the same; `EMSDISK.SYS`
+works on it. What a window shows is in the page tables: the monitor writes
+them when the core maps a page.
+
+What it costs: 656 bytes below 1 MB with `NOEMS`, with EMS 3968 (the EMS
+core and its tables, 64 handles); in extended memory the monitor's 32 KB,
+16 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
+aligning them, in two blocks of XMS.
+
+DOS and its programs run in V86 mode of the 386, as under `EMM386.EXE`.
+There is no VCPI yet and no VDS (INT 4Bh, for SCSI and other controllers
+that do their own DMA). The protected-mode part (descriptor tables, the
+task with its I/O bitmap, the page tables, the handlers) lives in
+extended memory. In the monitor:
 
 - Interrupts and exceptions of V86 mode go on to the real-mode vectors, as
   if there were no monitor: the BIOS, DOS and every handler a program
@@ -151,6 +185,19 @@ INT 15h and the way back. In the monitor:
   the memory below it when a program switches it off: memory wraps as on an
   8086. `XMS.KMD` answers as without the monitor, tested function by
   function.
+- DMA: the two 8237 controllers' ports and their page registers are
+  trapped. What a program writes to a channel's address, count and page is
+  kept and given to the controller when the channel is unmasked, as the
+  page tables say: upper memory and the page frame get their physical
+  address. Where a transfer is not one piece physically (across two EMS
+  windows) or crosses 64 KB (128 KB for channels 5 to 7) there, it goes
+  through a buffer of 16 KB (as `EMM386.EXE`'s D=16), copied back when the
+  count has run out or the channel is masked. Reading the address back
+  gives the program's own. Not through the buffer: transfers longer than
+  16 KB, and those that go round and round (auto-initialize). Tested with
+  a diskette read into upper memory and across two EMS windows, and
+  written from there, side by side with `EMM386.EXE`; without the
+  translation, both come out wrong.
 - Reading CR0 (`MOV EAX, CR0`) works, it says protected mode; `SMSW` too.
   `HLT` is passed over: the program goes on at once, as if an interrupt
   had come. Other privileged instructions (`MOV CR3`, `LGDT`, ...) stop
@@ -160,11 +207,13 @@ INT 15h and the way back. In the monitor:
   that restarts that way on Ctrl+Alt+Del.
 
 `LOADMOD /U EMM386` goes back to real mode and gives everything back, for a
-program that wants the processor for itself (`EMM386 OFF`). A DOS extender
-that finds V86 mode without VCPI says so and stops: Doom's DOS/4GW with
-"system software does not follow VCPI or DPMI specifications". On a 286 or
-an XT the module says it needs a 386 and loads nothing; the same without
-`XMS.KMD` before it, or in protected mode already.
+program that wants the processor for itself (`EMM386 OFF`); not while DOS
+has its upper memory (`DOS=UMB`) or a program its EMS. A DOS extender that
+finds V86 mode without VCPI says so and stops: Doom's DOS/4GW with "system
+software does not follow VCPI or DPMI specifications". Windows 3.x needs
+the monitor gone too (step 6 of [PLAN.md](PLAN.md)). On a 286 or an XT the
+module says it needs a 386 and loads nothing; the same without `XMS.KMD`
+before it, or in protected mode already.
 
 The kernel's own console is CON with the fast-output bit: characters go
 through INT 29h. A console module that takes INT 29h over gets them all.

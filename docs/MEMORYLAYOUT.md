@@ -1,6 +1,6 @@
 # Memory layout
 
-Where LionsDOS 0.2 puts itself in memory, and how much it leaves for
+Where LionsDOS 0.3 puts itself in memory, and how much it leaves for
 programs, with and without `DOS=HIGH`. Measured with our `MEM` and `MEM /V`
 on 2026-12-23, on QEMU (639 KB, 3 MB extended memory) and on MartyPC as an
 IBM XT (640 KB, 8088). MS-DOS 5 and DR DOS 6.0 were measured on the same

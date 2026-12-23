@@ -49,12 +49,12 @@ $(B)/xms.kmd: modules/xms.asm modules/xmscore.asm modules/xmscore.inc utils/kmd.
 	$(NASM) -f bin -I modules/ -Wall -w-reloc-abs-word -o $(B)/xmslow.bin modules/xmscore.asm
 	$(NASM) -f bin -I modules/ -DHIGH -Wall -w-reloc-abs-word -o $(B)/xmshigh.bin modules/xmscore.asm
 	$(NASM) -f bin -I modules/ -I utils/ -I $(B)/ -Wall -w-reloc-abs-word -o $@ $<
-$(B)/ltems.kmd: modules/ltems.asm utils/kmd.inc | $(B)
-	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/ltems.kmd: modules/ltems.asm modules/emscore.inc utils/kmd.inc | $(B)
+	$(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/dosmgrtb.kmd: modules/dosmgrtb.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
-$(B)/emm386.kmd: modules/emm386.asm utils/kmd.inc | $(B)
-	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -w-reloc-abs-dword -w-reloc-rel-dword -o $@ $<
+$(B)/emm386.kmd: modules/emm386.asm modules/emscore.inc utils/kmd.inc | $(B)
+	$(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -w-reloc-abs-dword -w-reloc-rel-dword -o $@ $<
 $(B)/keyboard.sys: tools/keyboard.py | $(B)
 	python3 tools/keyboard.py > $@
 $(B)/debug.com: utils/debug.asm utils/debugtab.inc
@@ -78,11 +78,11 @@ $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 $(B)/pam.sys: tests/progs/pam.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com: $(B)/%.com: tests/progs/%.asm | $(B)
+$(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/lionsdos.img: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/setup.com $(B)/keyboard.sys
+$(B)/lionsdos.img: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd tools/mkimage.py
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/setup.com $(B)/keyboard.sys
 
 # LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
 # for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;
@@ -172,7 +172,7 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/dmatest.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
@@ -246,7 +246,7 @@ doom: all $(V86)/libv86.js $(DOOM) $(CTMOUSE) $(B)/keyboard.sys
 emstest-disk: $(BINS) $(B)/emstest.com $(B)/ltems.kmd
 	python3 tools/mkemstest.py -o $(B)/emstest.img $(if $(FORMAT),-f $(FORMAT)) $(if $(EMM),--emm "$(EMM)")
 
-dist: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd
+dist: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd
 	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
 
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)

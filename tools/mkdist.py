@@ -19,7 +19,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "xms.kmd", "ltems.kmd", "dosmgrtb.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
+         "xms.kmd", "emm386.kmd", "ltems.kmd", "dosmgrtb.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
 TOOLS = ["less.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
@@ -58,6 +58,8 @@ On this disk
   KEYB.COM      keyboard layouts US, UK, GR, FR (from KEYBOARD.SYS): KEYB GR
 {tools}  XMS.KMD       extended memory and DOS=HIGH on a 286 or later, for
                 CONFIG.SYS: MODULE=XMS.KMD (ours, MS-DOS has HIMEM.SYS)
+  EMM386.KMD    upper memory and EMS on a 386, after XMS.KMD: MODULE=EMM386.KMD
+                RAM, then DOS=UMB (ours, MS-DOS has EMM386.EXE)
   LTEMS.KMD     EMS 4.0 on a Lo-tech 2 MB EMS board, in place of its
                 LTEMM.EXE: MODULE=LTEMS.KMD (ours)
   DOSMGRTB.KMD  what a DOS 5 tells 32-bit GUIs such as Windows 3.0 in 386
@@ -93,7 +95,7 @@ by their name, as SCRIPT, put into AUTOEXEC.BAT:
 
 
 def version():
-    """The kernel's, as its banner says, and the build: (0.2, 5aa8301)"""
+    """The kernel's, as its banner says, and the build: (0.3, 5aa8301)"""
     import re
     number = re.search(r"'LionsDOS ([0-9.]+)'", (ROOT / "kernel/init.asm").read_text())[1]
     try:

@@ -1,40 +1,57 @@
 ; SPDX-License-Identifier: GPL-3.0-only
-; EMM386.KMD: a V86 monitor for a 386 or later, in place of EMM386.EXE. A
-; kernel module (docs/MODULES.md), after XMS.KMD, as EMM386 comes after HIMEM:
+; EMM386.KMD: a V86 monitor for a 386 or later, in place of EMM386.EXE, with
+; upper memory and EMS. A kernel module (docs/MODULES.md), after XMS.KMD, as
+; EMM386 comes after HIMEM:
 ;
-;   MODULE=EMM386.KMD       in CONFIG.SYS
+;   MODULE=EMM386.KMD [KB] [RAM | NOEMS] [FRAME=seg] [I=from-to] [X=from-to]
+;                     [H=handles]
 ;   LOADMOD /U EMM386       leaves V86 mode again (as EMM386 OFF)
 ;
-; So far the monitor alone (docs/PLAN.md, EMM386.KMD step 1): DOS runs in V86
-; mode, nothing is remapped yet. To come: DMA, upper memory, EMS, VCPI.
+; As with MS-DOS 5's EMM386: KB of EMS (256), 16 to 4080; RAM: upper memory
+; too, NOEMS: upper memory instead of EMS. FRAME: the page frame's segment,
+; else the first free 64 KB from C000h. I and X: segments for upper memory
+; and the frame that are free (I) or not (X) where it would think otherwise.
+; H: EMS handles, 2 to 255 (64).
 ;
-; Below 1 MB stays only what is here up to stub_end: INT 15h and the way back
-; to real mode. The monitor itself, its tables and stack are in an extended
-; memory block from XMS.KMD, seen at linear address MON (110000h); its code
-; and data selectors have their base there minus pm_start, so that its labels
-; are its offsets. The page tables map the first 1 MB and 64 KB one to one
-; for V86 mode, the HMA to the bottom of memory instead while A20 is off: A20
-; stays on for the monitor, and what programs do to switch it (port 92h, the
-; keyboard controller's output port, so also the BIOS's INT 15h AX=24xxh) is
-; trapped and done in the page tables.
+; Below 1 MB stays only what is here up to stub_end: INT 15h, the way back
+; to real mode, XMS's upper memory blocks; with EMS also the EMS core
+; (emscore.inc) and its tables. The monitor itself, its tables and stack are
+; in an extended memory block from XMS.KMD, seen at linear address MON
+; (110000h); its code and data selectors have their base there minus
+; pm_start, so that its labels are its offsets. The page tables map the
+; first 1 MB and 64 KB one to one for V86 mode, but for upper memory and the
+; page frame's windows, which show pages of a second block, the pool; the
+; HMA shows the bottom of memory instead while A20 is off: A20 stays on for
+; the monitor, and what programs do to switch it (port 92h, the keyboard
+; controller's output port, so also the BIOS's INT 15h AX=24xxh) is trapped
+; and done in the page tables.
 ;
 ; Every interrupt from V86 mode comes to the monitor (IOPL 3: CLI, STI,
 ; PUSHF, POPF and IRET run as they are) and goes on to the vector in the
 ; real-mode table. Exceptions 8 to 0Eh and the IRQs on the same vectors are
 ; told apart by the stack: only an exception leaves an error code. A general
 ; protection fault is a trapped port, a HLT, a breakpoint (a HLT here, where
-; the monitor does INT 15h AH=87h and the way back) or a privileged
-; instruction, which ends with a message.
+; the monitor does INT 15h AH=87h, an EMS window and the way back) or a
+; privileged instruction, which ends with a message.
+;
+; DMA: the two 8237s' ports are trapped. What a program writes to a
+; channel's address, count and page is kept, and given to the controller
+; when the channel is unmasked, through the page tables: memory that is not
+; where V86 mode sees it (upper memory, EMS) gets its physical address, and
+; where that is not one piece, or crosses 64 KB, the transfer goes through a
+; buffer of 16 KB in the pool, copied back when the transfer is done.
         cpu     386
         org     0
 
 %include "kmd.inc"
 
-        kmd     'EMM386', init, exit, 0
+        kmd     'EMM386', init, exit, dev
 
 MON     equ     0x110000                ; the monitor's linear address
 WIN_SRC equ     0x380000                ; windows for INT 15h AH=87h, 17
 WIN_DST equ     0x3A0000                ; pages each
+WIN_DMA equ     0x3C0000                ; the DMA buffer, 4 pages
+DMABUF  equ     0x4000
 S_CODE  equ     0x08                    ; selectors
 S_DATA  equ     0x10                    ;   the monitor's, base MON - pm_start
 S_FLAT  equ     0x18                    ;   all memory as V86 mode sees it
@@ -43,13 +60,21 @@ S_CODE16 equ    0x28                    ;   here, for the way back
 S_DATA16 equ    0x30                    ;   base 0, 64 KB, for real mode
 VM      equ     0x20000                 ; EFLAGS
 IOPL3   equ     0x3000
+UPAGES  equ     80                      ; 4 KB pages from A000h to EFFFh
+UMBS    equ     8                       ; upper memory blocks at most
 
 ; ---- what stays below 1 MB --------------------------------------------------
 
 old15:  dd      0
 xms:    dd      0                       ; XMS.KMD's entry
+xmsgo:  dd      0                       ; and behind its hook
+xorig:  db      0, 0, 0, 0, 0           ; its first 5 bytes
 handle: dw      0                       ; the monitor's block
+hpool:  dw      0                       ; the pool's
+flags:  db      F_EMS                   ; F_EMS, F_UMB
 a20off: db      0                       ; 1: A20 was off when it ended
+F_EMS   equ     1
+F_UMB   equ     2
 ; V86 mode is entered with these and left with them (the way back)
 sv_ip:  dw      0
 sv_cs:  dw      0
@@ -62,6 +87,8 @@ sv_fs:  dw      0
 sv_gs:  dw      0
 ivt:    dw      0x3FF                   ; the real-mode interrupt table
         dd      0
+umbt:   times UMBS * 5 db 0             ; upper blocks: segment, paragraphs,
+umbend: dw      umbt                    ; 1 if given; behind the last
 
 int15:  cmp     ah, 0x87                ; moves: the monitor's
         je      bp_move
@@ -103,18 +130,110 @@ rm_real:
         push    word [cs:sv_ip]
         iret
 
+; XMS 10h to 12h: upper memory blocks; the rest goes on to XMS.KMD
+xmshook:
+        cmp     ah, 0x10
+        je      .req
+        cmp     ah, 0x11
+        je      .rel
+        cmp     ah, 0x12
+        je      .none
+        jmp     far [cs:xmsgo]
+.none:  xor     ax, ax                  ; 12h, a block's size: not here
+        mov     bl, 0x80
+        retf
+.req:   push    si                      ; DX paragraphs: the first free
+        push    di                      ; block as large
+        mov     si, umbt
+        xor     di, di                  ; (the largest free one)
+.look:  cmp     si, [cs:umbend]
+        jae     .small
+        cmp     byte [cs:si + 4], 0
+        jne     .next
+        mov     bx, [cs:si + 2]
+        cmp     bx, dx
+        jae     .take
+        cmp     bx, di
+        jbe     .next
+        mov     di, bx
+.next:  add     si, 5
+        jmp     .look
+.take:  mov     byte [cs:si + 4], 1
+        mov     dx, bx
+        mov     bx, [cs:si]
+        mov     ax, 1
+        jmp     short .ret
+.small: mov     dx, di
+        mov     bl, 0xB0                ; a smaller one is free
+        or      di, di
+        jnz     .fail
+        mov     bl, 0xB1                ; none
+.fail:  xor     ax, ax
+.ret:   pop     di
+        pop     si
+        retf
+.rel:   push    si                      ; DX = a block's segment: free again
+        mov     si, umbt
+.find:  cmp     si, [cs:umbend]
+        jae     .bad
+        cmp     dx, [cs:si]
+        je      .found
+        add     si, 5
+        jmp     .find
+.found: cmp     byte [cs:si + 4], 0
+        je      .bad
+        mov     byte [cs:si + 4], 0
+        pop     si
+        mov     ax, 1
+        retf
+.bad:   pop     si
+        xor     ax, ax
+        mov     bl, 0xB2
+        retf
+
 ; ---- unloading: EMM386 OFF ----------------------------------------------------
 
-exit:   mov     ax, 0x3515
+exit:   mov     ax, 0x3515              ; nothing changes until all is right
         int     0x21
-        mov     dx, m_hooked
+        mov     dx, m_hook15
         cmp     bx, int15
         jne     .no
         mov     ax, es
         mov     bx, cs
         cmp     ax, bx
         jne     .no
-        call    bp_off                  ; real mode from here on
+        test    byte [flags], F_UMB
+        jz      .ems
+        mov     dx, m_umbuse            ; DOS has its upper memory
+        mov     si, umbt
+.used:  cmp     si, [umbend]
+        jae     .hook
+        cmp     byte [si + 4], 0
+        jne     .no
+        add     si, 5
+        jmp     .used
+.hook:  les     bx, [xms]
+        mov     dx, m_hookx
+        cmp     byte [es:bx], 0xEA
+        jne     .no
+        cmp     word [es:bx + 1], xmshook
+        jne     .no
+        mov     ax, cs
+        cmp     [es:bx + 3], ax
+        jne     .no
+.ems:   test    byte [flags], F_EMS
+        jz      .go
+        call    ems_exit                ; INT 67h back, or why not
+        jc      .no
+.go:    test    byte [flags], F_UMB
+        jz      .off
+        les     di, [xms]               ; XMS's entry as it was
+        mov     si, xorig
+        mov     cx, 5
+        cli
+        rep     movsb
+        sti
+.off:   call    bp_off                  ; real mode from here on
         push    ds
         lds     dx, [old15]
         mov     ax, 0x2515
@@ -126,19 +245,41 @@ exit:   mov     ax, 0x3515
         call    far [xms]
         mov     ah, 6
         call    far [xms]
-.free:  mov     ah, 0x0D
-        mov     dx, [handle]
-        call    far [xms]
-        mov     ah, 0x0A
-        mov     dx, [handle]
-        call    far [xms]
+.free:  mov     dx, [handle]
+        call    xfree
+        mov     dx, [hpool]
+        call    xfree
         clc
         retf
 .no:    stc
         retf
 
-m_hooked:       db 'EMM386: another program took INT 15h', 0
-stub_end:
+; XMS block DX unlocked and freed
+xfree:  push    dx
+        mov     ah, 0x0D
+        call    far [xms]
+        pop     dx
+        mov     ah, 0x0A
+        call    far [xms]
+        ret
+
+m_hook15:       db 'EMM386: another program took INT 15h', 0
+m_hookx:        db 'EMM386: another program hooked XMS', 0
+m_umbuse:       db 'EMM386: its upper memory is in use', 0
+stub_end:                               ; NOEMS keeps this
+
+; ---- EMS, kept only with it ---------------------------------------------------
+
+%include "emscore.inc"
+
+; window AL shows page CL: the monitor writes the page tables
+ems_win:
+bp_map: hlt
+        ret
+
+m_hooked:       db 'EMM386: another program took INT 67h', 0
+
+tables:                                 ; EMS's tables, over init
 
 ; ---- the start, in real mode --------------------------------------------------
 
@@ -157,7 +298,9 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         je      .386
         stc                             ; (a short jump: 8086 code)
         retf
-.386:   smsw    ax
+.386:   call    args
+        jc      .fail
+        smsw    ax
         mov     dx, m_pm
         test    al, 1
         jnz     .fail
@@ -172,26 +315,36 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         mov     [xms], bx
         mov     [xms + 2], es
         pop     es
-        mov     ah, 9                   ; the block, with room to align it
+        call    scan
+        call    layout
+        jc      .fail
         mov     dx, (R_SIZE + 4096 + 1023) / 1024
-        call    far [xms]
+        call    xalloc                  ; the monitor's block
+        jc      .fail
         mov     [handle], dx
-        mov     dx, m_mem
-        or      ax, ax
-        jz      .fail
-        mov     dx, [handle]
-        mov     ah, 0x0C
-        call    far [xms]
-        or      ax, ax                  ; AX = 1: locked
-        jz      .free
-        shl     edx, 16                 ; where it is: DX:BX
-        mov     dx, bx
-        mov     eax, edx
         add     eax, 4095
         and     eax, ~4095
         mov     [phys], eax
-        sub     eax, edx
+        sub     eax, ebx
         mov     [off0], eax             ; the monitor in the block
+        mov     dx, [poolkb]
+        call    xalloc                  ; the pool's: the DMA buffer, upper
+        jc      .free                   ; memory, EMS, 16 KB aligned
+        mov     [hpool], dx
+        add     eax, 0x3FFF
+        and     eax, ~0x3FFF
+        mov     [b_phys], eax
+        add     eax, DMABUF
+        mov     [umbphys], eax
+        movzx   ecx, word [umbkb]
+        add     ecx, 15
+        and     cl, ~15
+        shl     ecx, 10
+        add     eax, ecx
+        mov     [ems_phys], eax
+        movzx   eax, word [frame]
+        shl     eax, 4
+        mov     [frame_lin], eax
         xor     eax, eax
         mov     ax, cs
         shl     eax, 4
@@ -199,7 +352,7 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         mov     [rmseg], cs
         call    a20test
         mov     [a20v], al
-        call    tables
+        call    tables_
         jc      .free
         mov     ah, 5                   ; A20 on for the monitor (and off
         call    far [xms]               ; again in V86 mode, below)
@@ -212,7 +365,41 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         mov     dx, int15
         mov     ax, 0x2515
         int     0x21
-        pushf
+        test    byte [flags], F_UMB
+        jz      .ems
+        les     di, [xms]               ; XMS's entry hooked, as the
+        mov     eax, [es:di]            ; specification wants it
+        mov     [xorig], eax
+        mov     al, [es:di + 4]
+        mov     [xorig + 4], al
+        lea     ax, [di + 5]
+        mov     [xmsgo], ax
+        mov     [xmsgo + 2], es
+        cli
+        mov     byte [es:di], 0xEA
+        mov     word [es:di + 1], xmshook
+        mov     [es:di + 3], cs
+        sti
+        push    ds
+        pop     es
+.ems:   test    byte [flags], F_EMS
+        jz      .v86go
+        mov     ax, 0x3567
+        int     0x21
+        mov     [old67], bx
+        mov     [old67 + 2], es
+        mov     [mseg], cs
+        push    ds
+        mov     ax, cs
+        add     ax, (dev - $$) / 16
+        mov     ds, ax
+        mov     dx, entry - dev
+        mov     ax, 0x2567
+        int     0x21
+        pop     ds
+        push    ds
+        pop     es
+.v86go: pushf
         pop     word [sv_fl]
         cli
         mov     [sv_ss], ss
@@ -234,18 +421,485 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         jmp     dword S_CODE:pm_enter
 .v86:   mov     ah, 6                   ; V86 mode: A20 back as it was
         call    far [xms]
+        call    banner
+        test    byte [flags], F_EMS
+        jz      .noems
+        jmp     ems_ready               ; the tables, over this
+.noems: mov     word [KMD.dev], 0       ; no EMMXXXX0 then
         mov     ax, stub_end
         clc
         retf
-.free:  mov     ah, 0x0D                ; unlocked (if it was) and freed
-        mov     dx, [handle]
-        call    far [xms]
-        mov     ah, 0x0A
-        mov     dx, [handle]
-        call    far [xms]
-        mov     dx, m_mem
+.free:  mov     dx, [hpool]
+        or      dx, dx
+        jz      .free2
+        call    xfree
+.free2: mov     dx, [handle]
+        call    xfree
+.mem:   mov     dx, m_mem
 .fail:  stc
         retf
+
+; An XMS block of DX KB, locked: DX = its handle, EAX = EBX = where it is;
+; carry if not
+xalloc: mov     ah, 9
+        call    far [xms]
+        or      ax, ax
+        jz      .no
+        push    dx
+        mov     ah, 0x0C
+        call    far [xms]
+        pop     cx
+        or      ax, ax                  ; AX = 1: locked
+        jz      .free
+        shl     edx, 16                 ; where it is: DX:BX
+        mov     dx, bx
+        mov     eax, edx
+        mov     ebx, edx
+        mov     dx, cx
+        clc
+        ret
+.free:  mov     dx, cx
+        mov     ah, 0x0A
+        call    far [xms]
+.no:    mov     dx, m_mem
+        stc
+        ret
+
+; ---- the arguments -------------------------------------------------------------
+
+; ES:SI: carry and DX = the usage if wrong
+args:
+.next:  mov     al, [es:si]
+        inc     si
+        cmp     al, ' '
+        je      .next
+        cmp     al, 9
+        je      .next
+        or      al, al
+        jz      .ok
+        dec     si
+        cmp     al, '0'
+        jb      .word
+        cmp     al, '9'
+        ja      .word
+        mov     ebx, 10                 ; KB of EMS
+        call    number
+        jc      .bad
+        cmp     ax, 16
+        jb      .bad
+        cmp     ax, MAXP * 16
+        ja      .bad
+        mov     [emskb], ax
+        jmp     .end
+.word:  mov     di, k_ram
+        call    keyword
+        jc      .noems
+        or      byte [flags], F_UMB
+        jmp     .end
+.noems: mov     di, k_noems
+        call    keyword
+        jc      .frame
+        and     byte [flags], ~F_EMS
+        or      byte [flags], F_UMB
+        jmp     .end
+.frame: mov     di, k_frame
+        call    keyword
+        jc      .hand
+        mov     ebx, 16
+        call    number
+        jc      .bad
+        test    ax, 0x03FF
+        jnz     .bad
+        cmp     ax, 0xA000
+        jb      .bad
+        cmp     ax, 0xE000
+        ja      .bad
+        mov     [frarg], ax
+        jmp     .end
+.hand:  mov     di, k_hand
+        call    keyword
+        jc      .incl
+        mov     ebx, 10
+        call    number
+        jc      .bad
+        cmp     ax, 2
+        jb      .bad
+        cmp     ax, MAXP
+        ja      .bad
+        mov     [nhand], ax
+        jmp     .end
+.incl:  mov     cl, 1
+        mov     di, k_incl
+        call    keyword
+        jnc     .range
+        mov     cl, 0
+        mov     di, k_excl
+        call    keyword
+        jc      .bad
+.range: mov     di, [nrng]              ; I= and X=: from-to, kept for scan
+        cmp     di, rng + 8 * 5
+        jae     .bad
+        mov     [di + 4], cl
+        mov     ebx, 16
+        call    number
+        jc      .bad
+        mov     [di], ax
+        cmp     byte [es:si], '-'
+        jne     .bad
+        inc     si
+        call    number
+        jc      .bad
+        mov     [di + 2], ax
+        cmp     ax, [di]
+        jb      .bad
+        add     word [nrng], 5
+.end:   mov     al, [es:si]             ; a blank or the end next
+        cmp     al, ' '
+        je      .next
+        cmp     al, 9
+        je      .next
+        or      al, al
+        jz      .ok
+.bad:   mov     dx, m_usage             ; (number takes DX)
+        stc
+        ret
+.ok:    clc
+        ret
+
+; ES:SI = digits in base EBX: AX, SI behind them; carry if none or too large
+number: xor     eax, eax
+        xor     cx, cx
+.digit: mov     dl, [es:si]
+        cmp     dl, 'a'
+        jb      .upper
+        sub     dl, 0x20
+.upper: sub     dl, '0'
+        cmp     dl, 10
+        jb      .value
+        sub     dl, 'A' - '0' - 10
+        cmp     dl, 10
+        jb      .end
+.value: cmp     dl, bl
+        jae     .end
+        movzx   edx, dl
+        imul    eax, ebx
+        add     eax, edx
+        cmp     eax, 0xFFFF
+        ja      .bad
+        inc     si
+        inc     cx
+        jmp     .digit
+.end:   cmp     cx, 1                   ; (carry: none)
+        ret
+.bad:   stc
+        ret
+
+; DS:DI = a word in upper case (with '=' if it has a value): is it at ES:SI,
+; in any case? Then SI behind it; else carry.
+keyword:
+        push    si
+.char:  mov     al, [di]
+        or      al, al
+        jz      .yes
+        mov     ah, [es:si]
+        cmp     ah, 'a'
+        jb      .cmp
+        sub     ah, 0x20
+.cmp:   cmp     al, ah
+        jne     .no
+        inc     di
+        inc     si
+        jmp     .char
+.yes:   cmp     byte [di - 1], '='      ; a word alone: a blank after it
+        je      .ok
+        mov     al, [es:si]
+        cmp     al, ' '
+        je      .ok
+        cmp     al, 9
+        je      .ok
+        or      al, al
+        jnz     .no
+.ok:    pop     ax
+        clc
+        ret
+.no:    pop     si
+        stc
+        ret
+
+; ---- upper memory --------------------------------------------------------------
+
+; Which 4 KB pages from C000h to EFFFh are free: no ROM there, all the same
+; (00h or FFh), 16 KB at a time, E000h to EFFFh only as a whole; then I=
+; and X=. As MS-DOS 5's EMM386 finds them.
+scan:   push    es
+        mov     bx, 0xC000
+.even:  mov     es, bx
+        xor     di, di
+        mov     al, [es:di]
+        cmp     al, 0
+        je      .test
+        cmp     al, 0xFF
+        jne     .other
+.test:  mov     cx, 4096
+        repe    scasb
+        jne     .other
+        call    upidx
+        mov     byte [upage + si], 1
+.other: add     bx, 0x100
+        cmp     bx, 0xF000
+        jb      .even
+        mov     bx, 0xC000              ; ROMs, every 2 KB: not their pages
+.rom:   mov     es, bx
+        cmp     word [es:0], 0xAA55
+        jne     .norom
+        movzx   ax, byte [es:2]
+        shl     ax, 5                   ; 512 bytes each: paragraphs
+        jz      .norom
+        call    upidx
+        mov     cx, ax
+        add     cx, 0xFF
+        shr     cx, 8                   ; its pages
+        add     cx, si
+        cmp     cx, UPAGES
+        jbe     .clear
+        mov     cx, UPAGES
+.clear: mov     byte [upage + si], 0
+        inc     si
+        cmp     si, cx
+        jb      .clear
+        add     ax, 0x7F
+        and     ax, ~0x7F
+        add     bx, ax
+        jc      .whole
+        cmp     bx, 0xF000
+        jb      .rom
+        jmp     .whole
+.norom: add     bx, 0x80
+        cmp     bx, 0xF000
+        jb      .rom
+.whole: mov     si, (0xC000 - 0xA000) >> 8      ; 16 KB at a time
+.k16:   mov     cx, 4
+        cmp     si, (0xE000 - 0xA000) >> 8      ; E000h: 64 KB
+        jne     .all
+        mov     cx, 16
+.all:   push    cx
+        push    si
+.one:   cmp     byte [upage + si], 0
+        je      .used
+        inc     si
+        loop    .one
+        pop     si
+        pop     cx
+        jmp     .k16n
+.used:  pop     si
+        pop     cx
+        push    si
+.zero:  mov     byte [upage + si], 0
+        inc     si
+        loop    .zero
+        pop     si
+        mov     cx, 4
+        cmp     si, (0xE000 - 0xA000) >> 8
+        jne     .k16n
+        mov     cx, 16
+.k16n:  add     si, cx
+        cmp     si, UPAGES
+        jb      .k16
+        mov     di, rng                 ; I= first, then X=
+        mov     dl, 1
+        call    ranges
+        mov     di, rng
+        mov     dl, 0
+        call    ranges
+        pop     es
+        ret
+
+; BX = a segment from A000h: SI = its page
+upidx:  mov     si, bx
+        sub     si, 0xA000
+        shr     si, 8
+        ret
+
+; the ranges of kind DL: their pages DL
+ranges: cmp     di, [nrng]
+        jae     .ret
+        cmp     [di + 4], dl
+        jne     .next
+        mov     ax, [di]
+        mov     cx, [di + 2]
+        cmp     cx, 0xA000
+        jb      .next
+        cmp     ax, 0xF000
+        jae     .next
+        cmp     ax, 0xA000
+        jae     .from
+        mov     ax, 0xA000
+.from:  cmp     cx, 0xF000
+        jb      .to
+        mov     cx, 0xEFFF
+.to:    mov     bx, ax
+        call    upidx
+        mov     bx, cx
+        mov     cx, si
+        call    upidx
+        xchg    cx, si
+.page:  mov     [upage + si], dl
+        inc     si
+        cmp     si, cx
+        jbe     .page
+.next:  add     di, 5
+        jmp     ranges
+.ret:   ret
+
+; The page frame (pages 2) and the upper blocks (1); the pool's size.
+; Carry and DX if no room for the frame.
+layout: test    byte [flags], F_EMS
+        jz      .umb
+        mov     ax, [frarg]
+        or      ax, ax
+        jnz     .take
+        mov     ax, 0xC000              ; 64 KB from C000h, D000h, E000h,
+.try64: call    frfree                  ; else from any 16 KB
+        jnc     .take
+        add     ax, 0x1000
+        cmp     ax, 0xE000
+        jbe     .try64
+        mov     ax, 0xC000
+.try16: call    frfree
+        jnc     .take
+        add     ax, 0x400
+        cmp     ax, 0xE000
+        jbe     .try16
+        mov     dx, m_frame
+        stc
+        ret
+.take:  mov     [frame], ax
+        mov     bx, ax
+        call    upidx
+        mov     cx, 16
+.fr:    mov     byte [upage + si], 2
+        inc     si
+        loop    .fr
+        mov     ax, [emskb]
+        shr     ax, 4
+        mov     [npages], ax
+        shl     ax, 1
+        add     ax, tables
+        mov     [htab], ax
+.umb:   xor     si, si                  ; no upper memory: none free
+        test    byte [flags], F_UMB
+        jnz     .blocks
+.none:  cmp     byte [upage + si], 1
+        jne     .nn
+        mov     byte [upage + si], 0
+.nn:    inc     si
+        cmp     si, UPAGES
+        jb      .none
+        jmp     .size
+.blocks:
+        mov     di, umbt                ; runs of free pages: the blocks
+.run:   cmp     si, UPAGES
+        jae     .size
+        cmp     byte [upage + si], 1
+        je      .start
+        inc     si
+        jmp     .run
+.start: cmp     di, umbt + UMBS * 5
+        jae     .drop
+        mov     ax, si                  ; a paragraph in, one shorter, as
+        shl     ax, 8                   ; MS-DOS 5's EMM386 gives them
+        add     ax, 0xA001
+        mov     [di], ax
+        mov     word [di + 2], -1
+.grow:  add     word [di + 2], 0x100
+        add     word [umbkb], 4
+        inc     si
+        cmp     si, UPAGES
+        jae     .end
+        cmp     byte [upage + si], 1
+        je      .grow
+.end:   mov     byte [di + 4], 0
+        add     di, 5
+        mov     [umbend], di
+        jmp     .run
+.drop:  mov     byte [upage + si], 0    ; too many blocks: not this one
+        inc     si
+        jmp     .run
+.size:  mov     ax, [umbkb]             ; the pool: DMA buffer, upper
+        add     ax, 15                  ; memory in 16 KB, EMS, and 12 KB
+        and     al, ~15                 ; for its alignment
+        add     ax, DMABUF / 1024 + 12
+        test    byte [flags], F_EMS
+        jz      .pool
+        add     ax, [emskb]
+.pool:  mov     [poolkb], ax
+        clc
+        ret
+
+; AX = a segment: carry unless its 64 KB are free
+frfree: push    ax
+        mov     bx, ax
+        call    upidx
+        mov     cx, 16
+.page:  cmp     byte [upage + si], 1
+        jne     .no
+        inc     si
+        loop    .page
+        pop     ax
+        clc
+        ret
+.no:    pop     ax
+        stc
+        ret
+
+; ---- what it says --------------------------------------------------------------
+
+banner: mov     dx, m_name
+        call    say
+        test    byte [flags], F_EMS
+        jz      .umb
+        mov     ax, [npages]
+        shl     ax, 4
+        call    sayu
+        mov     dx, m_ems
+        call    say
+        mov     ax, [frame]
+        call    sayx
+        mov     dx, m_h
+        call    say
+        test    byte [flags], F_UMB
+        jz      .crlf
+        mov     dx, m_comma
+        call    say
+.umb:   mov     ax, [umbkb]
+        call    sayu
+        mov     dx, m_umb
+        call    say
+.crlf:  mov     dx, m_crlf
+say:    mov     ah, 9
+        int     0x21
+        ret
+
+; AX in decimal, in hexadecimal
+sayu:   mov     bx, 10
+        jmp     short sayn
+sayx:   mov     bx, 16
+sayn:   mov     di, num + 6
+        mov     byte [di], '$'
+.digit: xor     dx, dx
+        div     bx
+        add     dl, '0'
+        cmp     dl, '9'
+        jbe     .put
+        add     dl, 7
+.put:   dec     di
+        mov     [di], dl
+        or      ax, ax
+        jnz     .digit
+        mov     dx, di
+        jmp     say
+
+; ---- into protected mode --------------------------------------------------------
 
 ; AL = 1 if A20 is on: memory does not wrap at 1 MB
 a20test:
@@ -269,7 +923,8 @@ a20test:
 
 ; The monitor into its block: its code and data, then GDT, IDT, TSS and the
 ; I/O bitmap, the page directory and table. Carry if a move failed.
-tables: mov     ecx, pm_end - pm_start
+tables_:
+        mov     ecx, pm_end - pm_start
         mov     si, pm_start
         xor     ebx, ebx
         call    put
@@ -308,11 +963,19 @@ tables: mov     ecx, pm_end - pm_start
         mov     dword [di + 4], TOS     ; ESP0
         mov     word [di + 8], S_DATA   ; SS0
         mov     word [di + 102], R_IOPM - R_TSS
-        mov     di, buf + R_IOPM - R_GDT
-        or      byte [di + 0x60 / 8], 1 << (0x60 % 8)
-        or      byte [di + 0x64 / 8], 1 << (0x64 % 8)
-        or      byte [di + 0x92 / 8], 1 << (0x92 % 8)
-        mov     ecx, 4096
+        mov     si, trapped             ; the ports the monitor wants
+.port:  lodsw
+        cmp     ax, 0xFFFF
+        je      .ports
+        mov     bx, ax
+        shr     bx, 3
+        and     al, 7
+        mov     cl, al
+        mov     al, 1
+        shl     al, cl
+        or      [buf + R_IOPM - R_GDT + bx], al
+        jmp     .port
+.ports: mov     ecx, 4096
         mov     ebx, R_GDT
         call    putbuf
         jc      .ret
@@ -351,7 +1014,7 @@ tables: mov     ecx, pm_end - pm_start
         add     eax, 4096
         loop    .map
         cmp     byte [a20v], 0
-        jne     .mon
+        jne     .umb
         mov     di, buf + 256 * 4       ; A20 off: the HMA wraps
         mov     eax, 7
         mov     cx, 16
@@ -359,7 +1022,27 @@ tables: mov     ecx, pm_end - pm_start
         add     di, 4
         add     eax, 4096
         loop    .wrap
-.mon:   mov     di, buf + (MON >> 12) * 4       ; the monitor, its own
+.umb:   mov     si, upage               ; upper memory from the pool
+        mov     di, buf + (0xA0000 >> 12) * 4
+        mov     eax, [umbphys]
+        or      al, 7
+        mov     cx, UPAGES
+.upage: cmp     byte [si], 1
+        jne     .unext
+        mov     [di], eax
+        add     eax, 4096
+.unext: inc     si
+        add     di, 4
+        loop    .upage
+        mov     di, buf + (WIN_DMA >> 12) * 4   ; the DMA buffer
+        mov     eax, [b_phys]
+        or      al, 3
+        mov     cx, DMABUF / 4096
+.dma:   mov     [di], eax
+        add     di, 4
+        add     eax, 4096
+        loop    .dma
+        mov     di, buf + (MON >> 12) * 4       ; the monitor, its own
         mov     eax, [phys]
         or      al, 3
         mov     cx, R_SIZE / 4096
@@ -428,13 +1111,50 @@ d_tss:   dw     R_IOPM + 8192 - R_TSS
          db     0x89, 0x00
 d_code16: db    0xFF, 0xFF, 0x9A, 0x00
 d_data16: db    0xFF, 0xFF, 0x92, 0x00
+; the ports: A20's, the DMA controllers' and their page registers
+trapped: dw     0x60, 0x64, 0x92
+%assign p 0
+%rep 16
+        dw      p
+%assign p p + 1
+%endrep
+        dw      0x81, 0x82, 0x83, 0x87, 0x89, 0x8A, 0x8B, 0x8F
+%assign p 0xC0
+%rep 32
+        dw      p
+%assign p p + 1
+%endrep
+        dw      0xFFFF
 phys:   dd      0                       ; where the monitor is
 off0:   dd      0                       ; and there in the block
+umbphys: dd     0                       ; upper memory in the pool
+emskb:  dw      256
+umbkb:  dw      0
+poolkb: dw      0
+frarg:  dw      0                       ; FRAME=
+nrng:   dw      rng
+rng:    times 8 * 5 db 0                ; I= and X=: from, to, 1 or 0
+upage:  times UPAGES db 0               ; 1 free, 2 the frame's
+num:    times 7 db 0
 
+k_ram:   db     'RAM', 0
+k_noems: db     'NOEMS', 0
+k_frame: db     'FRAME=', 0
+k_hand:  db     'H=', 0
+k_incl:  db     'I=', 0
+k_excl:  db     'X=', 0
 m_cpu:  db      'EMM386: needs a 386 or later', 0
 m_pm:   db      'EMM386: the processor is in protected mode already', 0
 m_xms:  db      'EMM386: needs XMS.KMD before it', 0
 m_mem:  db      'EMM386: not enough extended memory', 0
+m_frame: db     'EMM386: no 64 KB free for the page frame (FRAME=, X=, NOEMS)', 0
+m_usage: db     'EMM386: [KB] [RAM|NOEMS] [FRAME=] [I=] [X=] [H=]', 0
+m_name: db      'EMM386: $'
+m_ems:  db      ' KB EMS, page frame at $'
+m_h:    db      'h$'
+m_comma: db     ', $'
+m_umb:  db      ' KB upper memory$'
+m_crlf: db      13, 10, '$'
 
 ; ---- the monitor, 32 bits, in its block ---------------------------------------
 
@@ -443,9 +1163,25 @@ pm_start:
         bits    32
 
 stublin: dd     0                       ; where the part below 1 MB is
+frame_lin: dd   0                       ; the page frame
+ems_phys: dd    0                       ; EMS's pages
+b_phys: dd      0                       ; the DMA buffer
 a20v:   db      1                       ; A20 as programs see it: 1 on
 kbc:    db      0                       ; the keyboard controller: 1 after
                                         ; D1h (output port next), 2 after D0h
+; the DMA channels as programs set them
+d_addr: times 8 dw 0
+d_count: times 8 dw 0
+d_hw:   times 8 dw 0                    ; the address given to the controller
+d_page: times 8 db 0
+d_mode: times 8 db 0
+d_mask: dd      0xFF                    ; bit n: channel n masked
+d_ff:   dd      0                       ; bit n: controller n's flip-flop
+b_chan: db      0xFF                    ; the channel using the buffer
+b_dir:  db      0                       ; its mode's transfer bits
+b_lin:  dd      0                       ; the program's memory
+b_len:  dd      0
+pageports: db   0x87, 0x83, 0x81, 0x82, 0x8F, 0x8B, 0x89, 0x8A
 
 pm_enter:
         mov     ax, S_DATA
@@ -505,12 +1241,12 @@ gates:
 %assign n 0
 %rep 256
         db      0x6A, n                 ; push the vector
-        jmp     near entry
+        jmp     near trap
         nop
 %assign n n + 1
 %endrep
 
-entry:  cmp     esp, TOS - 44           ; an error code: an exception
+trap:   cmp     esp, TOS - 44           ; an error code: an exception
         je      .error
         cmp     esp, TOS - 40           ; else from V86 mode: an interrupt
         jne     inside
@@ -541,6 +1277,7 @@ segs:   mov     ax, S_DATA
 
 ; The interrupt goes on to its vector in V86 mode, as the 8086 would take it
 reflect:
+        call    dmachk                  ; a transfer through the buffer done?
         movzx   ebx, byte [ebp + F_INT]
         mov     eax, [fs:ebx * 4]       ; the vector
         movzx   ecx, word [ebp + F_SS]
@@ -560,7 +1297,7 @@ reflect:
         shr     eax, 16
         mov     [ebp + F_CS], eax
         and     dword [ebp + F_EFL], ~0x40300   ; no IF, TF, AC
-back:   popad
+resume: popad
         add     esp, 4
         iretd
 
@@ -603,7 +1340,7 @@ gp:     movzx   esi, word [ebp + F_CS]
 
 skip:   sub     esi, edi                ; on behind the instruction
         add     [ebp + F_EIP], si
-        jmp     back
+        jmp     resume
 
 halt:   mov     ax, [ebp + F_CS]
         mov     ebx, [stublin]
@@ -613,11 +1350,13 @@ halt:   mov     ax, [ebp + F_CS]
         mov     ax, [ebp + F_EIP]
         cmp     ax, bp_move
         je      move
+        cmp     ax, bp_map
+        je      mapwin
         cmp     ax, bp_off
         je      off
         jmp     skip
 
-; IN and OUT: the ports of A20 are done here, the rest goes to the port
+; IN and OUT: the ports of A20 and DMA are done here, the rest goes to the port
 io:     movzx   edx, word [ebp + F_EDX]
         test    al, 8
         jnz     .dx
@@ -646,11 +1385,15 @@ io:     movzx   edx, word [ebp + F_EDX]
         jmp     skip
 .byte:  test    ah, 2
         jnz     .outb
+        call    dmain
+        jc      .got
         in      al, dx
         call    inport
-        mov     [ebp + F_EAX], al
+.got:   mov     [ebp + F_EAX], al
         jmp     skip
 .outb:  mov     al, [ebp + F_EAX]
+        call    dmaout
+        jc      skip
         call    outport
         out     dx, al
         jmp     skip
@@ -730,6 +1473,356 @@ a20:    cmp     al, [a20v]
         pop     eax
 .ret:   ret
 
+; ---- DMA ------------------------------------------------------------------------
+
+; Port DX: carry if not the DMA controllers'. Else EBX = the channel and ECX
+; 0 its address, 1 its count, 2 its page; or ECX = 3 and EBX = a controller's
+; register, 0-7 the first's (08h-0Fh), 8-15 the second's (D0h-DEh).
+dmadec: cmp     edx, 0x10
+        jb      .first
+        cmp     edx, 0xC0
+        jb      .page
+        cmp     edx, 0xE0
+        jae     .no
+        test    dl, 1
+        jnz     .no
+        lea     ebx, [edx - 0xC0]
+        cmp     ebx, 0x10
+        jae     .reg2
+        mov     ecx, ebx                ; C0h-CEh: channels 4-7, words
+        shr     ecx, 1
+        and     ecx, 1
+        shr     ebx, 2
+        add     ebx, 4
+        clc
+        ret
+.reg2:  shr     ebx, 1                  ; D0h-DEh
+        mov     ecx, 3
+        clc
+        ret
+.first: mov     ebx, edx
+        cmp     ebx, 8
+        jae     .reg1
+        mov     ecx, ebx
+        and     ecx, 1
+        shr     ebx, 1
+        clc
+        ret
+.reg1:  sub     ebx, 8
+        mov     ecx, 3
+        clc
+        ret
+.page:  mov     ebx, 7
+.pp:    cmp     dl, [pageports + ebx]
+        je      .pg
+        dec     ebx
+        jns     .pp
+.no:    stc
+        ret
+.pg:    mov     ecx, 2
+        clc
+        ret
+
+; IN AL, DX: carry and AL if it is the DMA controllers'
+dmain:  push    esi
+        push    edi
+        push    edx
+        call    dmadec
+        jc      .no
+        call    dmachk
+        cmp     ecx, 2
+        ja      .no                     ; a register: the controller's
+        je      .page
+        call    hwword                  ; address or count: where it is now
+        or      ecx, ecx
+        jnz     .ff
+        sub     ax, [d_hw + ebx * 2]    ; the address as the program sees it
+        add     ax, [d_addr + ebx * 2]
+.ff:    mov     edx, ebx
+        shr     edx, 2
+        bt      dword [d_ff], edx
+        jnc     .low
+        mov     al, ah
+.low:   btc     dword [d_ff], edx
+        jmp     short .yes
+.page:  mov     al, [d_page + ebx]
+.yes:   stc
+        jmp     short .out
+.no:    clc
+.out:   pop     edx
+        pop     edi
+        pop     esi
+        ret
+
+; OUT DX, AL: carry if done here, else the controller gets it as it is
+dmaout: push    eax
+        push    esi
+        push    edi
+        push    edx
+        call    dmadec
+        jc      .pass
+        call    dmachk
+        cmp     ecx, 2
+        jb      .word
+        je      .page
+        mov     edi, ebx                ; a register
+        and     edi, 7
+        mov     esi, ebx
+        shr     esi, 3                  ; of this controller
+        movzx   ebx, al
+        and     ebx, 3
+        lea     ebx, [ebx + esi * 4]    ; (the channel, for some)
+        cmp     edi, 2
+        je      .single
+        cmp     edi, 3
+        je      .mode
+        cmp     edi, 4
+        je      .ff
+        cmp     edi, 5
+        je      .clear
+        cmp     edi, 6
+        je      .unall
+        cmp     edi, 7
+        je      .all
+        jmp     .pass
+.single:
+        test    al, 4
+        jz      .unmask
+        bts     dword [d_mask], ebx
+        call    dmachk                  ; masked: a transfer through the
+        jmp     .pass                   ; buffer is over
+.unmask:
+        btr     dword [d_mask], ebx
+        call    prog
+        jmp     .pass
+.mode:  mov     [d_mode + ebx], al
+        jmp     .pass
+.ff:    btr     dword [d_ff], esi
+        jmp     .pass
+.clear: btr     dword [d_ff], esi             ; all masked
+        mov     al, 0x0F
+        jmp     short .all
+.unall: mov     al, 0                   ; all unmasked
+.all:   mov     ah, 4                   ; each as AL's bits say
+        mov     ebx, esi
+        shl     ebx, 2
+.bit:   shr     al, 1
+        jnc     .bitu
+        bts     dword [d_mask], ebx
+        jmp     short .bitn
+.bitu:  btr     dword [d_mask], ebx
+        call    prog
+.bitn:  inc     ebx
+        dec     ah
+        jnz     .bit
+        call    dmachk
+        jmp     .pass
+.word:  lea     edi, [d_addr + ebx * 2] ; address or count, a byte of it
+        jecxz   .wbyte
+        lea     edi, [d_count + ebx * 2]
+.wbyte: mov     edx, ebx
+        shr     edx, 2
+        bt      dword [d_ff], edx
+        adc     edi, 0
+        mov     [edi], al
+        btc     dword [d_ff], edx
+        jmp     short .new
+.page:  mov     [d_page + ebx], al
+.new:   bt      dword [d_mask], ebx           ; unmasked: at once
+        jc      .done
+        call    prog
+.done:  pop     edx
+        pop     edi
+        pop     esi
+        pop     eax
+        stc
+        ret
+.pass:  pop     edx
+        pop     edi
+        pop     esi
+        pop     eax
+        clc
+        ret
+
+; EBX = a channel, ECX = 0 its address, 1 its count: AX, from the controller
+hwword: push    edx
+        mov     edx, 0x0C               ; the flip-flop: the low byte first
+        cmp     ebx, 4
+        jb      .first
+        mov     edx, 0xD8
+.first: out     dx, al
+        lea     edx, [ebx * 2 + ecx]
+        cmp     ebx, 4
+        jb      .port
+        lea     edx, [ebx * 4 + 0xC0 - 16]
+        lea     edx, [edx + ecx * 2]
+.port:  in      al, dx
+        mov     ah, al
+        in      al, dx
+        xchg    al, ah
+        pop     edx
+        ret
+
+; Channel EBX to the controller as the program set it, through the page
+; tables (and the buffer). Keeps all.
+prog:   pushad
+        cmp     ebx, 4                  ; the cascade
+        je      .ret
+        cmp     [b_chan], bl            ; the buffer's: over
+        jne     .calc
+        call    bdone
+.calc:  movzx   eax, word [d_addr + ebx * 2]
+        movzx   ecx, word [d_count + ebx * 2]
+        inc     ecx
+        movzx   edx, byte [d_page + ebx]
+        cmp     ebx, 4
+        jb      .bytes
+        shl     eax, 1                  ; channels 4-7 count words
+        shl     ecx, 1
+        and     dl, 0xFE
+.bytes: shl     edx, 16
+        add     eax, edx
+        call    xlate
+        mov     ebp, eax                ; the physical address
+        mov     esi, eax
+        mov     edx, 0x0C
+        lea     edi, [ebx * 2]
+        cmp     ebx, 4
+        jb      .write
+        mov     edx, 0xD8
+        shr     esi, 1
+        lea     edi, [ebx * 4 + 0xC0 - 16]
+.write: out     dx, al                  ; the flip-flop
+        mov     edx, edi
+        mov     eax, esi
+        mov     [d_hw + ebx * 2], ax
+        out     dx, al
+        mov     al, ah
+        out     dx, al
+        inc     edx                     ; the count
+        cmp     ebx, 4
+        jb      .count
+        inc     edx
+.count: mov     ax, [d_count + ebx * 2]
+        out     dx, al
+        mov     al, ah
+        out     dx, al
+        movzx   edx, byte [pageports + ebx]
+        mov     eax, ebp
+        shr     eax, 16
+        out     dx, al
+.ret:   popad
+        ret
+
+; EAX = the transfer's start as V86 mode sees it, ECX its bytes, EBX the
+; channel: EAX = where the controller is to go
+xlate:
+%ifdef NODMA
+        ret
+%endif
+        cmp     eax, 0x110000           ; above: physical already
+        jae     .ret
+        mov     esi, eax
+        shr     esi, 12
+        mov     edi, [T_PT + esi * 4]
+        and     edi, ~0xFFF
+        push    edi                     ; its first page
+        lea     edx, [eax + ecx - 1]
+        shr     edx, 12                 ; its last
+.page:  cmp     esi, edx
+        je      .whole
+        inc     esi
+        add     edi, 4096
+        cmp     esi, 0x400
+        jae     .apart
+        push    eax
+        mov     eax, [T_PT + esi * 4]
+        and     eax, ~0xFFF
+        cmp     eax, edi
+        pop     eax
+        jne     .apart
+        jmp     .page
+.whole: pop     edi                     ; one piece: there, unless it
+        mov     edx, eax                ; crosses 64 KB (128 KB for words)
+        and     edx, 0xFFF
+        add     edi, edx
+        lea     edx, [edi + ecx - 1]
+        cmp     edx, 0x1000000
+        jae     .buf
+        xor     edx, edi
+        and     edx, 0xFFFF0000
+        cmp     ebx, 4
+        jb      .cross
+        and     edx, 0xFFFE0000
+.cross: or      edx, edx
+        jnz     .buf
+        mov     eax, edi
+.ret:   ret
+.apart: pop     edi
+        mov     edx, eax
+        and     edx, 0xFFF
+        add     edi, edx
+.buf:   cmp     ecx, DMABUF             ; through the buffer, if it can
+        ja      .asis
+        cmp     byte [b_chan], 0xFF
+        jne     .asis
+        test    byte [d_mode + ebx], 0x10       ; not round and round
+        jnz     .asis
+        mov     [b_chan], bl
+        mov     [b_lin], eax
+        mov     [b_len], ecx
+        mov     dl, [d_mode + ebx]
+        and     dl, 0x0C
+        mov     [b_dir], dl
+        cmp     dl, 0x08                ; from memory: into the buffer now
+        jne     .bphys
+        push    ds
+        push    es
+        mov     esi, eax
+        mov     edi, WIN_DMA
+        mov     ax, S_FLAT
+        mov     ds, ax
+        mov     es, ax
+        rep     movsb
+        pop     es
+        pop     ds
+.bphys: mov     eax, [b_phys]
+        ret
+.asis:  mov     eax, edi                ; else as well as it goes
+        ret
+
+; The buffer's transfer done (its count past 0, or the channel masked):
+; into memory, copied to where the program wanted it. Keeps all.
+dmachk: cmp     byte [b_chan], 0xFF
+        je      .ret
+        pushad
+        movzx   ebx, byte [b_chan]
+        bt      dword [d_mask], ebx
+        jc      .done
+        mov     ecx, 1
+        call    hwword
+        cmp     ax, 0xFFFF
+        jne     .out
+.done:  call    bdone
+.out:   popad
+.ret:   ret
+
+bdone:  cmp     byte [b_dir], 0x04      ; into memory
+        jne     .free
+        push    ds
+        push    es
+        mov     esi, WIN_DMA
+        mov     edi, [b_lin]
+        mov     ecx, [b_len]
+        mov     ax, S_FLAT
+        mov     ds, ax
+        mov     es, ax
+        rep     movsb
+        pop     es
+        pop     ds
+.free:  mov     byte [b_chan], 0xFF
+        ret
+
 ; 0Fh: control registers can be read, the rest is the end
 twobyte:
         mov     al, [fs:esi]
@@ -761,6 +1854,31 @@ twobyte:
 priv:   cmp     word [ebp + F_CS], 0xF000       ; the BIOS: Ctrl+Alt+Del,
         je      reset                           ; the restart that follows
         jmp     panic
+
+; EMS: window AL shows page CL (FFh: what is there without it)
+mapwin: movzx   eax, byte [ebp + F_EAX]
+        and     eax, 3
+        shl     eax, 14
+        add     eax, [frame_lin]
+        mov     edi, eax
+        shr     edi, 12
+        lea     edi, [T_PT + edi * 4]
+        movzx   ecx, byte [ebp + F_ECX]
+        cmp     cl, 0xFF
+        je      .page
+        shl     ecx, 14
+        add     ecx, [ems_phys]
+        mov     eax, ecx
+.page:  or      al, 7
+        mov     ecx, 4
+.pte:   mov     [edi], eax
+        add     edi, 4
+        add     eax, 4096
+        loop    .pte
+        mov     eax, cr3
+        mov     cr3, eax
+        inc     word [ebp + F_EIP]      ; on behind the HLT
+        jmp     resume
 
 ; INT 15h AH=87h: CX words, ES:SI the BIOS's descriptors (source at 12h,
 ; destination at 1Ah). Below 1 MB as V86 mode sees it, above physically.
@@ -804,7 +1922,7 @@ move:   movzx   esi, word [ebp + F_ES]
 .error: mov     byte [ebp + F_EAX + 1], 2
         or      byte [ebp + F_EFL], 1
 .out:   inc     word [ebp + F_EIP]      ; on behind the HLT
-        jmp     back
+        jmp     resume
 
 ; The descriptor at linear EBX, ECX bytes: EAX = where to copy, through the
 ; window at EDI if it is above 1 MB
@@ -972,3 +2090,7 @@ mv_so   equ     mv_sh + 2
 mv_dh   equ     mv_so + 4
 mv_do   equ     mv_dh + 2
 kmd_end equ     mv_do + 4
+
+%if (tables - $$) + MAXP * (2 + HSIZE) > (kmd_end - $$)
+%error "EMS's tables are longer than the module"
+%endif

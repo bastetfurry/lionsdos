@@ -117,7 +117,7 @@ Reference* (Microsoft, 1991) and *Undocumented DOS*.
 
 ## Distribution disks
 
-`make dist` (or `tools/mkdist.py`) writes `build/dist/lionsdos-0.2-360k.img`,
+`make dist` (or `tools/mkdist.py`) writes `build/dist/lionsdos-0.3-360k.img`,
 `-720k`, `-1200k` and `-1440k`: each the whole system, starting by itself, with
 `README.TXT` and the licence as `COPYING.TXT`. GPLv3 wants the source offered with the binaries:
 `README.TXT` names https://github.com/bastetfurry/lionsdos, where it will be
@@ -342,13 +342,14 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
       privileged instructions emulated, INT 15h AH=87h and A20 (the BIOS,
       the keyboard controller, port 92h) done by the monitor, so that
       `XMS.KMD` works on unchanged. See [MODULES.md](MODULES.md).
-   2. DMA: the DMA ports trapped and a buffer, once memory is remapped (a
-      diskette must not be written from the wrong place); VDS, INT 4Bh, for
-      bus-mastering drivers.
-   3. UMBs, as `NOEMS`: RAM mapped into the free parts of C000-EFFF, handed
-      to the kernel as `UMB=` is now.
-   4. EMS 4.0: LTEMS's INT 67h, split into a core and a back end (as
-      `xms.asm` and `xmscore.asm` are), with page tables as the back end.
+   2. Done but VDS: the DMA ports trapped and a buffer, once memory is
+      remapped (a diskette must not be written from the wrong place). To
+      come: VDS, INT 4Bh, for bus-mastering drivers.
+   3. Done: UMBs, `NOEMS` and `RAM`: RAM mapped into the free parts of
+      C000-EFFF, handed to DOS through XMS 10h and 11h, as EMM386.EXE does.
+   4. Done: EMS 4.0: LTEMS's INT 67h, split into a core
+      (`modules/emscore.inc`) and a back end, with page tables as this one.
+      Later perhaps: more than 255 pages, mappable conventional memory.
    5. VCPI, for DOS extenders: DOS/4GW, so Doom, tests it.
    6. Windows in 386 enhanced mode with the monitor running (the handover on
       INT 2Fh AX=1605h). Until then `EMM386 OFF` or no module.
