@@ -12,6 +12,8 @@ I was disappointed at another recent DOS project that was clearly vibe-coded, ap
 Nothing works and the people behind it abused a name from my childhood to present it all,
 making me ponder that i could do much better. And of course FOSS, which follows my code of honor with using AI.
 
+Yes, i know that FreeDOS exists, but that one works less favorable for retro machines. I speak from experience.
+
 So i started pondering what the goal would be, gathered some games and software to test against where i knew
 that they would pose a challenge to get a proper working kernel, with everything i ever wanted as QoL and where
 i saw the drawbacks of the old ways.
