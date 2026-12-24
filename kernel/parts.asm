@@ -255,8 +255,22 @@ busy:   push    ax
 ;      0:0 for none. LOADMOD and MODULE= link and unlink them
 ;   6  ES:DI = the table a DOS 5 gives Windows 3.0's DOS manager (data.asm),
 ;      for DOSMGRTB.KMD
+;   7  CX:DX = LFN.KMD's handler of INT 21h AH=71h (0:0 = none): the table
+;      below to ES:DI, AX = this code's segment
+
+; What LFN.KMD uses of the kernel, in the order of utils/kmd.inc's struc
+; LX: near routines in this segment (kretf a far return), then data
+lfn_tab:        dw 1                    ; this table's version
+                dw kretf, canon, walk, select, dir_open, dir_next
+                dw freeentry, dirty, flushall, fail, lookup, editentry
+                dw functions, cdsptr, upcase
+                dw lfnslots, pathbuf, name11, dentry, dentsec
+                dw dentidx, dircount, dirclus, netdrv, isroot, dpb
+                dw srchattr, curdrive, found_dev
+LFN_WORDS       equ ($ - lfn_tab) / 2
+
 lionsfn:
-        cmp     bx, 6
+        cmp     bx, 7
         ja      .iret
         push    ds
         push    es
@@ -301,7 +315,7 @@ lionsfn:
         pop     ds
 .iret:  iret
 .calls: dw      .check, .rescan, .forget, .info, .seen
-        dw      .modules, .dosmgr
+        dw      .modules, .dosmgr, .lfn
 
 .seen:  push    di
         call    .caller
@@ -327,6 +341,15 @@ lionsfn:
         ret
 .dosmgr: mov     di, dosmgr_tab
         jmp     short .give
+.lfn:   mov     [lfnhook], dx
+        mov     [lfnhook + 2], cx
+        call    .caller
+        mov     es, [es:bp + 2]
+        mov     si, lfn_tab
+        mov     cx, LFN_WORDS
+        cs rep  movsw
+        mov     ax, cs
+        ret
 .modules:
         mov     di, mod_head
 .give:  call    .caller                 ; ES for the caller: on its stack

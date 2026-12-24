@@ -1,0 +1,287 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""LFN.KMD: the long name calls of Windows 95 (INT 21h AH=71h) through
+LFNTEST.COM, on a diskette whose long names mtools wrote; then what we
+wrote, read by mtools and checked by fsck.fat. Without the module the calls
+answer 7100h, and the kernel shows no long name as a volume label. A CD
+from xorriso with Joliet's names, through ATAPI.KMD and CDEX.KMD."""
+import pathlib, shutil, subprocess, sys, tempfile, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from reference import B, run, mt, build
+
+
+def boot(tmp, module=True):
+    img = tmp / ("boot.img" if module else "plain.img")
+    bat = tmp / "autoexec.bat"
+    bat.write_bytes(b"@echo off\r\nprompt $p$g\r\npath a:\\\r\n"
+                    + (b"loadmod a:\\lfn.kmd\r\n" if module else b""))
+    build(img, "720", B / "boot.bin", B / "mbr.bin",
+          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
+           (bat, "AUTOEXEC.BAT"), (B / "lfn.kmd", "LFN.KMD"),
+           (B / "lfntest.com", "LFNTEST.COM"), (B / "loadmod.com", "LOADMOD.COM")])
+    return img
+
+
+def diskette(tmp, label="LFNTEST"):
+    """1.44 MB: two files and a directory with long names, readme.txt in
+    lower case without one (Windows NT's flags, as mtools writes it)"""
+    disk = tmp / "b.img"
+    disk.write_bytes(bytes(1474560))
+    mt("mformat", disk, "-f", "1440", *(["-v", label] if label else []), "::")
+    f = tmp / "x.txt"
+    f.write_bytes(b"Long one\r\n")
+    mt("mcopy", disk, f, "::A Long File Name.txt")
+    mt("mmd", disk, "::My Documents")
+    f.write_bytes(b"inside\r\n")
+    mt("mcopy", disk, f, "::My Documents/Letter to Grandma.doc")
+    mt("mcopy", disk, f, "::readme.txt")
+    return disk
+
+
+def mdir(disk, path="::"):
+    """mtools' listing: short name, long name of each entry"""
+    out = subprocess.run(["mdir", "-i", disk, path], capture_output=True,
+                         text=True, check=True).stdout
+    return [line for line in out.splitlines()[4:] if line[:1] not in ("", " ")]
+
+
+def fsck(test, disk):
+    r = subprocess.run(["fsck.fat", "-n", disk], capture_output=True, text=True)
+    test.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+    test.assertEqual(r.stdout.count("\n"), 2, r.stdout)
+
+
+class Calls(unittest.TestCase):
+    def test_names(self):
+        """Lists, lookups, new files and directories, renames (in place,
+        to another directory, longer, only the case), deletes"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            disk = diskette(tmp)
+            out = run(boot(tmp), disk, [
+                "lfntest l *", "lfntest l My Documents\\*",
+                "lfntest c This is a new file.text",
+                "lfntest o this is a NEW file.text",
+                "lfntest m New Folder",
+                "lfntest c New Folder\\Inner file name.txt",
+                "lfntest h new folder", "lfntest g", "lfntest l *",
+                "lfntest n Inner file name.txt^..\\Moved out and renamed.txt",
+                "lfntest h ..", "lfntest g", "dir",
+                "lfntest 0 my documents\\letter to grandma.doc",
+                "lfntest 1 my documents\\letter to grandma.doc",
+                "lfntest 2 MYDOCU~1\\LETTER~1.DOC",
+                "lfntest 0 New Folder\\not there yet.txt",
+                "lfntest 2 README.TXT",
+                "lfntest v B:\\", "lfntest s Some long name.html", "lfntest s readme.txt",
+                "lfntest a My Documents", "lfntest t",
+                "lfntest c This is a new file.text2", "lfntest c This is a new file.textual",
+                "lfntest l this*",
+                "lfntest n README.TXT^readme.txt",
+                "lfntest n readme.txt^A much much longer name for the readme file.txt",
+                "lfntest d this is a new file.text2", "lfntest w *.textual",
+                "lfntest r new folder", "lfntest r my documents",
+                "lfntest o nothing here", "lfntest l nothing*", "lfntest h nowhere",
+                "lfntest c nowhere\\x", "lfntest m a long file name.txt", "lfntest c bad:name",
+                "lfntest l *"], timeout=20)
+            self.assertEqual(out[0], "A Long File Name.txt|ALONGF~1.TXT|10|20\n"
+                             "My Documents|MYDOCU~1|0|10\nreadme.txt||8|20")
+            self.assertEqual(out[1], ".||0|10\n..||0|10\n"
+                             "Letter to Grandma.doc|LETTER~1.DOC|8|20")
+            self.assertEqual(out[3], "This is a new file.text")
+            self.assertEqual(out[7], "New Folder")
+            self.assertEqual(out[8], ".||0|10\n..||0|10\n"
+                             "Inner file name.txt|INNERF~1.TXT|30|20")
+            self.assertEqual(out[11], "")
+            self.assertIn("MOVEDO~1 TXT        30", out[12])
+            self.assertEqual(out[13:18], [
+                "B:\\My Documents\\Letter to Grandma.doc",
+                "B:\\MYDOCU~1\\LETTER~1.DOC",
+                "B:\\My Documents\\Letter to Grandma.doc",
+                "B:\\New Folder\\not there yet.txt",
+                "B:\\readme.txt"])
+            self.assertEqual(out[18:23], ["4006 255 260 FAT", "SOMELO~1.HTM", "README.TXT",
+                                          "10", "01DA6B15A013FA40 6DBD585D32"])
+            self.assertEqual(out[25], "This is a new file.text|THISIS~1.TEX|23|20\n"
+                             "This is a new file.text2|THISIS~2.TEX|24|20\n"
+                             "This is a new file.textual|THISIS~3.TEX|26|20")
+            self.assertEqual(out[31:38], [  # not empty; and failures
+                "error 0005", "error 0002", "error 0002", "error 0003", "error 0003",
+                "error 0005", "error 0002"])
+            self.assertEqual(out[38], "A Long File Name.txt|ALONGF~1.TXT|10|20\n"
+                             "My Documents|MYDOCU~1|0|10\n"
+                             "This is a new file.text|THISIS~1.TEX|23|20\n"
+                             "Moved out and renamed.txt|MOVEDO~1.TXT|30|20\n"
+                             "A much much longer name for the readme file.txt|AMUCHM~1.TXT|8|20")
+            fsck(self, disk)
+            names = mdir(disk)
+            self.assertEqual(names[-3:], ["This is a new file.text", "Moved out and renamed.txt",
+                                          "A much much longer name for the readme file.txt"])
+            self.assertIn("AMUCHM~1 TXT", mdir(disk)[-1])     # no lower case left
+
+    def test_growing(self):
+        """Twenty long names in a directory: it grows by clusters, ~10 on;
+        some deleted by wildcards"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            disk = diskette(tmp)
+            bat = tmp / "many.bat"
+            bat.write_bytes(b"@echo off\r\nlfntest m Lots of files here\r\n"
+                            b"for %%i in (01 02 03 04 05 06 07 08 09 10) do "
+                            b"lfntest c Lots of files here\\File number %%i.text\r\n"
+                            b"for %%i in (11 12 13 14 15 16 17 18 19 20) do "
+                            b"lfntest c Lots of files here\\File number %%i.text\r\n")
+            mt("mcopy", disk, bat, "::MANY.BAT")
+            out = run(boot(tmp), disk, ["many", "lfntest l lots of files here\\*",
+                                        "lfntest w lots of files here\\*1?.*",
+                                        "lfntest l lots of files here\\*"], timeout=60)
+            names = [f"File number {i:02}.text|FILENU~{i}.TEX|38|20" if i < 10 else
+                     f"File number {i:02}.text|FILEN~{i}.TEX|38|20" for i in range(1, 21)]
+            self.assertEqual(out[1].splitlines()[2:], names)
+            self.assertEqual(out[3].splitlines()[2:], names[:9] + names[19:])
+            fsck(self, disk)
+            self.assertEqual(len(mdir(disk, "::Lots of files here")), 12)
+
+    def test_without(self):
+        """No module: AH=71h fails as without long names. A long name's
+        entries are no volume label (DIR, VOL), also with /A"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            disk = diskette(tmp, label=None)
+            out = run(boot(tmp, module=False), disk,
+                      ["vol", "dir /a", "lfntest v B:\\", "lfntest l *"], timeout=20)
+            self.assertIn("Volume in drive B has no label", out[0])
+            self.assertIn("ALONGF~1 TXT", out[1])
+            self.assertEqual(len(out[1].splitlines()), 9)
+            self.assertEqual(out[2:], ["error 7100", "error 7100"])
+
+
+class Shell(unittest.TestCase):
+    def test_commands(self):
+        """COMMAND.COM with the module: DIR shows long names behind the short
+        ones, /B and /S only them; the header, CD and the prompt the long
+        path; quoted names with blanks for CD, TYPE, COPY, REN, MD, RD,
+        DEL; wildcards found and merged on the long names"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            disk = diskette(tmp)
+            out = run(boot(tmp), disk, [
+                "dir", 'cd "My Documents"', "cd",
+                'type "letter to grandma.doc"',
+                'copy "Letter to Grandma.doc" "..\\A copy of it.txt"', "cd ..",
+                'ren "a copy of it.txt" "Renamed copy.txt"',
+                'md "Another Folder"', 'copy "my documents\\*.*" "another folder"',
+                'dir "another folder"', "ren *.txt *.bak", "dir /s /b",
+                'del "another folder\\*.doc"', 'rd "another folder"',
+                'ren "renamed copy.bak" ????.x', 'del "a long file name.bak"',
+                "dir /b"], timeout=30)
+            self.assertIn("ALONGF~1 TXT        10", out[0])
+            self.assertTrue(out[0].splitlines()[4].endswith(" A Long File Name.txt"))
+            self.assertTrue(out[0].splitlines()[5].endswith(" My Documents"))
+            self.assertTrue(out[0].splitlines()[6].endswith(" readme.txt"))
+            self.assertEqual(out[2], "B:\\My Documents")
+            self.assertEqual(out[3], "inside")
+            self.assertIn("1 file(s) copied", out[4])
+            self.assertIn("my documents\\Letter to Grandma.doc", out[8])
+            self.assertIn("Directory of B:\\Another Folder", out[9])
+            self.assertIn(" Letter to Grandma.doc", out[9])
+            self.assertEqual(out[11].splitlines(), [
+                "B:\\A Long File Name.bak", "B:\\My Documents",
+                "B:\\Renamed copy.bak", "B:\\Another Folder", "B:\\readme.bak",
+                "B:\\Another Folder\\Letter to Grandma.doc",
+                "B:\\My Documents\\Letter to Grandma.doc"])
+            self.assertEqual(out[16].splitlines(),
+                             ["My Documents", "Rena.x", "readme.bak"])
+            for i in (1, 5, 6, 7, 10, 12, 13, 14, 15):
+                self.assertEqual(out[i], "", (i, out[i]))
+            fsck(self, disk)
+            self.assertEqual(len(mdir(disk)), 3)
+
+
+def joliet(tmp, *options):
+    """A CD with long names in Joliet's tree (and the short ones mkisofs
+    makes in the first): files, empty ones (which share their extent),
+    directories found by a file in them, by their name, and empty"""
+    root = tmp / "cd"
+    (root / "Program Files/Some Program").mkdir(parents=True)
+    (root / "Empty Folder").mkdir()
+    (root / "Another Long Folder").mkdir()
+    (root / "Another Long Folder/inside.txt").write_bytes(b"inside\r\n")
+    (root / "Long File Name.txt").write_bytes(b"long one\r\n")
+    (root / "Program Files/Some Program/readme first.txt").write_bytes(b"read me\r\n")
+    (root / "DATA.DAT").write_bytes(b"x" * 5000)
+    (root / "lower.txt").write_bytes(b"lower\r\n")
+    (root / "empty one.txt").write_bytes(b"")
+    (root / "empty two.txt").write_bytes(b"")
+    (root / "Grüße.txt").write_bytes(b"gruss\r\n")
+    iso = tmp / "j.iso"
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", *options, "-V", "JOLIET",
+                    "-o", str(iso), str(root)], check=True, capture_output=True)
+    return iso
+
+
+@unittest.skipUnless(shutil.which("xorriso"), "no xorriso")
+class Joliet(unittest.TestCase):
+    def cd(self, tmp, iso, commands):
+        import test_redir
+        img = test_redir.system(tmp, True, [B / "lfn.kmd", B / "lfntest.com"],
+                                "atapi.kmd", True)
+        bat = tmp / "AUTOEXEC.BAT"
+        bat.write_bytes(b"@echo off\r\nprompt $p$g\r\npath a:\\\r\n"
+                        b"LOADMOD A:\\CDEX /L:D\r\nLOADMOD A:\\LFN\r\n")
+        mt("mcopy", img, "-o", bat, "::AUTOEXEC.BAT")
+        disk = diskette(tmp, label=None)
+        cd = ("-drive", f"file={iso},media=cdrom,if=ide,index=2,readonly=on")
+        return run(img, disk, commands, timeout=60, extra=cd), disk
+
+    def test_names(self):
+        """The calls and COMMAND.COM on a Joliet CD: long names and short
+        ones, paths both ways, CD, TYPE, DIR /S; COPY to a diskette keeps
+        the long names; writing is denied as the old calls deny it"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out, disk = self.cd(tmp, joliet(tmp, "-J", "-joliet-long"), [
+                "lfntest l D:\\*", "lfntest v D:\\",
+                "lfntest 2 D:\\program files\\some program\\readme first.txt",
+                "lfntest 1 D:\\program files\\some program\\readme first.txt",
+                "d:", 'cd "program files\\some program"', "cd", "lfntest 0 X",
+                'type "readme first.txt"', "dir", "cd \\", "dir /s /b",
+                'copy "long file name.txt" b:', "copy gr*.txt b:",
+                "lfntest m D:\\New Folder", "lfntest c D:\\New File.txt",
+                "lfntest r D:\\lower.txt^Lower.txt", "lfntest d D:\\lower.txt"])
+            fsck(self, disk)
+            names = mdir(disk)
+        self.assertEqual(out[0].splitlines(), [
+            "Another Long Folder|ANOTHER_|2048|10", "DATA.DAT||5000|01",
+            "Empty Folder|EMPTY_FO|2048|10", "empty one.txt|EMPTY_ON.TXT|0|01",
+            "empty two.txt|EMPTY_TW.TXT|0|01", "Grüße.txt|GR__E.TXT|7|01",
+            "Long File Name.txt|LONG_FIL.TXT|10|01", "lower.txt|LOWER.TXT|7|01",
+            "Program Files|PROGRAM_|2048|10"])
+        self.assertEqual(out[1], "4006 255 260 CDFS")
+        self.assertEqual(out[2], "D:\\Program Files\\Some Program\\readme first.txt")
+        self.assertEqual(out[3], "\\\\D.\\A.\\PROGRAM_\\SOME_PRO\\README_F.TXT")
+        self.assertEqual(out[6], "D:\\Program Files\\Some Program")
+        self.assertEqual(out[7], "D:\\Program Files\\Some Program\\X")
+        self.assertEqual(out[8], "read me")
+        self.assertIn("Directory of D:\\Program Files\\Some Program", out[9])
+        self.assertIn("README_F TXT         9", out[9])
+        self.assertIn(" readme first.txt", out[9])
+        self.assertIn("D:\\Another Long Folder\\inside.txt", out[11].splitlines())
+        self.assertIn("D:\\Program Files\\Some Program\\readme first.txt",
+                      out[11].splitlines())
+        # as the old calls: MKDIR, rename, delete 41h, create 5 (as MSCDEX)
+        self.assertEqual(out[14:], ["error 0041", "error 0005", "error 0041", "error 0041"])
+        for name in "LONGFI~1 TXT        10", "GRÜßE    TXT         7":
+            self.assertTrue(any(line.startswith(name) for line in names), names)
+        self.assertTrue(any(line.endswith(" Long File Name.txt") for line in names), names)
+        self.assertTrue(any(line.endswith(" Grüße.txt") for line in names), names)
+
+    def test_plain(self):
+        """A CD without Joliet: the short names only, as without LFN.KMD"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out, _ = self.cd(tmp, joliet(tmp), ["lfntest l D:\\*", "d:", "dir /b"])
+        self.assertIn("LONG_FIL.TXT||10|01", out[0].splitlines())
+        self.assertIn("LONG_FIL.TXT", out[2].splitlines())
+
+
+if __name__ == "__main__":
+    unittest.main()

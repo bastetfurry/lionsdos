@@ -686,16 +686,22 @@ storeentry:
 .ret:   ret
 
 ; Find a free entry in directory [dirclus], making the directory longer if
-; need be. Sets dentsec and dentidx. Carry and AX on failure.
+; need be, with [lfnslots] free ones right before it (LFN.KMD's long name
+; goes there). Sets dentsec and dentidx. Carry and AX on failure.
 freeentry:
         mov     ax, [dirclus]
         call    dir_open
+.used:  xor     cx, cx                  ; free ones in a row before it
 .next:  call    dir_next
         jc      .end
         cmp     byte [es:di], 0
-        je      .ok
+        je      .free
         cmp     byte [es:di], 0xE5
-        jne     .next
+        jne     .used
+.free:  cmp     cl, [lfnslots]
+        jae     .ok
+        inc     cx
+        jmp     .next
 .ok:    clc
         ret
 .end:   cmp     ax, E_NOMORE
@@ -704,7 +710,9 @@ freeentry:
         cmp     word [dirclus], 0       ; the root cannot grow
         je      .fail
         mov     ax, [da_clus]
+        push    cx
         call    zerocluster
+        pop     cx
         jc      .ret
         jmp     .next
 .fail:  stc

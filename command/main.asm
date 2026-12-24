@@ -509,6 +509,7 @@ lhend:  push    es
 
 ; Run the command at SI; pipes and redirection have been dealt with
 dispatch:
+        call    lfncheck
         call    skipblank
         cmp     byte [si], '@'
         jne     .at
@@ -1009,7 +1010,7 @@ redirect:
 .input: call    .name
         mov     dx, temp
         mov     ax, 0x3D00
-        int     0x21
+        call    dos
         jc      .nofile
         mov     bx, r_in
         mov     cx, 0x18
@@ -1025,7 +1026,7 @@ redirect:
         mov     dx, temp
         jcxz    .create
         mov     ax, 0x3D01
-        int     0x21
+        call    dos
         jc      .create
         mov     bx, ax
         push    ax
@@ -1039,7 +1040,7 @@ redirect:
         mov     dx, temp
         xor     cx, cx
         mov     ah, 0x3C
-        int     0x21
+        call    dos
         jc      .cannot
 .opened:
         mov     bx, r_out

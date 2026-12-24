@@ -18,6 +18,7 @@ m_autoexec:     db '\AUTOEXEC.BAT'
 m_nothing:      db 0
 m_ctrlz:        db 0x1A
 m_nul:          db 'NUL', 0
+m_lfnx:         db 'x', 0
 m_all:          db '*.*', 0
 m_prompt:       db '$P$G', 0
 m_version:      db 'LionsDOS 0.3', 0

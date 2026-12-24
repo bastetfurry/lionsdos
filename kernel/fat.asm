@@ -205,6 +205,8 @@ dir_find:
         cmp     al, 0xE5
         je      .next
         mov     al, [es:di + 11]
+        cmp     al, 0x0F                ; part of a long name, not a label
+        je      .next
         mov     ah, [srchattr]
         cmp     ah, 8                   ; volume label only
         jne     .normal
@@ -265,7 +267,7 @@ toupper:
         pop     bx
         ret
 upcase: call    toupper                 ; far version for AH=38h
-        retf
+kretf:  retf                            ; LFN.KMD calls near routines here
 
 ; Country tables, for AH=65h: each with its size in front
 upper_tab:                              ; 80h..FFh in upper case

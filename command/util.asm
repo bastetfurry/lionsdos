@@ -266,19 +266,42 @@ getname:
 getname_di:                             ; at most 127 characters
         call    skipdelim
         push    dx
+        push    bx
+        mov     bx, di
         lea     dx, [di + 127]
+        xor     ah, ah                  ; AH = 1 between quotes
 .next:  mov     al, [si]
-        call    isdelim
+        or      al, al
+        jz      .end
+        cmp     byte [lfn], 0           ; with long names: as typed, and
+        je      .plain                  ; "A B" is one name
+        cmp     al, '"'
+        jne     .quoted
+        inc     si
+        xor     ah, 1
+        jmp     .next
+.quoted:
+        or      ah, ah
+        jnz     .take
+.plain: call    isdelim
         je      .end
         cmp     al, '/'
         je      .end
-        inc     si
+.take:  inc     si
         cmp     di, dx
         jae     .next
+        cmp     byte [lfn], 0
+        jne     .case
         call    upper
-        stosb
+.case:  stosb
         jmp     .next
 .end:   mov     byte [di], 0
+        cmp     byte [bx + 1], ':'      ; the drive in capitals all the same
+        jne     .out
+        mov     al, [bx]
+        call    upper
+        mov     [bx], al
+.out:   pop     bx
         pop     dx
         ret
 
@@ -314,7 +337,7 @@ iswild: push    si                      ; ZF set if path SI has * or ?
         ret
 
 isfile: mov     ax, 0x4300              ; carry if DX is no existing file
-        int     0x21
+        call    dos
         jc      .ret
         test    cl, 0x10
         jz      .ret
@@ -357,7 +380,7 @@ isdir:  push    di
         pop     si
         mov     dx, temp
         mov     ax, 0x3D00
-        int     0x21
+        call    dos
         jc      .attr
         mov     bx, ax
         mov     ah, 0x3E
@@ -373,7 +396,7 @@ isdir:  push    di
         cmp     al, ':'
         je      .yes
         mov     ax, 0x4300
-        int     0x21
+        call    dos
         jc      .ret
         test    cl, 0x10
         jnz     .yes
@@ -595,7 +618,7 @@ showcwd:
         mov     dl, 0
         mov     si, path2
         mov     ah, 0x47
-        int     0x21
+        call    dos
         jc      .ret
         mov     si, path2
         call    puts
@@ -643,3 +666,246 @@ showtime:
         call    putc
         mov     al, dl
         jmp     put2
+
+; ---- long names ----------------------------------------------------------
+; With LFN.KMD (or Windows 95) the file calls go to those of AH=71h, which
+; know long names; on a drive without them (7100h) to the old ones. A
+; search fills the DTA as AH=4Eh does, with the short name, and lname with
+; the long one; its handle is kept in the DTA's first bytes, after 0, FFh,
+; "L" (which no pattern the old call keeps there has).
+
+; [lfn] = 1 if there are long names, for the next command
+lfncheck:
+        push    si
+        push    di
+        mov     byte [lfn], 0
+        mov     si, m_lfnx
+        mov     di, lfind
+        push    ds
+        pop     es
+        xor     dx, dx
+        mov     ax, 0x71A8              ; asks no disk
+        stc
+        int     0x21
+        jc      .none
+        inc     byte [lfn]
+.none:  pop     di
+        pop     si
+        ret
+
+; INT 21h for AH = 39h-3Dh, 41h, 43h, 47h, 4Eh, 4Fh, 56h, 5Bh, 60h:
+; the same registers and results, long names where there are
+dos:    cmp     byte [lfn], 0
+        je      .old
+        mov     [lold], ax
+        cmp     ah, 0x4E
+        je      lfirst
+        cmp     ah, 0x4F
+        je      lnext
+        cmp     ah, 0x3D
+        je      lopen
+        cmp     ah, 0x3C
+        je      lcreate
+        cmp     ah, 0x5B
+        je      lnew
+        cmp     ah, 0x41
+        je      ldel
+        cmp     ah, 0x43
+        je      lattr
+        cmp     ah, 0x60
+        je      ltrue
+        cmp     ah, 0x47
+        je      .same
+        cmp     ah, 0x56
+        je      .same
+        cmp     ah, 0x39
+        jb      .old
+        cmp     ah, 0x3B
+        jbe     .same
+.old:   int     0x21
+        ret
+.same:  mov     al, ah                  ; 39h-3Bh, 47h, 56h: the same
+        mov     ah, 0x71                ; registers
+        stc
+        int     0x21
+; After the call of AH=71h: done, unless it was 7100h; then the old call
+lback:  jnc     .ret
+        cmp     ax, 0x7100
+        je      .old
+        stc
+.ret:   ret
+.old:   mov     ax, [lold]
+        int     0x21
+        ret
+
+ldel:   push    si                      ; no wildcards
+        xor     si, si
+        mov     ax, 0x7141
+        stc
+        int     0x21
+        pop     si
+        jmp     lback
+
+lattr:  push    bx                      ; AL to BL
+        mov     bl, al
+        mov     ax, 0x7143
+        stc
+        int     0x21
+        pop     bx
+        jmp     lback
+
+ltrue:  push    cx                      ; as it is, long
+        xor     cx, cx
+        mov     ax, 0x7160
+        stc
+        int     0x21
+        pop     cx
+        jmp     lback
+
+lopen:  push    bx                      ; AL = mode, open only
+        push    cx
+        push    dx
+        push    si
+        mov     bl, al
+        xor     bh, bh
+        xor     cx, cx
+        mov     al, 1
+        jmp     short lmake
+lcreate:
+        mov     al, 0x12                ; create, or empty
+        jmp     short lnew2
+lnew:   mov     al, 0x10                ; create only
+lnew2:  push    bx
+        push    cx
+        push    dx
+        push    si
+        mov     bx, 2
+lmake:  mov     si, dx
+        xor     ah, ah
+        mov     dx, ax
+        mov     ax, 0x716C
+        stc
+        int     0x21
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        jmp     lback
+
+lfirst: test    cl, 8                   ; labels: only the old call
+        jnz     dos.old
+        push    bx
+        push    cx
+        push    si
+        push    di
+        push    es
+        mov     si, 1                   ; DOS's times
+        push    ds
+        pop     es
+        mov     di, lfind
+        xor     ch, ch
+        mov     ax, 0x714E
+        stc
+        int     0x21
+        jc      lfound
+        call    lfill
+lfound: pop     es
+        pop     di
+        pop     si
+        pop     cx
+        pop     bx
+        jmp     lback
+
+lnext:  push    bx
+        push    cx
+        push    si
+        push    di
+        push    es
+        mov     ah, 0x2F
+        int     0x21
+        call    islfn
+        jne     .old
+        mov     bx, [es:bx + 4]
+        mov     si, 1
+        push    ds
+        pop     es
+        mov     di, lfind
+        mov     ax, 0x714F
+        stc
+        int     0x21
+        jnc     .fill
+        push    ax                      ; no more: the search is done
+        mov     ax, 0x71A1
+        int     0x21
+        mov     ah, 0x2F
+        int     0x21
+        mov     byte [es:bx + 1], 0
+        pop     ax
+        stc
+        jmp     lfound
+.fill:  mov     ax, bx                  ; the handle again
+        call    lfill
+        jmp     lfound
+.old:   pop     es
+        pop     di
+        pop     si
+        pop     cx
+        pop     bx
+        jmp     lback.old
+
+; SI = lname if the search in dta found it with long names. Keeps the rest
+longname:
+        push    es
+        push    bx
+        push    ds
+        pop     es
+        mov     bx, dta
+        call    islfn
+        jne     .short
+        mov     si, lname
+.short: pop     bx
+        pop     es
+        ret
+
+; Is DTA ES:BX one of a search with long names? ZF if so
+islfn:  cmp     word [es:bx + 1], 0xFF00
+        jne     .ret
+        cmp     byte [es:bx + 3], 'L'
+.ret:   ret
+
+; lfind to the DTA, as AH=4Eh fills it; handle AX. Clears carry
+lfill:  push    ax
+        mov     ah, 0x2F
+        int     0x21
+        pop     ax
+        mov     word [es:bx + 1], 0xFF00
+        mov     byte [es:bx + 3], 'L'
+        mov     [es:bx + 4], ax
+        mov     al, [lfind]
+        mov     [es:bx + 21], al
+        mov     ax, [lfind + 20]        ; time and date
+        mov     [es:bx + 22], ax
+        mov     ax, [lfind + 22]
+        mov     [es:bx + 24], ax
+        mov     ax, [lfind + 32]        ; size
+        mov     [es:bx + 26], ax
+        mov     ax, [lfind + 34]
+        mov     [es:bx + 28], ax
+        mov     si, lfind + 304         ; the short name, if it has
+        cmp     byte [si], 0            ; another
+        jne     .short
+        mov     si, lfind + 44
+.short: lea     di, [bx + 30]
+        mov     cx, 13
+.copy:  lodsb
+        call    upper
+        stosb
+        or      al, al
+        loopnz  .copy
+        mov     si, lfind + 44
+        mov     di, lname
+        push    ds
+        pop     es
+        call    strcpy
+        xor     ax, ax
+        ret

@@ -417,6 +417,10 @@ fname:          resb 134                ; "\*.*" behind them
 path1:          resb 134
 path2:          resb 134
 iobuf:          resb 258
+lfind:          resb 318                ; a search with long names (714Eh)
+lname:          resb 262                ; the long name it found
+lold:           resw 1                  ; the old call's AX
+lfn:            resb 1                  ; there are long names
                 alignb 2
 bss_end:
                 resb 512

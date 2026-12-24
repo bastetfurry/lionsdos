@@ -12,7 +12,7 @@ cmd_cd: call    getname
         je      .drive
         mov     dx, path1
         mov     ah, 0x3B
-        int     0x21
+        call    dos
         jnc     .ret
         mov     si, m_baddir
         jmp     puts
@@ -29,7 +29,7 @@ cmd_cd: call    getname
         sub     dl, '@'
         mov     si, path2
         mov     ah, 0x47
-        int     0x21
+        call    dos
         mov     si, m_baddrive
         jc      .say
         mov     si, path2
@@ -50,7 +50,7 @@ dircall:
         cmp     byte [path1], 0
         je      needparam
         mov     dx, path1
-        int     0x21
+        call    dos
         jnc     .ret
         mov     si, path1               ; MD: say so if it is there already
         cmp     bx, m_cannotmkdir
@@ -72,7 +72,7 @@ cmd_type:
         je      needparam
         mov     dx, path1
         mov     ax, 0x3D00
-        int     0x21
+        call    dos
         jc      .none
         mov     bx, ax
 .next:  mov     dx, iobuf
@@ -175,12 +175,12 @@ cmd_del:
 .go:    mov     dx, path1
         xor     cx, cx
         mov     ah, 0x4E
-        int     0x21
+        call    dos
         jc      .none
 .next:  call    foundname               ; to path2
         mov     dx, path2
         mov     ah, 0x41
-        int     0x21
+        call    dos
         jnc     .deleted
         mov     si, path2
         call    puts
@@ -189,7 +189,7 @@ cmd_del:
         call    puts
 .deleted:
         mov     ah, 0x4F
-        int     0x21
+        call    dos
         jnc     .next
 .ret:   ret
 .none:  mov     si, m_notfound
@@ -204,6 +204,7 @@ foundname:
         call    filepart
         mov     di, si
         mov     si, dta + 30
+        call    longname
         jmp     strcpy
 
 cmd_ren:
@@ -220,7 +221,7 @@ cmd_ren:
         mov     dx, path1
         mov     cx, 0x10
         mov     ah, 0x4E
-        int     0x21
+        call    dos
         mov     dx, m_dupname
         jc      .fail
 .next:  cmp     byte [dta + 30], '.'
@@ -233,25 +234,105 @@ cmd_ren:
         call    filepart
         mov     di, si
         mov     si, fname
-        call    merge
-        mov     dx, path2
+        cmp     byte [lfn], 0           ; a long name without wildcards:
+        je      .merge                  ; as it is
+        call    iswild
+        je      .merge
+        call    strcpy
+        jmp     short .named
+.merge: call    merge
+.named: mov     dx, path2
         mov     di, pname
         mov     ah, 0x56
-        int     0x21
+        call    dos
         mov     dx, m_dupname
         jc      .fail
         mov     si, path1               ; without wildcards that is all
         call    iswild
         jne     .ret
 .skip:  mov     ah, 0x4F
-        int     0x21
+        call    dos
         jnc     .next
 .ret:   ret
 .fail:  mov     si, dx
         jmp     puts
 
-; Name pattern SI applied to the name in the DTA, result to DI
-merge:  push    di
+; Name pattern SI applied to the name in the DTA, result to DI; to its long
+; name if it has one, as Windows 95: * up to its last dot, ? one character
+merge:  push    si
+        mov     si, dta + 30
+        call    longname
+        mov     bx, si
+        pop     si
+        cmp     bx, lname
+        jne     .short
+.long:  lodsb
+        or      al, al
+        jz      .lend
+        cmp     al, '*'
+        je      .star
+        cmp     al, '?'
+        je      .one
+        cmp     al, '.'
+        je      .dot
+        stosb                           ; as it is, in place of one
+        mov     al, [bx]
+        or      al, al
+        jz      .long
+        cmp     al, '.'
+        je      .long
+        inc     bx
+        jmp     .long
+.one:   mov     al, [bx]
+        or      al, al
+        jz      .long
+        cmp     al, '.'
+        je      .long
+        stosb
+        inc     bx
+        jmp     .long
+.star:  call    .lastdot
+        cmp     byte [si], 0            ; at the end: all of the rest
+        jne     .copy
+.all:   cmp     byte [bx], 0
+        je      .long
+        mov     dx, bx
+        inc     dx
+.copy:  cmp     bx, dx
+        jae     .long
+        mov     al, [bx]
+        stosb
+        inc     bx
+        jmp     .copy
+.dot:   stosb
+        call    .lastdot
+        mov     bx, dx
+        cmp     byte [bx], '.'
+        jne     .long
+        inc     bx
+        jmp     .long
+.lend:  cmp     byte [di - 1], '.'      ; "NAME." is NAME
+        jne     .lz
+        dec     di
+.lz:    mov     [di], al
+        ret
+.lastdot:                               ; DX = the last dot from BX on, or
+        push    bx                      ; the end
+        xor     dx, dx
+.ld:    mov     al, [bx]
+        or      al, al
+        jz      .lde
+        cmp     al, '.'
+        jne     .ldn
+        mov     dx, bx
+.ldn:   inc     bx
+        jmp     .ld
+.lde:   or      dx, dx
+        jnz     .ldr
+        mov     dx, bx
+.ldr:   pop     bx
+        ret
+.short: push    di
         mov     di, fcb1
         mov     ax, 0x2900
         int     0x21
@@ -399,18 +480,33 @@ cmd_copy:
 .token: call    skipdelim
         call    .switch
         je      .token
+        xor     ah, ah                  ; AH = 1 between quotes
 .char:  mov     al, [si]              ; DX = end of the room for it
-        call    isdelim
+        or      al, al
+        jz      .tokend
+        cmp     byte [lfn], 0           ; with long names as getname
+        je      .plain
+        cmp     al, '"'
+        jne     .quoted
+        inc     si
+        xor     ah, 1
+        jmp     .char
+.quoted:
+        or      ah, ah
+        jnz     .take
+.plain: call    isdelim
         je      .tokend
         cmp     al, '/'
         je      .tokend
         cmp     al, '+'
         je      .tokend
-        inc     si
+.take:  inc     si
         cmp     di, dx
         jae     .char
+        cmp     byte [lfn], 0
+        jne     .case
         call    upper
-        stosb
+.case:  stosb
         jmp     .char
 .tokend:
         mov     byte [di], 0
@@ -429,7 +525,7 @@ copyeach:
         mov     dx, path1
         mov     cx, 0
         mov     ah, 0x4E
-        int     0x21
+        call    dos
         jc      .none
 .next:  call    foundname
         mov     si, path2
@@ -438,7 +534,7 @@ copyeach:
         call    copyone
         jc      .ret
         mov     ah, 0x4F
-        int     0x21
+        call    dos
         jnc     .next
         clc
 .ret:   ret
@@ -447,7 +543,7 @@ copyeach:
         mov     dx, path1               ; found first, as by MS-DOS's (and
         xor     cx, cx                  ; by APPEND only with /X); devices
         mov     ah, 0x4E                ; too
-        int     0x21
+        call    dos
         jc      .none
         mov     si, path1
         mov     di, path2
@@ -482,7 +578,7 @@ copyone:
         mov     dx, iobuf
         xor     cx, cx
         mov     ah, 0x3C
-        int     0x21
+        call    dos
         pop     cx
         jc      .cannotpop
         mov     [hout], ax
@@ -515,7 +611,7 @@ copyone:
         ret
 .full:  mov     dx, iobuf               ; SI = why
         mov     ah, 0x41
-        int     0x21
+        call    dos
         jmp     short .say
 .cannotpop:
         popf
@@ -533,7 +629,7 @@ copyone:
 opensource:                             ; path2; DL = device information
         mov     dx, path2
         mov     ax, 0x3D00
-        int     0x21
+        call    dos
         jc      .ret
         mov     [hin], ax
         mov     bx, ax
@@ -564,7 +660,8 @@ makedest:
         je      .all
         mov     al, '\'
         stosb
-.all:   mov     si, dta + 30
+.all:   mov     si, dta + 30            ; the name found, long if it is
+        call    longname
         jmp     strcpy
 .name:  mov     si, fname
         call    iswild
@@ -683,7 +780,7 @@ copyjoin:
         jne     .create
         mov     dx, iobuf
         mov     ax, 0x3D01
-        int     0x21
+        call    dos
         jc      .create
         mov     [hout], ax
         mov     si, pname
@@ -701,7 +798,7 @@ copyjoin:
         mov     dx, iobuf
         xor     cx, cx
         mov     ah, 0x3C
-        int     0x21
+        call    dos
         mov     si, m_cannotcreate
         jc      .say
         mov     [hout], ax
@@ -725,13 +822,13 @@ copyjoin:
 .wild:  mov     dx, path1
         xor     cx, cx
         mov     ah, 0x4E
-        int     0x21
+        call    dos
 .found: jc      .sources
         call    foundname
         call    .one
         jc      .full
         mov     ah, 0x4F
-        int     0x21
+        call    dos
         jmp     .found
 .done:  mov     bx, [hout]
         cmp     byte [destmode], 'A'
@@ -779,14 +876,14 @@ truedest:
         mov     di, line
         mov     byte [di], 0
         mov     ah, 0x60
-        int     0x21
+        call    dos
         ret
 
 ; ZF set if file SI is the destination, whose true name is in line
 samefile:
         mov     di, temp
         mov     ah, 0x60
-        int     0x21
+        call    dos
         jc      .no
         mov     si, temp
         mov     di, line
@@ -1070,7 +1167,7 @@ cmd_dir:
         mov     di, sbest
         call    strcpy
 .other: mov     ah, 0x4F
-        int     0x21
+        call    dos
         jnc     .cand
 .picked:
         pop     di
@@ -1103,7 +1200,7 @@ cmd_dir:
 .entries:
         call    .entry
         mov     ah, 0x4F
-        int     0x21
+        call    dos
         jnc     .entries
         cmp     byte [cols], 0
         je      .ret
@@ -1127,7 +1224,29 @@ cmd_dir:
         cmp     si, temp + 3
         jbe     .root
         mov     byte [si - 1], 0
-.root:  mov     byte [lines], 1         ; bare: one less, as MS-DOS
+.root:  cmp     byte [lfn], 0           ; its long names, but not where
+        je      .short1                 ; that would undo a SUBST
+        mov     si, path2
+        mov     di, iobuf
+        xor     cx, cx
+        mov     ax, 0x7160
+        stc
+        int     0x21
+        jc      .short1
+        mov     al, [iobuf]
+        cmp     al, [temp]
+        jne     .short1
+        mov     si, iobuf
+        call    filepart
+        mov     byte [si], 0
+        cmp     si, iobuf + 3
+        jbe     .lroot
+        mov     byte [si - 1], 0
+.lroot: mov     si, iobuf
+        mov     di, temp
+        call    strcpy
+.short1:
+        mov     byte [lines], 1         ; bare: one less, as MS-DOS
         test    byte [sw], S_BARE
         jnz     .nohead
         mov     si, m_dirof
@@ -1185,7 +1304,8 @@ cmd_dir:
         je      .broot
         call    putc
 .broot: mov     si, dta + 30
-.bname: call    puts
+.bname: call    longname                ; the long name, if there is one
+        call    puts
         jmp     .newline
 .full:  mov     si, dta + 30
         mov     cx, 9
@@ -1260,6 +1380,24 @@ cmd_dir:
         call    put2
         pop     ax
         call    putc
+        call    longname                ; and the long name behind it, as
+        cmp     si, lname               ; Windows 95's DIR
+        jne     .newline
+        mov     di, dta + 30
+.differ:
+        mov     al, [si]
+        cmp     al, [di]
+        jne     .other1
+        inc     si
+        inc     di
+        or      al, al
+        jnz     .differ
+        jmp     short .newline
+.other1:
+        mov     al, ' '
+        call    putc
+        mov     si, lname
+        call    puts
 .newline:
         call    crlf
         test    byte [sw], S_PAGE
@@ -1340,7 +1478,7 @@ dirfind:
         int     0x2F
         pop     bx
         mov     ah, 0x4E
-        int     0x21
+        call    dos
         pushf
         push    ax
         mov     ax, 0xB707
@@ -1349,7 +1487,7 @@ dirfind:
         popf
         ret
 .plain: mov     ah, 0x4E
-        int     0x21
+        call    dos
         ret
 
 ; Volume label of drive DL (0 = current)

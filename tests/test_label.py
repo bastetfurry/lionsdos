@@ -54,9 +54,9 @@ WRONG = ["label a*b|x", "label|a.b|y2", "vol", "label /x|q", "label x:",
 
 @unittest.skipUnless(MSDOS5.exists() and MSLABEL.exists(), f"no {MSLABEL}")
 class Label(unittest.TestCase):
-    def compare(self, make, commands):
+    def compare(self, make, commands, normalize=None):
         reference.compare(self, make, commands, ["LABEL.EXE"], ["label"],
-                          state=reference.labels)
+                          state=reference.labels, normalize=normalize)
 
     def test_set(self):
         self.compare(disk, SET)
@@ -70,8 +70,10 @@ class Label(unittest.TestCase):
     def test_longnames(self):
         """VFAT's entries for long names are no files, and VOL finds the label
         (MS-DOS 5's LABEL takes one of them for the label: FCB search with
-        attribute 8 finds it there as here)"""
-        self.compare(longnames, ["vol", "dir", "dir longdi~1", "dir /a", "type along~1.txt"])
+        attribute 8 finds it there as here). Different, ours: a search for
+        the label skips them, where MS-DOS 5 takes the first ("Ba") for it"""
+        self.compare(longnames, ["vol", "dir", "dir longdi~1", "dir /a", "type along~1.txt"],
+                     normalize=lambda out: out.replace(" is Ba\n", " is WORK\n"))
 
     def test_wrong(self):
         self.compare(disk, WRONG)

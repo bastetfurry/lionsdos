@@ -74,7 +74,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 45, 46, 67, 68 | duplicate, more handles, commit | **same**; 67 done |
 | 48-4A | memory | **same** |
 | 4B | start programs | partly: AL=00h and 03h **same**, 01h done, 05h missing |
-| 4E, 4F | find files | **same** |
+| 4E, 4F | find files | **same**. **Different:** a search for the volume label skips the entries of long names (attribute 0Fh), which MS-DOS 5 takes for the label (as do its DIR and VOL on a disk Windows 95 wrote); FCB searches the same |
 | 52 | List of Lists | partly: our sector buffers are not in it |
 | 53 | parameter block for drivers | missing, changes nothing |
 | 56, 57, 5A | rename, file date, temporary file | **same** |
@@ -355,7 +355,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | Drives | two floppies, up to four hard disks (tried: one), up to `LASTDRIVE`. Partitions change without a restart (`FDISK`) |
 | Sectors | 512 bytes only |
 | BIOS calls | CHS only, no LBA |
-| Long file names | missing, as in MS-DOS 5 |
+| Long file names | none in the kernel, as in MS-DOS 5. **Extension:** with `LFN.KMD`, as Windows 95 keeps them, its calls of INT 21h AH=71h, and `COMMAND.COM` shows and takes them; on a CD its Joliet names, with `CDEX.KMD` ([MODULES.md](MODULES.md)) |
 | Booting | `LIONSDOS.SYS` anywhere in the root directory, on floppy or hard disk |
 | Bad sectors | **same**: 5 tries, then INT 24h; Retry tries 5 times more. A sector of the first FAT that cannot be read is read from the second, without asking. Tested side by side with sectors that fail for good or a few times, and on the XT with a diskette image whose sector has a CRC error. **Extension:** a read of several sectors that fails is done again a sector at a time, so a sector that needs 6 to 9 tries is still read without asking, and Ignore loses only the bad sector (MS-DOS 5: the rest of that read, too) |
 

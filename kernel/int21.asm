@@ -20,7 +20,7 @@ int21_entry:
         pop     dx
         pop     ax
 %endif
-        cmp     ah, 0x6C
+        cmp     ah, 0x71
         ja      int21_exit.unknown
         push    es
         push    ds
@@ -205,6 +205,15 @@ fn_none:                                ; old calls just report AL = 0
         mov     byte [bp + R.ax], 0
         ret
 
+; 71: long file names, if LFN.KMD is loaded (docs/MODULES.md); else AX =
+; 7100h and carry, as Windows 95 without them
+fn_lfn: cmp     word [lfnhook + 2], 0
+        je      .none
+        call    far [lfnhook]
+        ret
+.none:  or      byte [bp + R.fl], 1
+        jmp     fn_none
+
 functions:
         dw fn_exit0,    fn_getche,  fn_putch,   fn_auxin        ; 00
         dw fn_auxout,   fn_prnout,  fn_dircon,  fn_rawin
@@ -233,8 +242,9 @@ functions:
         dw fn_truename, fn_none,    fn_none,    fn_dbcs         ; 60
         dw fn_none,     fn_nls,     fn_codepage, fn_sethandles
         dw fn_commit,   fn_media,   fn_invalid, fn_none
-        dw fn_extopen
-%if $ - functions != 0x6D * 2
+        dw fn_extopen,  fn_none,    fn_none,    fn_none
+        dw fn_none,     fn_lfn
+%if $ - functions != 0x72 * 2
 %error INT 21h table has the wrong length
 %endif
 

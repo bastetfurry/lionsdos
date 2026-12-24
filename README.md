@@ -70,6 +70,8 @@ Back to Claude.
     - `EMM386.KMD`: upper memory and EMS on a 386, in place of `EMM386.EXE`.
     - `DOSMGRTB.KMD`: what Windows 3.x in 386 enhanced mode asks DOS about
       itself.
+    - `LFN.KMD`: long file names as Windows 95 keeps them, its calls for DOS
+      programs, and `COMMAND.COM` showing and taking them.
   - `LESS`, a pager.
   - `LUA`, the Lua 5.5 language for scripts.
   - `DISKCOPY` and `DISKCOMP` that also work with image files; `DISKCOPY` also

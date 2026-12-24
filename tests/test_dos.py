@@ -293,7 +293,7 @@ class Dos(unittest.TestCase):
             vm.type(keynames("squeeze\n"))
             screen = vm.wait_for("600 !", 60)
         self.assertNotIn("Bad command", screen)
-        self.assertIn("1000 ECHO is on", screen)
+        self.assertIn("1100 ECHO is on", screen)
         self.assertIn("Not enough memory for COMMAND\n.", screen)
 
     def test_big_clusters(self):
@@ -759,7 +759,10 @@ class Dos(unittest.TestCase):
         want = self.run_write(self.kern_disk(self.msdos(**kw)))
         got = self.run_write(self.kern_disk(self.lionsdos(**kw)))
         drop = lambda log: "\n".join(l for l in log.splitlines() if not l.startswith("~"))
-        self.same(("log", "disk"), (drop(want[0]), want[1]), (drop(got[0]), got[1]))
+        # different, ours: a label search skips long names' entries, which
+        # MS-DOS 5 takes for the label
+        ms = drop(want[0]).replace("label search cf=0000\n  Be\n", "label search cf=0001\n")
+        self.same(("log", "disk"), (ms, want[1]), (drop(got[0]), got[1]))
         self.assertEqual([l for l in got[0].splitlines() if l.startswith("~")],
                          ["~chars written ax=0009", "~  INT 23h ax=0001"])   # ^C CR LF 12345
 

@@ -550,7 +550,7 @@ cmd_if: mov     byte [negate], 0
         mov     dx, path1
         mov     cx, 0
         mov     ah, 0x4E
-        int     0x21
+        call    dos
         pop     si
         mov     al, 0
         jnc     .result
@@ -857,7 +857,7 @@ cmd_for:
 .files: mov     dx, path2
         xor     cx, cx
         mov     ah, 0x4E
-        int     0x21
+        call    dos
 .found: jc      .item
         push    es
         push    di
@@ -876,7 +876,7 @@ cmd_for:
         mov     si, path1
         call    .line
         mov     ah, 0x4F
-        int     0x21
+        call    dos
         jmp     .found
 .end:   jmp     memctx_end
 .syntax:

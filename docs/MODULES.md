@@ -14,8 +14,10 @@ programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
 `ATAPI.KMD` and `ATA8086.KMD`, an IDE CD-ROM drive for MSCDEX, in place of
 a vendor's driver ([modules/atapi.asm](../modules/atapi.asm), below), and
 `CDEX.KMD`, CD-ROM drives as DOS drives, in place of MSCDEX
-([modules/cdex.asm](../modules/cdex.asm), below).
-Planned: a console on a VESA screen (`SVGA.KMD`), long file names.
+([modules/cdex.asm](../modules/cdex.asm), below), and `LFN.KMD`, long
+file names as Windows 95 keeps them, with its calls for DOS programs
+([modules/lfn.asm](../modules/lfn.asm), below).
+Planned: a console on a VESA screen (`SVGA.KMD`).
 
     MODULE=file [arguments]             in CONFIG.SYS, among the drivers
 
@@ -100,6 +102,13 @@ module's header (0:0 = none); each header leads to the next. Without it
 (MS-DOS) the call returns DI unchanged.
 
 BX = 6: ES:DI = the table for `DOSMGRTB.KMD` (below), in the kernel's data.
+
+BX = 7: CX:DX = the handler of INT 21h AH=71h (`LFN.KMD`'s; 0:0 = none,
+and AH=71h fails with 7100h as without it). The kernel copies the table of
+its routines and data the module uses (struc `LX` of
+[utils/kmd.inc](../utils/kmd.inc)) to ES:DI and returns its code's segment
+in AX. The handler is called far inside INT 21h, on the kernel's stack,
+with the caller's registers in the kernel's frame.
 
 ## DOSMGRTB.KMD
 
@@ -288,10 +297,21 @@ driver, 02h to 04h the files the volume descriptor names, 05h a volume
 descriptor, 08h sectors, 0Bh is it a CD drive, 0Ch the version (2.23, as
 the last MSCDEX), 0Dh the letters, 10h a request to the driver.
 
+Joliet's long names, for `LFN.KMD` (below): Joliet keeps a second tree
+of directories with the names in Unicode, whose files are those of the
+first. `CDEX.KMD` hands out the first tree's entries, the short names that
+`DIR` shows with MSCDEX too, each with its name from the second. A file's
+is the one with the same place and size on the disc; a directory's is the
+one whose name, made short as mkisofs makes it (capitals, `_` for what
+ISO 9660 does not allow, cut at 8.3), is its own; else the one that holds
+its first file. (An empty file has its name the first way, as empty
+files may share their place.) Up to 127 characters, `;1` left off.
+
 It runs the redirector on a stack of its own, keeps one sector (2048
 bytes) for directories and the parts of sectors that files read (whole
-sectors go straight to the program). `MEM /V` shows 5952 bytes for it,
-27952 for MSCDEX 2.23. It cannot be unloaded. Reading 16 MB through it on
+sectors go straight to the program), and another for Joliet's
+directories. `LOADMOD` shows 9632 bytes for it, `MEM /V` 27952 for
+MSCDEX 2.23. It cannot be unloaded. Reading 16 MB through it on
 `ATAPI.KMD` in QEMU took 8.6 s, 9.9 s through MSCDEX.
 
 Tested (tests/test_redir.py): on `ATAPI.KMD`, the calls of REDIR.COM and
@@ -301,8 +321,81 @@ as with MSCDEX on LionsDOS. Two drives, as two units of `ATAPI.KMD` or
 as two `ATAPI.KMD`s, are D: and E: as with MSCDEX on `OAKCDROM.SYS`. A
 High Sierra disc (tests/mkhsg.py makes one) and Microsoft Bookshelf
 (1987, if testprograms/BOOKSHELF.img is there: raw 2352-byte sectors)
-read as with MSCDEX. Missing: Joliet's long names, AH=15h's 06h, 07h, 09h,
+read as with MSCDEX; Joliet's names in tests/test_lfn.py. Missing: Rock
+Ridge's names, AH=15h's 06h, 07h, 09h,
 0Eh and 0Fh, audio discs' tracks as files.
+
+## LFN.KMD
+
+Long file names on FAT drives, as Windows 95 keeps them (VFAT), and the
+calls it has for DOS programs, INT 21h AH=71h:
+
+    MODULE=LFN.KMD                      in CONFIG.SYS
+    LOADMOD LFN                         or in AUTOEXEC.BAT
+    LOADMOD /U LFN                      gone again
+
+A long name is kept in entries of attribute 0Fh right before the file's
+own, whose short name programs that know nothing of long names see
+(`PROGRA~1`), so a disk is one that Windows 95, Linux and mtools read as
+theirs, and the other way round. Short names are made as by Windows 95:
+the name in capitals without blanks and dots, `~1` and on where that is not
+the name itself; a name that fits 8.3 but in small letters keeps it as
+its short name and gets a long one too. Names are of code page 437, in
+Unicode on the disk; a character code page 437 has not reads as `_`.
+
+The calls: 7139h `MKDIR`, 713Ah `RMDIR`, 713Bh `CHDIR`, 7141h delete (with
+wildcards, SI = 1), 7143h attributes and times (BL = 0 to 8), 7147h the
+current directory, 714Eh, 714Fh and 71A1h searching with handles (up to 8
+at a time; the oldest is taken over when a ninth begins), 7156h rename,
+7160h the true name (CL = 0, 1, 2: as it is, short, long), 716Ch open and
+create, 71A0h the volume's details, 71A6h a handle's file, 71A7h times
+between DOS and Windows (FILETIME), 71A8h the short name of a long one.
+Others answer 7100h with carry, as on a DOS without long names.
+
+On a drive of a redirector it asks the module that serves the drive for
+the names (below): `CDEX.KMD` gives a CD's Joliet names, and later
+modules for other file systems will give theirs the same way. Such a drive
+is read-only: what would write fails as the old calls fail there. Where
+no module answers (MSCDEX, a network) the calls answer 7100h, so programs
+go back to the old calls.
+
+An **extension**: entries whose short name Windows NT marks as small
+letters (as Linux and mtools write `readme.txt`) are shown in those, as
+Windows NT does; Windows 95 shows them in capitals.
+
+With it `COMMAND.COM` knows long names too, as Windows 95's: `DIR` shows
+them behind the short ones and `DIR /B` and `/S /B` only them, and the
+directory heading, `CD` and the prompt's `$P` show the long path. Names
+with blanks are given in quotes (`CD "My Documents"`); names are kept as
+typed. `CD`, `MD`, `RD`, `DEL`, `REN`, `COPY`, `TYPE` take long names,
+wildcards find them, and `REN` and `COPY` merge a pattern (`*.BAK`) with
+the long name. Without the module everything is as before.
+
+What the kernel does for it: the call above, AH=71h handed over, and
+entries made where there is room for the long name's entries before
+them. It costs the kernel 144 bytes; `LOADMOD` shows 9504 bytes for the
+module, 3500 of them its buffers and searches.
+
+**The file systems' call** (ours): LFN.KMD asks through INT 2Fh
+AX=4C46h, ES:DI = a request (struc `FSQ` of
+[utils/kmd.inc](../utils/kmd.inc)) naming the drive. The module that
+serves that drive answers AX = 0, the others pass it on. 0: the file
+system's name (for 71A0h); 1: a directory, by its short path, to an
+identifier of the module's own; 2: the next entry of one from a place in
+it, as a FAT directory entry with its short name, its long name in
+Unicode, and the place to go on from. Resolving paths, wildcards, the
+code page and the calls themselves stay in `LFN.KMD`, so a module needs
+only to read its file system.
+
+Tested (tests/test_lfn.py): on a diskette with long names from mtools,
+the calls through LFNTEST.COM; new files and directories, renames, deletes
+and a directory that grows past a cluster, read back by mtools and checked
+by `fsck.fat`; `COMMAND.COM`'s commands. Without the module, 7100h, and
+long names' entries are no volume label. A Joliet CD from xorriso on
+`ATAPI.KMD` and `CDEX.KMD`: the names both ways, `CD`, `TYPE`, `DIR /S`,
+`COPY` to a diskette with the long names, and writing denied. Missing:
+FAT32 (the kernel reads FAT12 and FAT16 only), Rock Ridge's names on
+CDs, programs started by their long name.
 
 ## Next
 

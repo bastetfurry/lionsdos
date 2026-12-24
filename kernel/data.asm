@@ -389,5 +389,7 @@ l_ss:           resw 1
 l_sp:           resw 1
 p_apply:        resb 1
 netfatid:       resb 1                  ; AH=1Bh, 1Ch: a redirector's FAT ID
+lfnhook:        resd 1                  ; LFN.KMD's AH=71h, 0 = none
+lfnslots:       resb 1                  ; freeentry: free entries before it
 bounce:         resb 512                ; below 64 KB, so always good for DMA
 bss_end:

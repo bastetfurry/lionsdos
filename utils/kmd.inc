@@ -47,3 +47,65 @@ endstruc
 KM_LIST         equ     5
 ; and this: ES:DI = the table for Windows 3.0's DOS manager (DOSMGRTB.KMD)
 KM_DOSMGR       equ     6
+; and this: CX:DX = LFN.KMD's handler of INT 21h AH=71h, 0:0 to take it
+; away; the kernel's table below to ES:DI, AX = its code's segment. The
+; kernel calls the handler far, inside INT 21h as it calls its own (DS = SS
+; = its data, BP = the caller's registers, struc R in kernel/defs.inc); it
+; returns far. It may call the kernel's near routines below: push a far
+; return to itself, then LX.retf, then jump far to the routine
+KM_LFN          equ     7
+
+struc LX                                ; the table, kernel/parts.asm
+.ver:           resw 1                  ; 1
+.retf:          resw 1                  ; code: a far return
+.canon:         resw 1
+.walk:          resw 1
+.select:        resw 1
+.dir_open:      resw 1
+.dir_next:      resw 1
+.freeentry:     resw 1
+.dirty:         resw 1
+.flushall:      resw 1
+.fail:          resw 1
+.lookup:        resw 1
+.editentry:     resw 1
+.functions:     resw 1                  ; INT 21h's table of handlers
+.cdsptr:        resw 1
+.upcase:        resw 1                  ; a far routine
+.lfnslots:      resw 1                  ; data
+.pathbuf:       resw 1
+.name11:        resw 1
+.dentry:        resw 1
+.dentsec:       resw 1
+.dentidx:       resw 1
+.dircount:      resw 1
+.dirclus:       resw 1
+.netdrv:        resw 1
+.isroot:        resw 1
+.dpb:           resw 1
+.srchattr:      resw 1
+.curdrive:      resw 1
+.found_dev:     resw 1
+endstruc
+
+; Long names on a redirector's drive (ours): LFN.KMD asks the module that
+; serves the drive (CDEX.KMD; later others, FAT32 or ext) through INT 2Fh
+; AX=KM_FS, ES:DI = a request (struc FSQ). A module serving that drive
+; answers AX = 0 and the request's .err; any other passes it on, and AX
+; stays KM_FS when none did. Names are as the drive's redirector has them:
+; the short path, an entry as a FAT directory has it.
+KM_FS           equ     0x4C46
+FS_PROBE        equ     0                ; .ent = the file system's name
+FS_OPEN         equ     1                ; .path's directory: .dir
+FS_NEXT         equ     2                ; .dir's entry from .cur: .ent,
+                                         ; .name, .cur for the next one
+struc FSQ
+.func:          resb 1
+.drive:         resb 1                  ; 0 = A:
+.err:           resw 1                  ; 0, or DOS's error (12h: no more)
+.dir:           resb 8                  ; the module's, for the directory
+.cur:           resb 8                  ; and where in it: 0 the start
+.path:          resd 1                  ; far: "D:\DIR\SUB", short
+.ent:           resb 32                 ; name, attributes, time, date, size
+.name:          resw 256                ; the long name in Unicode, 0 at the
+endstruc                                ; end; 0: none

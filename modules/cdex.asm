@@ -18,9 +18,16 @@
 ; MSCDEX has for them: the drives, the volume descriptors, absolute
 ; sectors, the driver's requests.
 ;
+; Joliet's long names (the supplementary volume descriptor with UCS-2 names,
+; a second tree of directories whose files are those of the first) go to
+; LFN.KMD on its request (INT 2Fh AX=KM_FS, utils/kmd.inc): the entries of
+; the first tree, as DOS has them, each with its name in the second. A
+; file's is the one with the same extent and size; a directory's the one of
+; the same name in other letters, else the one that holds its first file.
+;
 ; The redirector runs on a stack of its own; the module keeps one sector of
 ; the disc (2048 bytes) for directories and the parts of sectors files
-; read. It cannot be unloaded.
+; read, another for Joliet's directories. It cannot be unloaded.
         cpu     8086
         org     0
 
@@ -75,6 +82,8 @@ struc D                                 ; a drive
 .rsize:         resd 1                  ; bytes
 .vsize:         resd 1                  ; sectors on the disc
 .label:         resb 11
+.jroot:         resd 1                  ; Joliet's root: first sector, 0 =
+.jrsize:        resd 1                  ; none; bytes
 .devi:          resb 1                  ; which /D:
 .dev:           resd 1                  ; its device: the header,
 .strat:         resd 1                  ; strategy and interrupt
@@ -112,6 +121,19 @@ dst:    dd      0                       ; where to
 left:   dw      0
 req:    times 28 db 0
 ctl:    dw      0
+rqp:    dd      0                       ; LFN.KMD's request
+jbufsec: dd     0                       ; jbuf's sector
+jbufdrv: dw     0                       ; of drive, 0: none
+jext:   dd      0                       ; a Joliet directory: first sector,
+jsize:  dd      0                       ; bytes, the next record's offset
+joff:   dd      0
+jhint:  dd      0                       ; where to look first
+jstart: dd      0
+jwrap:  db      0
+c_sec:  dd      0                       ; jcontent: a directory's sector,
+c_left: dd      0                       ; bytes left in it
+c_ext:  dd      0                       ; the file looked for
+c_size: dd      0
 drives: times MAXD * D_size db 0
 
 ; ---- INT 2Fh ---------------------------------------------------------------
@@ -119,6 +141,8 @@ drives: times MAXD * D_size db 0
 int2f:  cmp     ah, 0x11
         je      .ours
         cmp     ah, 0x15
+        je      .ours
+        cmp     ax, KM_FS
         je      .ours
 .chain: jmp     far [cs:old2f]
 .ours:  cmp     byte [cs:busy], 0
@@ -147,6 +171,11 @@ int2f:  cmp     ah, 0x11
         mov     si, rcalls - 3
         cmp     ah, 0x11
         je      .look
+        cmp     ah, 0x15
+        je      .mscdex
+        call    fsq
+        jmp     short .back
+.mscdex:
         mov     si, mcalls - 3
 .look:  add     si, 3
         cmp     byte [si], 0xFF
@@ -154,7 +183,7 @@ int2f:  cmp     ah, 0x11
         cmp     al, [si]
         jne     .look
         call    [si + 1]                ; carry: an error, AL
-        pop     ax
+.back:  pop     ax
         pop     dx
         pop     cx
         pop     bx
@@ -847,6 +876,554 @@ m_request:
         clc
         ret
 
+; ---- long names: LFN.KMD's requests ----------------------------------------
+
+; INT 2Fh AX=KM_FS, ES:DI = the request (struc FSQ): ours if its drive is
+fsq:    mov     es, [bp + F_ES]
+        mov     di, [bp + F_DI]
+        mov     al, [es:di + FSQ.drive]
+        call    bylet
+        mov     [rqp], di
+        mov     [rqp + 2], es
+        mov     word [bp + F_AX], 0
+        mov     al, [es:di + FSQ.func]
+        cmp     al, FS_PROBE
+        je      .probe
+        push    ax
+        call    mount
+        pop     cx
+        jc      .err
+        mov     al, 1
+        cmp     cl, FS_OPEN
+        jne     .next
+        call    fs_open
+        jmp     short .done
+.next:  cmp     cl, FS_NEXT
+        stc
+        jne     .err
+        call    fs_next
+.done:  jnc     .ret
+.err:   xor     ah, ah
+        les     di, [rqp]
+        mov     [es:di + FSQ.err], ax
+.ret:   clc
+        ret
+.probe: add     di, FSQ.ent
+        mov     si, m_cdfs
+        mov     cx, 5
+        rep     movsb
+        clc
+        ret
+
+m_cdfs: db      'CDFS', 0
+
+; FS_OPEN: the directory at the request's path, short: its first sector in
+; both trees to the request's dir (Joliet's 0 if it has none). Carry and AL
+fs_open:
+        les     di, [rqp]
+        push    ds
+        lds     si, [es:di + FSQ.path]
+        cmp     byte [si + 1], ':'
+        jne     .copy
+        add     si, 2
+.copy:  push    cs
+        pop     es
+        mov     di, path
+        mov     cx, 120
+        rep     movsb
+        pop     ds
+        mov     byte [path + 120], 0
+        mov     bx, [drv]
+        lea     si, [bx + D.root]       ; and D.rsize
+        mov     di, dext                ; and dsize
+        movsw
+        movsw
+        movsw
+        movsw
+        lea     si, [bx + D.jroot]
+        mov     di, jext
+        movsw
+        movsw
+        movsw                           ; jsize
+        movsw
+        mov     si, path
+.part:  cmp     byte [si], '\'
+        jne     .name
+        inc     si
+        jmp     .part
+.name:  cmp     byte [si], 0
+        je      .done
+        call    tofcb
+        push    si
+        call    findpat
+        jc      .nopath
+        mov     al, 2
+        test    byte [ent + E_ATTR], 0x10
+        jz      .nopath
+        call    jpair
+        mov     si, entext              ; and entlen
+        mov     di, dext
+        movsw
+        movsw
+        mov     di, dsize
+        movsw
+        movsw
+        pop     si
+        jmp     .part
+.nopath:
+        pop     si
+        cmp     al, 2
+        jne     .err
+        mov     al, 3
+.err:   stc
+        ret
+.done:  les     di, [rqp]
+        add     di, FSQ.dir
+        mov     si, dext
+        movsw
+        movsw
+        mov     si, jext
+        movsw
+        movsw
+        clc
+        ret
+
+; FS_NEXT: the entry of the request's dir from its cur: the entry as DOS
+; has it, its Joliet name, cur behind it. Carry and AL (12h: no more)
+fs_next:
+        push    ds
+        lds     si, [rqp]
+        add     si, FSQ.dir
+        push    cs
+        pop     es
+        mov     di, dext
+        movsw
+        movsw
+        mov     di, jext
+        movsw
+        movsw
+        mov     di, doff                ; .cur: the offset in the first,
+        movsw                           ; where to look in Joliet's
+        movsw
+        mov     di, jhint
+        movsw
+        movsw
+        pop     ds
+        mov     ax, [dext]              ; the sizes: in their "."
+        mov     dx, [dext + 2]
+        call    readsec
+        jc      .ret
+        mov     ax, [buf + 10]
+        mov     [dsize], ax
+        mov     ax, [buf + 12]
+        mov     [dsize + 2], ax
+        mov     ax, [jext]
+        or      ax, [jext + 2]
+        jz      .find
+        mov     ax, [jext]
+        mov     dx, [jext + 2]
+        call    readj
+        jc      .ret
+        mov     ax, [jbuf + 10]
+        mov     [jsize], ax
+        mov     ax, [jbuf + 12]
+        mov     [jsize + 2], ax
+.find:  call    nextent
+        jc      .ret
+        les     di, [rqp]
+        mov     word [es:di + FSQ.name], 0
+        mov     ax, [jext]
+        or      ax, [jext + 2]
+        jz      .put
+        cmp     byte [ent], '.'
+        je      .put
+        call    jfind
+        jc      .put
+        call    jcopy
+.put:   les     di, [rqp]
+        add     di, FSQ.cur
+        mov     si, doff
+        movsw
+        movsw
+        mov     si, jhint
+        movsw
+        movsw
+        les     di, [rqp]
+        add     di, FSQ.ent
+        mov     si, ent
+        mov     cx, 16
+        rep     movsw
+        clc
+.ret:   ret
+
+; jext, jsize = the Joliet directory of ent, a directory in jext's found by
+; findpat; 0 if it has none
+jpair:  mov     ax, [jext]
+        or      ax, [jext + 2]
+        jz      .ret
+        xor     ax, ax
+        mov     [jhint], ax
+        mov     [jhint + 2], ax
+        call    jfind
+        jc      .lost
+        mov     ax, [si + 2]
+        mov     [jext], ax
+        mov     ax, [si + 4]
+        mov     [jext + 2], ax
+        mov     ax, [si + 10]
+        mov     [jsize], ax
+        mov     ax, [si + 12]
+        mov     [jsize + 2], ax
+.ret:   ret
+.lost:  xor     ax, ax
+        mov     [jext], ax
+        mov     [jext + 2], ax
+        ret
+
+; The record in Joliet's directory jext of the entry nextent found (ent,
+; entext, entlen), looked for from jhint on and then from the start: SI =
+; it, in jbuf, jhint behind it. A file has the same extent and size (and
+; the same name in other letters if empty, as those may share one); a
+; directory the same name, else see jcontent. Carry if none.
+jfind:  mov     ax, [jhint]
+        mov     [joff], ax
+        mov     [jstart], ax
+        mov     ax, [jhint + 2]
+        mov     [joff + 2], ax
+        mov     [jstart + 2], ax
+        mov     byte [jwrap], 0
+.loop:  cmp     byte [jwrap], 0         ; round once
+        je      .read
+        mov     ax, [joff + 2]
+        cmp     ax, [jstart + 2]
+        jb      .read
+        ja      .none
+        mov     ax, [joff]
+        cmp     ax, [jstart]
+        jae     .none
+.read:  call    jnext
+        jc      .end
+        call    isdot
+        je      .loop
+        mov     al, [si + 25]
+        test    byte [ent + E_ATTR], 0x10
+        jnz     .dir
+        test    al, 2
+        jnz     .loop
+        mov     ax, [si + 2]
+        cmp     ax, [entext]
+        jne     .loop
+        mov     ax, [si + 4]
+        cmp     ax, [entext + 2]
+        jne     .loop
+        mov     ax, [si + 10]
+        cmp     ax, [entlen]
+        jne     .loop
+        mov     ax, [si + 12]
+        cmp     ax, [entlen + 2]
+        jne     .loop
+        or      ax, [entlen]
+        jnz     .found
+        call    jsame
+        jne     .loop
+        jmp     short .found
+.dir:   test    al, 2
+        jz      .loop
+        call    jsame
+        jne     .loop
+.found: mov     ax, [joff]
+        mov     [jhint], ax
+        mov     ax, [joff + 2]
+        mov     [jhint + 2], ax
+        clc
+        ret
+.end:   cmp     al, 0x12
+        jne     .fail
+        cmp     byte [jwrap], 0
+        jne     .none
+        inc     byte [jwrap]
+        xor     ax, ax
+        mov     [joff], ax
+        mov     [joff + 2], ax
+        jmp     .loop
+.none:  test    byte [ent + E_ATTR], 0x10
+        jnz     jcontent
+.fail:  stc
+        ret
+
+; A directory ent without one of its name in Joliet's: the directory in
+; jext's that holds its first file (not an empty one), which only it can
+; hold. SI = its record in jbuf, carry if none. Its first sector only.
+jcontent:
+        mov     ax, [entext]
+        mov     dx, [entext + 2]
+        call    readsec
+        jc      .ret
+        mov     si, buf
+.rec:   cmp     si, buf + 2048
+        jae     .none
+        mov     al, [si]
+        or      al, al
+        jz      .none
+        call    isdot
+        je      .skip
+        test    byte [si + 25], 2
+        jnz     .skip
+        mov     ax, [si + 10]
+        or      ax, [si + 12]
+        jnz     .take
+.skip:  mov     al, [si]
+        xor     ah, ah
+        add     si, ax
+        jmp     .rec
+.take:  push    cs
+        pop     es
+        mov     di, c_ext
+        push    si
+        add     si, 2
+        movsw
+        movsw
+        pop     si
+        add     si, 10                  ; c_size
+        movsw
+        movsw
+        xor     ax, ax
+        mov     [joff], ax
+        mov     [joff + 2], ax
+.cand:  call    jnext
+        jc      .none
+        call    isdot
+        je      .cand
+        test    byte [si + 25], 2
+        jz      .cand
+        push    si
+        call    inside
+        pop     si
+        jne     .cand
+        clc
+        ret
+.none:  stc
+.ret:   ret
+
+; Does the directory of record SI (in jbuf) hold the file c_ext, c_size? ZF
+; if so. Reads it to buf.
+inside: mov     ax, [si + 2]
+        mov     [c_sec], ax
+        mov     ax, [si + 4]
+        mov     [c_sec + 2], ax
+        mov     ax, [si + 10]
+        mov     [c_left], ax
+        mov     ax, [si + 12]
+        mov     [c_left + 2], ax
+.sec:   mov     ax, [c_sec]
+        mov     dx, [c_sec + 2]
+        call    readsec
+        jc      .no
+        mov     si, buf
+.rec:   cmp     si, buf + 2048
+        jae     .next
+        mov     al, [si]
+        or      al, al
+        jz      .next
+        mov     ax, [si + 2]
+        cmp     ax, [c_ext]
+        jne     .skip
+        mov     ax, [si + 4]
+        cmp     ax, [c_ext + 2]
+        jne     .skip
+        mov     ax, [si + 10]
+        cmp     ax, [c_size]
+        jne     .skip
+        mov     ax, [si + 12]
+        cmp     ax, [c_size + 2]
+        je      .ret
+.skip:  mov     al, [si]
+        xor     ah, ah
+        add     si, ax
+        jmp     .rec
+.next:  cmp     word [c_left + 2], 0
+        jne     .more
+        cmp     word [c_left], 2048
+        jbe     .no
+.more:  sub     word [c_left], 2048
+        sbb     word [c_left + 2], 0
+        add     word [c_sec], 1
+        adc     word [c_sec + 2], 0
+        jmp     .sec
+.no:    or      sp, sp                  ; (not 0)
+.ret:   ret
+
+; The next record of Joliet's directory jext (jsize) from joff: SI = it, in
+; jbuf; joff behind it. Carry and AL = 12h at the end, or an error.
+jnext:  mov     ax, [joff]
+        mov     dx, [joff + 2]
+        cmp     dx, [jsize + 2]
+        jb      .in
+        ja      .end
+        cmp     ax, [jsize]
+        jae     .end
+.in:    mov     cx, ax
+        and     cx, 2047
+        call    sector
+        add     ax, [jext]
+        adc     dx, [jext + 2]
+        push    cx
+        call    readj
+        pop     cx
+        jc      .ret
+        mov     si, jbuf
+        add     si, cx
+        mov     al, [si]
+        or      al, al
+        jz      .skip                   ; none further in this sector
+        xor     ah, ah
+        add     [joff], ax
+        adc     word [joff + 2], 0
+        clc
+        ret
+.skip:  add     word [joff], 2048
+        adc     word [joff + 2], 0
+        and     word [joff], 0xF800
+        jmp     jnext
+.end:   mov     al, 0x12
+        stc
+.ret:   ret
+
+; ZF if record SI is "." or ".."
+isdot:  cmp     byte [si + 32], 1
+        jne     .ret
+        cmp     byte [si + 33], 1
+        ja      .ret
+        cmp     al, al
+.ret:   ret
+
+; ZF if Joliet's record SI may be ent: its name as the primary's would be
+; made from it (as mkisofs does): in capitals, "_" for what ISO 9660 does
+; not allow and for dots but the last, the name and the extension cut
+jsame:  push    si
+        push    cx
+        push    bx
+        mov     cl, [si + 32]
+        shr     cl, 1
+        xor     ch, ch
+        cmp     cx, 127
+        jbe     .len
+        mov     cx, 127
+.len:   lea     bx, [si + 33]
+        push    cs
+        pop     es
+        mov     di, jm
+.char:  jcxz    .built
+        mov     ah, [bx]                ; big-endian
+        mov     al, [bx + 1]
+        add     bx, 2
+        dec     cx
+        cmp     ax, ';'
+        je      .built
+        or      ah, ah
+        jnz     .bad
+        cmp     al, '.'
+        je      .put
+        cmp     al, 'a'
+        jb      .up
+        cmp     al, 'z'
+        ja      .up
+        sub     al, 'a' - 'A'
+.up:    cmp     al, '_'
+        je      .put
+        cmp     al, '0'
+        jb      .bad
+        cmp     al, '9'
+        jbe     .put
+        cmp     al, 'A'
+        jb      .bad
+        cmp     al, 'Z'
+        jbe     .put
+.bad:   mov     al, '_'
+.put:   stosb
+        jmp     .char
+.built: mov     byte [di], 0
+        mov     dx, di                  ; DX = the last dot, or the end
+        mov     si, jm
+.dot:   cmp     si, di
+        jae     .dots
+        cmp     byte [si], '.'
+        jne     .dnext
+        mov     dx, si
+.dnext: inc     si
+        jmp     .dot
+.dots:  mov     si, jm                  ; the others are "_"
+.under: cmp     si, dx
+        jae     .names
+        cmp     byte [si], '.'
+        jne     .unext
+        mov     byte [si], '_'
+.unext: inc     si
+        jmp     .under
+.names: mov     si, jm
+        mov     bx, ent
+        mov     cx, 8
+.name:  mov     al, [bx]
+        cmp     al, ' '
+        je      .ext
+        cmp     si, dx                  ; ours is longer
+        jae     .out
+        cmp     al, [si]
+        jne     .out
+        inc     si
+        inc     bx
+        loop    .name
+.ext:   mov     si, dx
+        cmp     byte [si], '.'
+        jne     .ext0
+        inc     si
+.ext0:  mov     bx, ent + 8
+        mov     cx, 3
+.ext1:  mov     al, [bx]
+        cmp     al, ' '
+        je      .yes
+        cmp     al, [si]
+        jne     .out
+        inc     si
+        inc     bx
+        loop    .ext1
+.yes:   cmp     al, al
+.out:   pop     bx
+        pop     cx
+        pop     si
+        ret
+
+; Joliet's record SI: its name to the request's, little-endian, without
+; ";1" and dots at the end
+jcopy:  push    si
+        les     di, [rqp]
+        add     di, FSQ.name
+        mov     bx, di
+        mov     cl, [si + 32]
+        shr     cl, 1
+        xor     ch, ch
+        add     si, 33
+.char:  jcxz    .end
+        mov     ah, [si]
+        mov     al, [si + 1]
+        add     si, 2
+        dec     cx
+        cmp     ax, ';'
+        je      .end
+        stosw
+        jmp     .char
+.end:   cmp     di, bx
+        je      .zero
+        cmp     word [es:di - 2], '.'
+        jne     .zero
+        dec     di
+        dec     di
+        jmp     .end
+.zero:  xor     ax, ax
+        stosw
+        pop     si
+        ret
+
 ; ---- the disc ------------------------------------------------------------
 
 ; The path of the call after the drive's root to path; dext and dsize the
@@ -1203,6 +1780,10 @@ mount:  mov     byte [req], 26          ; IOCTL input 9: changed?
         jne     .ret                    ; (CMP: no carry when above)
 .new:   mov     byte [bx + D.valid], 0
         mov     word [bufdrv], 0
+        mov     word [jbufdrv], 0
+        xor     ax, ax
+        mov     [bx + D.jroot], ax
+        mov     [bx + D.jroot + 2], ax
         mov     ax, 16
         xor     dx, dx
 .desc:  call    readsec
@@ -1226,14 +1807,42 @@ mount:  mov     byte [req], 26          ; IOCTL input 9: changed?
         mov     si, buf + 8
 .type:  cmp     byte [si], 1
         je      .pvd
+        cmp     byte [si], 2
+        je      .svd
         cmp     byte [si], 0xFF
-        je      .bad
-        inc     ax
+        je      .last
+.more:  inc     ax
         cmp     ax, 32
         jb      .desc
+.last:  mov     bx, [drv]
+        cmp     byte [bx + D.valid], 0
+        jne     .ok
 .bad:   mov     al, 0x1F                ; neither: general failure
         stc
         ret
+.ok:    clc
+        ret
+.svd:   cmp     byte [bx + D.hs], 0     ; Joliet's: "%/" and @, C or E
+        jne     .more
+        cmp     word [buf + 88], '%/'
+        jne     .more
+        mov     cl, [buf + 90]
+        cmp     cl, '@'
+        je      .joliet
+        cmp     cl, 'C'
+        je      .joliet
+        cmp     cl, 'E'
+        jne     .more
+.joliet:
+        mov     cx, [buf + 156 + 2]     ; its root's record, as the
+        mov     [bx + D.jroot], cx      ; primary's
+        mov     cx, [buf + 156 + 4]
+        mov     [bx + D.jroot + 2], cx
+        mov     cx, [buf + 156 + 10]
+        mov     [bx + D.jrsize], cx
+        mov     cx, [buf + 156 + 12]
+        mov     [bx + D.jrsize + 2], cx
+        jmp     .more
 .pvd:   mov     dx, 156                 ; the root's record; the rest 8
         xor     cx, cx                  ; bytes on in High Sierra
         cmp     byte [bx + D.hs], 0
@@ -1260,7 +1869,8 @@ mount:  mov     byte [req], 26          ; IOCTL input 9: changed?
         mov     cx, 11
         rep     movsb
         mov     byte [bx + D.valid], 1
-        clc
+        xor     dx, dx                  ; and on, for Joliet's
+        jmp     .more
 .ret:   ret
 
 ; Sector DX:AX of drv to buf, if not there already. Carry and AL on
@@ -1291,6 +1901,34 @@ readsec:
         mov     [bufsec + 2], dx
         mov     bx, [drv]
         mov     [bufdrv], bx
+.ret:   ret
+
+; Sector DX:AX of drv to jbuf, as readsec to buf
+readj:  mov     bx, [drv]
+        cmp     bx, [jbufdrv]
+        jne     .read
+        cmp     ax, [jbufsec]
+        jne     .read
+        cmp     dx, [jbufsec + 2]
+        jne     .read
+        ret
+.read:  mov     word [jbufdrv], 0
+        push    cx
+        push    di
+        push    es
+        push    cs
+        pop     es
+        mov     di, jbuf
+        mov     cx, 1
+        call    readto
+        pop     es
+        pop     di
+        pop     cx
+        jc      .ret
+        mov     [jbufsec], ax
+        mov     [jbufsec + 2], dx
+        mov     bx, [drv]
+        mov     [jbufdrv], bx
 .ret:   ret
 
 ; CX sectors from DX:AX of drv to ES:DI: READ LONG. Carry and AL on
@@ -1635,7 +2273,9 @@ init_end:
 
 buf             equ init                ; a sector over the start
 path            equ buf + 2048
-stacktop        equ path + 128 + 512
+jbuf            equ path + 128          ; one of Joliet's
+jm              equ jbuf + 2048         ; a name of it, for jsame
+stacktop        equ jm + 128 + 512
 kmd_end         equ stacktop
 
 
