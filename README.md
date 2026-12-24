@@ -4,7 +4,7 @@ A DOS for the IBM PC, written from scratch in 8086 assembly. It aims to be
 compatible with MS-DOS 5, starts on an IBM XT with an 8088, and also runs
 Windows 3.x on a 386.
 
-Version 0.2. Free software under the GNU General Public License, version 3.
+Version 0.4. Free software under the GNU General Public License, version 3.
 
 **Try it in your browser:** [LionsDOS on an IBM XT](https://bastetfurry.github.io/lionsdos/)
 with all its tools and Paku Paku, or [Doom on a 32-bit PC](https://bastetfurry.github.io/lionsdos/doom/),
@@ -73,8 +73,14 @@ Back to Claude.
     - `EMM386.KMD`: upper memory and EMS on a 386, in place of `EMM386.EXE`.
     - `DOSMGRTB.KMD`: what Windows 3.x in 386 enhanced mode asks DOS about
       itself.
+    - `ATAPI.KMD` (`ATA8086.KMD` on an 8086): an IDE CD-ROM drive, in place
+      of a vendor's driver.
+    - `CDEX.KMD`: CD-ROM drives as DOS drives, in place of `MSCDEX`, with
+      the long names of Joliet and Rock Ridge CDs.
     - `LFN.KMD`: long file names as Windows 95 keeps them, its calls for DOS
       programs, and `COMMAND.COM` showing and taking them.
+  - `FOR` in `COMMAND.COM` as Windows 2000's: `/D /R /L /F` and the `%~`
+    modifiers, and `/S` of ours for 8.3 names.
   - `LESS`, a pager.
   - `LUA`, the Lua 5.5 language for scripts.
   - `DISKCOPY` and `DISKCOMP` that also work with image files; `DISKCOPY` also
