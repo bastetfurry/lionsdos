@@ -195,6 +195,30 @@ class Shell(unittest.TestCase):
             fsck(self, disk)
             self.assertEqual(len(mdir(disk)), 3)
 
+    def test_deep(self):
+        """A current directory of 230 characters, longer than the 127 of a
+        short path: CD, CD B: and the prompt show it whole. The prompt has it
+        on lines of its own, for run to see a prompt; the screen wraps it, so
+        blanks are left out of the comparison."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            disk = diskette(tmp)
+            names = [f"Folder number {i} with a rather long name, to make it deep"
+                     for i in range(1, 5)]
+            for i in range(1, 5):
+                mt("mmd", disk, "::" + "/".join(names[:i]))
+            path = "B:\\" + "\\".join(names)
+            self.assertEqual(len(path), 230)
+            out = run(boot(tmp), disk, ["prompt $p$_B:\\$g"]
+                      + ['cd "%s"' % n for n in names] + ["cd", "cd a:", "cd b:"],
+                      timeout=30)
+            squash = lambda s: re.sub(r"\s", "", s)
+            for i in range(4):          # nothing, then the prompt's path
+                self.assertEqual(squash(out[i + 1]),
+                                 squash("B:\\" + "\\".join(names[:i + 1])), i)
+            for i, said in ((5, path), (6, "A:\\"), (7, path)):
+                self.assertEqual(squash(out[i]), squash(said + path), i)
+
 
 def lines(outputs):
     """What the commands wrote, without the lines echo shows of FOR's"""

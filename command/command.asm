@@ -442,7 +442,7 @@ temp:           resb 260
 pname:          resb 134                ; 127 characters, and room for
 fname:          resb 134                ; "\*.*" behind them
 path1:          resb 134
-path2:          resb 134
+path2:          resb 262                ; and the long current directory
 iobuf:          resb 258
 lfind:          resb 318                ; a search with long names (714Eh)
 lname:          resb 262                ; the long name it found

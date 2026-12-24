@@ -293,7 +293,7 @@ class Dos(unittest.TestCase):
             vm.type(keynames("squeeze\n"))
             screen = vm.wait_for("600 !", 60)
         self.assertNotIn("Bad command", screen)
-        self.assertIn("1500 ECHO is on", screen)
+        self.assertIn("1600 ECHO is on", screen)
         self.assertIn("Not enough memory for COMMAND\n.", screen)
 
     def test_big_clusters(self):
