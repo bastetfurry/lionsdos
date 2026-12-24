@@ -264,7 +264,11 @@ have none):
   so a newer file copied over the old one cannot give a wrong page. No
   position on the disk is kept either: a changed diskette writes nothing, and
   nothing would notice. The external tools read the same file, so their own
-  quick help moves out of them too.
+  quick help moves out of them too. Only help moves out: the messages stay in
+  the programs, as in MS-DOS, since they must work when the file cannot be
+  read (another diskette, the disk that failed). They are about 14% of all
+  binaries (9% of COMMAND.COM, at most 29% of a tool); MS-DOS 5's quick help
+  built in would add 0.5 to 1 KB to each tool.
 - `MAN command`, as on Linux: a full page with examples, from a separate
   manual file kept small with light compression, shown with `LESS`. Both go
   onto the 360 KB set's tools disk, next to `LESS.COM` and `LUA.EXE`.
@@ -282,8 +286,31 @@ Later:
 
 - `COMMAND.COM` takes the luxuries (long names, Windows 2000's `FOR`; perhaps
   history, completion, aliases): only its transient part grows, and that is
-  not resident while a program runs. TODO: `CMDLITE.COM`, a small one for
-  machines short of memory, what MS-DOS 5's has and no more
+  not resident while a program runs.
+- TODO: `CMDLITE.COM`, a small shell for machines short of memory and for
+  those who want no more than MS-DOS 5's and DR-DOS 6's. COMMAND.COM is 17104
+  bytes and needs 1600 paragraphs (25.6 KB) to start; before long names it
+  was 12606 bytes and 1000 paragraphs, which is the aim. Of the difference
+  Windows 2000's `FOR` is 3.7 KB and long names 0.8 KB, both code; its texts
+  are only 1.6 KB.
+  - Built from the same files with `nasm -DLITE` as `build/cmdlite.com`, so
+    every fix reaches both. `%ifndef LITE` leaves out `for.asm`, the long-name
+    paths (`AH=71h`, quoted names, the long current directory) and their
+    buffers; the plain `FOR` taken out of `batch.asm` in dd558db comes back
+    for it. The resident part is the same in both.
+  - Keeps every internal command, batch files, pipes, redirection, `COMMAND
+    /C /P /E:`, INT 2Eh, and our small extensions: `FOR` inside `FOR`,
+    `EXECUTEWITH`, `IF DIREXIST`, the errorlevel in BX after INT 2Eh. Without
+    `FOR /D /R /L /F`, `/S` and `%~`; with `LFN.KMD` loaded it sees the short
+    names, as MS-DOS 5 would. Later it reads `HELP.DAT` for `/?`, but has no
+    one-line reminders of its own.
+  - `SETUP` asks which shell, suggesting `CMDLITE.COM` on an 8088 or 8086,
+    and copies the one chosen as `C:\COMMAND.COM`. Both stay in `C:\DOS`, so
+    switching is one `COPY`.
+  - Tests: `test_command`'s side-by-side comparison with MS-DOS 5 runs
+    against both, the small memory test too; `FOR /F` and `%~` are refused
+    in it as in MS-DOS 5. `CMDLITE.COM` goes onto every distribution disk
+    (the 360 KB one has well over 100 KB free).
 - `SHELL=...,DISCARD`: the kernel would keep the state of the shell and restart
   it. It saves at most the 1136 bytes, so only worth it if a program needs them
 
