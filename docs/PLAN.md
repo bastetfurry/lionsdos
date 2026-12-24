@@ -240,6 +240,10 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 "Abort, Retry, Fail?". A batch file can then check a drive before using it,
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
+TODO, tests: `DIR /S /P` is not compared with MS-DOS 5 (where its pages
+break); PRINT's tests fail now and then when the whole suite loads the
+machine (timing), never alone.
+
 TODO: `/?`, in three steps (MS-DOS 5 has `/?` on all its commands; ours
 have none):
 
@@ -376,7 +380,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    3. `CDEX.KMD`: our MSCDEX, on the redirector: ISO 9660 (perhaps High
       Sierra), the INT 2Fh AX=15xxh calls programs use (drives, the
       volume's files, absolute sectors, device requests). Side by side with
-      MSCDEX.
+      MSCDEX. *Done* ([MODULES.md](MODULES.md)); High Sierra and Joliet
+      later.
    4. `DISKCOPY D: FILE.ISO` (ours, not in MS-DOS): a CD's data track to an
       image file, through the AX=15xxh calls (150Bh: is it a CD drive,
       1508h: sectors of 2048 bytes; the size from the volume descriptor in
@@ -389,6 +394,22 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    redirector as in "Undocumented DOS" (testprograms/); FreeDOS's SHSUCDX
    and UDVD2 read to understand, under their own licenses. QEMU has an IDE
    CD-ROM for data discs (no audio); the Ultima VII CD is one.
+
+   TODO, what the CD-ROM steps left:
+   - `CDEX.KMD`: High Sierra discs; Joliet's long names (with an LFN
+     module); more than one driver (several `/D:`); AH=15h's 06h, 07h, 09h,
+     0Eh and 0Fh; an audio disc's tracks as files; unloading.
+   - `ATAPI.KMD`: the audio calls on a real drive (QEMU plays none; is the
+     Q channel's track in BCD right?); raw sectors (READ CD); XT-IDE's
+     ports for `ATA8086.KMD` on an XT.
+   - The redirector: UNC names (AX=1123h); AX=111Dh when a process ends;
+     FCB open and read on its drives; checking MSCDEX's calls of INT 2Fh
+     AH=12h with TRACE2F; Dungeon Keeper from its CD.
+   - SCSI: `ASPICD.KMD`, a CD-ROM driver on any card's ASPI manager (the
+     ATAPI packets are SCSI commands, so most of `ATAPI.KMD` carries over).
+     Then perhaps ASPI managers of our own for the cards emulators have:
+     QEMU's LSI 53C895A and AM53C974, 86Box's Adaptec 1542 and BusLogic.
+     Testing needs a vendor's ASPI manager for one of them.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
    wanted (a packet driver interface, file sharing, then a `SHARE` of our own).
 

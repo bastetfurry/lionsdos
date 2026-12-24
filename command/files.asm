@@ -122,10 +122,13 @@ notfound:                               ; "File not found - NAME", or
         int     0x21
         pop     es
         pop     ds
-        mov     si, m_notfound_
-        cmp     al, 0x20
-        jne     .say
         mov     si, m_sharing_
+        cmp     al, 0x20
+        je      .say
+        mov     si, m_denied_           ; a directory, a CD's
+        cmp     al, 5
+        je      .say
+        mov     si, m_notfound_
 .say:   call    puts
         mov     si, path1
         call    puts

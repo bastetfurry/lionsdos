@@ -6,7 +6,8 @@ here, on MS-DOS 5 and on LionsDOS side by side: REDIR.COM's calls one by one,
 then what COMMAND.COM and the tools do with the drive. MSCDEX.EXE and
 OAKCDROM.SYS come from testprograms/cdrom (never in git: MS-DOS 6.22's and
 Windows 98's), the CD from xorriso. Then the same on LionsDOS with our own
-driver, ATAPI.KMD or ATA8086.KMD, in place of OAKCDROM.SYS.
+driver, ATAPI.KMD or ATA8086.KMD, in place of OAKCDROM.SYS, and with our
+CDEX.KMD in place of MSCDEX: CDAPI.COM for the calls of AH=15h.
 """
 import concurrent.futures, pathlib, shutil, subprocess, tempfile, unittest
 from reference import B, MSDOS5, ROOT, lionsdos, msdos, mt, run
@@ -41,29 +42,32 @@ def make_cd(tmp):
     return iso
 
 
-def system(tmp, ours, tools, atapi=None):
+def system(tmp, ours, tools, atapi=None, cdex=False):
     """A system diskette with the CD-ROM driver and MSCDEX started; ours with
-    the module atapi (as "atapi.kmd") in place of OAKCDROM.SYS if given"""
+    the module atapi (as "atapi.kmd") in place of OAKCDROM.SYS if given, and
+    with CDEX.KMD in place of MSCDEX if cdex"""
+    tmp = tmp / f"{'ours' if ours else 'ms'}-{atapi}-{cdex}"
+    tmp.mkdir()
+    config = MODULE % atapi.upper().encode() if atapi else CONFIG
+    autoexec = AUTOEXEC.replace(b"MSCDEX", b"LOADMOD A:\\CDEX") if cdex else AUTOEXEC
     files = []
-    for name, data in ("CONFIG.SYS", MODULE % atapi.upper().encode() if atapi else CONFIG), ("AUTOEXEC.BAT", AUTOEXEC):
-        path = tmp / ("ours" if ours else "ms") / name
-        path.parent.mkdir(exist_ok=True)
-        path.write_bytes(data)
-        files.append(path)
-    if ours:
-        img = lionsdos(tmp, tools + [B / atapi if atapi else DRIVER, MSCDEX,
-                                     B / "redir.com"])
-    else:
-        img = msdos(tmp, tools + [DRIVER, MSCDEX, B / "redir.com"])
+    for name, data in ("CONFIG.SYS", config), ("AUTOEXEC.BAT", autoexec):
+        (tmp / name).write_bytes(data)
+        files.append(tmp / name)
+    tools = tools + [B / atapi if atapi else DRIVER, B / "redir.com", B / "cdapi.com"]
+    tools += [B / "cdex.kmd", B / "loadmod.com"] if cdex else [MSCDEX]
+    img = lionsdos(tmp, tools) if ours else msdos(tmp, tools)
     for path in files:
         mt("mcopy", str(img), "-o", path, "::" + path.name)
     return img
 
 
-def side_by_side(test, commands, copied=(), atapi=None):
+def side_by_side(test, commands, copied=(), atapi=None, cdex=False, theirs=None):
     """Run commands on both with the CD in D:; compare what they print and
     what B: holds afterwards, and the files named in copied (on B:, on the
-    CD) on our B: with the CD's. atapi: ours with that module"""
+    CD) on our B: with the CD's. atapi, cdex: ours with them (system).
+    theirs: MS-DOS 5 with OAKCDROM.SYS and MSCDEX, or LionsDOS with that
+    module and MSCDEX"""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         iso = make_cd(tmp)
@@ -71,7 +75,8 @@ def side_by_side(test, commands, copied=(), atapi=None):
         for name in "theirs.img", "ours.img":
             build(tmp / name, "720", B / "boot.bin", B / "mbr.bin", [])
             disks.append(tmp / name)
-        ms, lions = system(tmp, False, []), system(tmp, True, [], atapi)
+        ms = system(tmp, bool(theirs), [], theirs)
+        lions = system(tmp, True, [], atapi, cdex)
         cd = ("-drive", f"file={iso},media=cdrom,if=ide,index=2,readonly=on")
         with concurrent.futures.ThreadPoolExecutor(2) as both:
             want = both.submit(run, ms, disks[0], commands, timeout=60, extra=cd)
@@ -96,19 +101,19 @@ def side_by_side(test, commands, copied=(), atapi=None):
 class Redirector(unittest.TestCase):
     def test_calls(self):
         """Each call on its own: what it returns, its errors"""
-        want, got = side_by_side(self, ["redir"])
+        want, got = side_by_side(self, ["redir", "cdapi"])
         self.assertIn("\\\\D.\\A.\\DIR1\\FILE.BIN", got[0])     # it did run
         self.assertIn("DEEP    TXT", got[0])
         self.assertIn("LIONSTEST", got[0])
 
-    def test_commands(self, atapi=None):
+    def test_commands(self, atapi=None, cdex=False):
         """COMMAND.COM and the tools on the drive"""
         side_by_side(self, ["dir d:\\", "vol d:", "dir d:\\dir1", "type d:\\readme.txt",
                             "d:", "cd dir1\\sub", "cd", "dir /w", "type deep.txt", "cd \\",
                             "copy d:\\big.dat b:\\", "copy d:\\dir1\\file.bin b:\\",
                             "b:", "copy d:\\dir1\\sub\\*.txt", "dir"],
                      [("BIG.DAT", "BIG.DAT"), ("FILE.BIN", "DIR1/FILE.BIN"),
-                      ("OTHER.TXT", "DIR1/SUB/OTHER.TXT")], atapi)
+                      ("OTHER.TXT", "DIR1/SUB/OTHER.TXT")], atapi, cdex)
 
     def test_atapi(self):
         """ATAPI.KMD: MSCDEX on our driver as on OAKCDROM.SYS"""
@@ -119,6 +124,24 @@ class Redirector(unittest.TestCase):
     def test_ata8086(self):
         """ATA8086.KMD, the same for an 8086: without REP INSW"""
         self.test_commands("ata8086.kmd")
+
+
+    def test_cdex(self):
+        """CDEX.KMD on ATAPI.KMD as MSCDEX on OAKCDROM.SYS: each call, AH=15h,
+        the commands"""
+        want, got = side_by_side(self, ["redir", "cdapi"], atapi="atapi.kmd", cdex=True)
+        self.assertIn("DEEP    TXT", got[0])
+        self.assertIn("CD001LIONSTEST", got[1])
+        self.test_commands("atapi.kmd", True)
+
+    def test_cdex_denied(self):
+        """What would write to the CD, as MSCDEX on LionsDOS refuses it (its
+        COMMAND.COM words it as ours does)"""
+        side_by_side(self, ["md d:\\x", "rd d:\\dir2", "del d:\\readme.txt",
+                            "copy b:\\nul d:\\", "ren d:\\readme.txt x", "type d:\\dir1",
+                            "echo hi > d:\\new.txt", "attrib +r d:\\readme.txt",
+                            "dir d:\\nothere", "cd d:\\readme.txt"],
+                     atapi="atapi.kmd", cdex=True, theirs="atapi.kmd")
 
 
 if __name__ == "__main__":

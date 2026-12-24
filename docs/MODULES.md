@@ -12,9 +12,10 @@ programs under them, such as Windows 3.0 and 3.11 in 386 enhanced mode
 `EMM386.KMD`, upper memory and EMS on a 386, in place of `EMM386.EXE`
 ([modules/emm386.asm](../modules/emm386.asm), below), and
 `ATAPI.KMD` and `ATA8086.KMD`, an IDE CD-ROM drive for MSCDEX, in place of
-a vendor's driver ([modules/atapi.asm](../modules/atapi.asm), below).
-Planned: a console on a VESA screen (`SVGA.KMD`), our own MSCDEX
-(`CDEX.KMD`), long file names.
+a vendor's driver ([modules/atapi.asm](../modules/atapi.asm), below), and
+`CDEX.KMD`, CD-ROM drives as DOS drives, in place of MSCDEX
+([modules/cdex.asm](../modules/cdex.asm), below).
+Planned: a console on a VESA screen (`SVGA.KMD`), long file names.
 
     MODULE=file [arguments]             in CONFIG.SYS, among the drivers
 
@@ -256,6 +257,46 @@ machine `REP INSW` is the faster one.) QEMU plays no
 audio, so the audio calls are untested; the Q channel gives track and
 index in BCD.
 
+## CDEX.KMD
+
+CD-ROM drives as DOS drives, in place of Microsoft's `MSCDEX.EXE`, on any
+CD-ROM driver that follows the driver part of Microsoft's CD-ROM
+Extensions (`ATAPI.KMD`, a vendor's):
+
+    MODULE=ATAPI.KMD                    in CONFIG.SYS
+    LOADMOD CDEX /D:MSCD001 [/L:D]      in AUTOEXEC.BAT
+
+`/D:` names the driver's device; each of its units gets a drive letter,
+from `/L:` on, or the first free ones without it (`LASTDRIVE` must leave
+some). MSCDEX's other switches (`/E /K /S /V /M:`) are taken and do
+nothing. Not as `MODULE=`: the drives come after `CONFIG.SYS`.
+
+The drives are a redirector's, through the kernel's INT 2Fh AH=11h, as
+MSCDEX's: the same CDS (`\\D.\A.` as the root, so `TRUENAME` says the same),
+the same SFT fields programs look at, the same errors (05h, or 41h for
+what would write). The disc is read as ISO 9660 from its primary volume
+descriptor: 8.3 names, `;1` and what is longer cut off, files read-only,
+hidden ones hidden, the label from the volume name; a disc change is seen
+through the driver (IOCTL input 9) and the disc read again. Programs get
+MSCDEX's calls of INT 2Fh AH=15h: 00h the drives, 01h their units and
+driver, 02h to 04h the files the volume descriptor names, 05h a volume
+descriptor, 08h sectors, 0Bh is it a CD drive, 0Ch the version (2.23, as
+the last MSCDEX), 0Dh the letters, 10h a request to the driver.
+
+It runs the redirector on a stack of its own, keeps one sector (2048
+bytes) for directories and the parts of sectors that files read (whole
+sectors go straight to the program). `MEM /V` shows 5728 bytes for it,
+27952 for MSCDEX 2.23. It cannot be unloaded. Reading 16 MB through it on
+`ATAPI.KMD` in QEMU took 8.6 s, 9.9 s through MSCDEX.
+
+Tested (tests/test_redir.py): on `ATAPI.KMD`, the calls of REDIR.COM and
+CDAPI.COM, `DIR`, `VOL`, `TYPE`, `CD`, `COPY` print the same as with
+MSCDEX on `OAKCDROM.SYS` on MS-DOS 5; what would write to the disc fails
+as with MSCDEX on LionsDOS. Missing: High Sierra discs, Joliet's long
+names, more than one driver, AH=15h's 06h, 07h, 09h, 0Eh and 0Fh, audio
+discs' tracks as files.
+
 ## Next
 
-- `CDEX.KMD`: our MSCDEX, on the redirector ([PLAN.md](PLAN.md)).
+- Mounting an ISO 9660 image as a drive, as `CDEX.KMD` serves a disc
+  ([PLAN.md](PLAN.md)).
