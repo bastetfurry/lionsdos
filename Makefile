@@ -60,8 +60,8 @@ $(B)/atapi.kmd: modules/atapi.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/ata8086.kmd: modules/atapi.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -DI8086 -Wall -w-reloc-abs-word -o $@ $<
-$(B)/cdex.kmd: modules/cdex.asm utils/kmd.inc | $(B)
-	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/cdex.kmd: modules/cdex.asm modules/rockridge.inc utils/kmd.inc | $(B)
+	$(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/lfn.kmd: modules/lfn.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/emm386.kmd: modules/emm386.asm modules/emscore.inc utils/kmd.inc | $(B)

@@ -307,10 +307,18 @@ ISO 9660 does not allow, cut at 8.3), is its own; else the one that holds
 its first file. (An empty file has its name the first way, as empty
 files may share their place.) Up to 127 characters, `;1` left off.
 
+Rock Ridge's names (the POSIX names Linux's tools write,
+[modules/rockridge.inc](../modules/rockridge.inc)) come first where a disc
+has them, Joliet's or not, as on Linux: they are in the first tree's own
+records (SUSP's "NM" entries, continued elsewhere through "CE"), so they
+need no pairing. Up to 255 bytes of UTF-8; what is beyond 16 bits or no
+UTF-8 shows as ♦, what a name may not have (`: \ * ?` and the like) as
+`_`.
+
 It runs the redirector on a stack of its own, keeps one sector (2048
 bytes) for directories and the parts of sectors that files read (whole
 sectors go straight to the program), and another for Joliet's
-directories. `LOADMOD` shows 9632 bytes for it, `MEM /V` 27952 for
+directories. `LOADMOD` shows 10320 bytes for it, `MEM /V` 27952 for
 MSCDEX 2.23. It cannot be unloaded. Reading 16 MB through it on
 `ATAPI.KMD` in QEMU took 8.6 s, 9.9 s through MSCDEX.
 
@@ -321,8 +329,8 @@ as with MSCDEX on LionsDOS. Two drives, as two units of `ATAPI.KMD` or
 as two `ATAPI.KMD`s, are D: and E: as with MSCDEX on `OAKCDROM.SYS`. A
 High Sierra disc (tests/mkhsg.py makes one) and Microsoft Bookshelf
 (1987, if testprograms/BOOKSHELF.img is there: raw 2352-byte sectors)
-read as with MSCDEX; Joliet's names in tests/test_lfn.py. Missing: Rock
-Ridge's names, AH=15h's 06h, 07h, 09h,
+read as with MSCDEX; Joliet's and Rock Ridge's names in tests/test_lfn.py.
+Missing: AH=15h's 06h, 07h, 09h,
 0Eh and 0Fh, audio discs' tracks as files.
 
 ## LFN.KMD
@@ -341,7 +349,10 @@ theirs, and the other way round. Short names are made as by Windows 95:
 the name in capitals without blanks and dots, `~1` and on where that is not
 the name itself; a name that fits 8.3 but in small letters keeps it as
 its short name and gets a long one too. Names are of code page 437, in
-Unicode on the disk; a character code page 437 has not reads as `_`.
+Unicode on the disk. A character code page 437 has not shows as ♦ (04h),
+as Linux and Windows show a box with a question mark; a name with it can
+be given back as shown, and a new one is written with U+2666, the ♦
+itself.
 
 The calls: 7139h `MKDIR`, 713Ah `RMDIR`, 713Bh `CHDIR`, 7141h delete (with
 wildcards, SI = 1), 7143h attributes and times (BL = 0 to 8), 7147h the
@@ -353,7 +364,7 @@ between DOS and Windows (FILETIME), 71A8h the short name of a long one.
 Others answer 7100h with carry, as on a DOS without long names.
 
 On a drive of a redirector it asks the module that serves the drive for
-the names (below): `CDEX.KMD` gives a CD's Joliet names, and later
+the names (below): `CDEX.KMD` gives a CD's Rock Ridge or Joliet names, and later
 modules for other file systems will give theirs the same way. Such a drive
 is read-only: what would write fails as the old calls fail there. Where
 no module answers (MSCDEX, a network) the calls answer 7100h, so programs
@@ -393,9 +404,9 @@ and a directory that grows past a cluster, read back by mtools and checked
 by `fsck.fat`; `COMMAND.COM`'s commands. Without the module, 7100h, and
 long names' entries are no volume label. A Joliet CD from xorriso on
 `ATAPI.KMD` and `CDEX.KMD`: the names both ways, `CD`, `TYPE`, `DIR /S`,
-`COPY` to a diskette with the long names, and writing denied. Missing:
-FAT32 (the kernel reads FAT12 and FAT16 only), Rock Ridge's names on
-CDs, programs started by their long name.
+`COPY` to a diskette with the long names, and writing denied; one with
+Rock Ridge's names too, which come first. Missing: FAT32 (the kernel
+reads FAT12 and FAT16 only), programs started by their long name.
 
 ## Next
 

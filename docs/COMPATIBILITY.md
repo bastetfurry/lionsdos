@@ -355,7 +355,7 @@ LionsDOS's own calls, INT 2Fh AX=4C44h ('LD'), BX = function:
 | Drives | two floppies, up to four hard disks (tried: one), up to `LASTDRIVE`. Partitions change without a restart (`FDISK`) |
 | Sectors | 512 bytes only |
 | BIOS calls | CHS only, no LBA |
-| Long file names | none in the kernel, as in MS-DOS 5. **Extension:** with `LFN.KMD`, as Windows 95 keeps them, its calls of INT 21h AH=71h, and `COMMAND.COM` shows and takes them; on a CD its Joliet names, with `CDEX.KMD` ([MODULES.md](MODULES.md)) |
+| Long file names | none in the kernel, as in MS-DOS 5. **Extension:** with `LFN.KMD`, as Windows 95 keeps them, its calls of INT 21h AH=71h, and `COMMAND.COM` shows and takes them; on a CD its Rock Ridge or Joliet names, with `CDEX.KMD` ([MODULES.md](MODULES.md)) |
 | Booting | `LIONSDOS.SYS` anywhere in the root directory, on floppy or hard disk |
 | Bad sectors | **same**: 5 tries, then INT 24h; Retry tries 5 times more. A sector of the first FAT that cannot be read is read from the second, without asking. Tested side by side with sectors that fail for good or a few times, and on the XT with a diskette image whose sector has a CRC error. **Extension:** a read of several sectors that fails is done again a sector at a time, so a sector that needs 6 to 9 tries is still read without asking, and Ignore loses only the bad sector (MS-DOS 5: the rest of that read, too) |
 

@@ -112,7 +112,7 @@ class Calls(unittest.TestCase):
                              "Moved out and renamed.txt|MOVEDO~1.TXT|30|20\n"
                              "A much much longer name for the readme file.txt|AMUCHM~1.TXT|8|20")
             fsck(self, disk)
-            names = mdir(disk)
+            names = [line.split(None, 5)[-1] for line in mdir(disk)]
             self.assertEqual(names[-3:], ["This is a new file.text", "Moved out and renamed.txt",
                                           "A much much longer name for the readme file.txt"])
             self.assertIn("AMUCHM~1 TXT", mdir(disk)[-1])     # no lower case left
@@ -212,6 +212,11 @@ def joliet(tmp, *options):
     (root / "empty one.txt").write_bytes(b"")
     (root / "empty two.txt").write_bytes(b"")
     (root / "Grüße.txt").write_bytes(b"gruss\r\n")
+    if "-R" in options:                 # what only Rock Ridge has
+        (root / ("x" * 190 + " end.txt")).write_bytes(b"long\r\n")
+        (root / "time 12:30.txt").write_bytes(b"colon\r\n")
+        (root / "Arrow \u2192.txt").write_bytes(b"arrow\r\n")       # not in 437
+        (root / "Smile \U0001F600.txt").write_bytes(b"smile\r\n")   # past 16 bits
     iso = tmp / "j.iso"
     subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", *options, "-V", "JOLIET",
                     "-o", str(iso), str(root)], check=True, capture_output=True)
@@ -238,7 +243,7 @@ class Joliet(unittest.TestCase):
         the long names; writing is denied as the old calls deny it"""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
-            out, disk = self.cd(tmp, joliet(tmp, "-J", "-joliet-long"), [
+            out, disk = self.cd(tmp, joliet(tmp, "--norock", "-J", "-joliet-long"), [
                 "lfntest l D:\\*", "lfntest v D:\\",
                 "lfntest 2 D:\\program files\\some program\\readme first.txt",
                 "lfntest 1 D:\\program files\\some program\\readme first.txt",
@@ -274,11 +279,32 @@ class Joliet(unittest.TestCase):
         self.assertTrue(any(line.endswith(" Long File Name.txt") for line in names), names)
         self.assertTrue(any(line.endswith(" Grüße.txt") for line in names), names)
 
-    def test_plain(self):
-        """A CD without Joliet: the short names only, as without LFN.KMD"""
+    def test_rockridge(self):
+        """Rock Ridge's names (with Joliet's too: they come first): exact,
+        UTF-8, past Joliet's length through a continuation (CE), ":" as "_",
+        what code page 437 has not as a diamond (04h)"""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
-            out, _ = self.cd(tmp, joliet(tmp), ["lfntest l D:\\*", "d:", "dir /b"])
+            out, _ = self.cd(tmp, joliet(tmp, "-R", "-J"), [
+                "lfntest l D:\\*", "d:", 'cd "program files\\some program"', "cd",
+                'type "%s end.txt"' % ("x" * 30 + "*")])
+        self.assertEqual(out[0].splitlines(), [
+            "Another Long Folder|ANOTHER_|2048|10", "Arrow \x04.txt|ARROW__.TXT|7|01",
+            "DATA.DAT||5000|01",
+            "Empty Folder|EMPTY_FO|2048|10", "empty one.txt|EMPTY_ON.TXT|0|01",
+            "empty two.txt|EMPTY_TW.TXT|0|01", "Grüße.txt|GR__E.TXT|7|01",
+            "Long File Name.txt|LONG_FIL.TXT|10|01", "lower.txt|LOWER.TXT|7|01",
+            "Program Files|PROGRAM_|2048|10", "Smile \x04.txt|SMILE__.TXT|7|01",
+            "time 12_30.txt|TIME_12_.TXT|7|01",
+            *(("x" * 190 + " end.txt|XXXXXXXX.TXT|6|01")[i:i + 80] for i in range(0, 211, 80))])
+        self.assertEqual(out[3], "D:\\Program Files\\Some Program")
+
+    def test_plain(self):
+        """A CD with neither Joliet nor Rock Ridge: the short names only, as
+        without LFN.KMD"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out, _ = self.cd(tmp, joliet(tmp, "--norock"), ["lfntest l D:\\*", "d:", "dir /b"])
         self.assertIn("LONG_FIL.TXT||10|01", out[0].splitlines())
         self.assertIn("LONG_FIL.TXT", out[2].splitlines())
 

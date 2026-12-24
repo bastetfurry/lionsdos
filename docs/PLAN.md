@@ -402,14 +402,14 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    Long file names: `LFN.KMD`, VFAT's long names and Windows 95's calls
    of INT 21h AH=71h, the kernel handing them over; `COMMAND.COM` shows
    and takes them when it is loaded. *Done* ([MODULES.md](MODULES.md)).
-   Joliet's names on `CDEX.KMD`'s drives through a call of ours that
-   other file systems' modules can answer too (*done*). Left: starting
-   programs by their long names (7160h before exec), `FOR` with long
-   names, `CD` with blanks without quotes, Rock Ridge's names, FAT32 (as
-   such a module), ext and a read-only NTFS later.
+   Joliet's and Rock Ridge's names on `CDEX.KMD`'s drives, through a call
+   of ours that other file systems' modules can answer too (*done*).
+   Left: starting programs by their long names (7160h before exec), `FOR`
+   with long names, `CD` with blanks without quotes, FAT32 (as such a
+   module), ext and a read-only NTFS later.
 
    TODO, what the CD-ROM steps left:
-   - `CDEX.KMD`: Rock Ridge's names; AH=15h's 06h, 07h, 09h, 0Eh and 0Fh; an audio disc's tracks
+   - `CDEX.KMD`: AH=15h's 06h, 07h, 09h, 0Eh and 0Fh; an audio disc's tracks
      as files; unloading.
    - `ATAPI.KMD`: the audio calls on a real drive (QEMU plays none; is the
      Q channel's track in BCD right?); raw sectors (READ CD); XT-IDE's

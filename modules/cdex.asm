@@ -22,8 +22,10 @@
 ; a second tree of directories whose files are those of the first) go to
 ; LFN.KMD on its request (INT 2Fh AX=KM_FS, utils/kmd.inc): the entries of
 ; the first tree, as DOS has them, each with its name in the second. A
-; file's is the one with the same extent and size; a directory's the one of
-; the same name in other letters, else the one that holds its first file.
+; file's is the one with the same extent and size; a directory's the one
+; whose name, made short as mkisofs makes it, is its own, else the one that
+; holds its first file. Rock Ridge's names (rockridge.inc) come before
+; Joliet's where a disc has both, as on Linux.
 ;
 ; The redirector runs on a stack of its own; the module keeps one sector of
 ; the disc (2048 bytes) for directories and the parts of sectors files
@@ -84,6 +86,8 @@ struc D                                 ; a drive
 .label:         resb 11
 .jroot:         resd 1                  ; Joliet's root: first sector, 0 =
 .jrsize:        resd 1                  ; none; bytes
+.rr:            resb 1                  ; it has Rock Ridge's names,
+.rrskip:        resb 1                  ; the bytes each area skips
 .devi:          resb 1                  ; which /D:
 .dev:           resd 1                  ; its device: the header,
 .strat:         resd 1                  ; strategy and interrupt
@@ -946,7 +950,12 @@ fs_open:
         movsw
         movsw                           ; jsize
         movsw
-        mov     si, path
+        cmp     byte [bx + D.rr], 0     ; Rock Ridge's names first: the
+        je      .walk                   ; first tree's own
+        xor     ax, ax
+        mov     [jext], ax
+        mov     [jext + 2], ax
+.walk:  mov     si, path
 .part:  cmp     byte [si], '\'
         jne     .name
         inc     si
@@ -1028,15 +1037,21 @@ fs_next:
         mov     [jsize], ax
         mov     ax, [jbuf + 12]
         mov     [jsize + 2], ax
-.find:  call    nextent
+.find:  call    nextent                 ; SI = its record
         jc      .ret
         les     di, [rqp]
         mov     word [es:di + FSQ.name], 0
+        cmp     byte [ent], '.'
+        je      .put
+        mov     bx, [drv]
+        cmp     byte [bx + D.rr], 0
+        je      .joliet
+        call    rrname
+        jnc     .put
+.joliet:
         mov     ax, [jext]
         or      ax, [jext + 2]
         jz      .put
-        cmp     byte [ent], '.'
-        je      .put
         call    jfind
         jc      .put
         call    jcopy
@@ -1424,6 +1439,8 @@ jcopy:  push    si
         pop     si
         ret
 
+%include "rockridge.inc"
+
 ; ---- the disc ------------------------------------------------------------
 
 ; The path of the call after the drive's root to path; dext and dsize the
@@ -1784,6 +1801,7 @@ mount:  mov     byte [req], 26          ; IOCTL input 9: changed?
         xor     ax, ax
         mov     [bx + D.jroot], ax
         mov     [bx + D.jroot + 2], ax
+        mov     [bx + D.rr], al
         mov     ax, 16
         xor     dx, dx
 .desc:  call    readsec
@@ -1816,11 +1834,12 @@ mount:  mov     byte [req], 26          ; IOCTL input 9: changed?
         jb      .desc
 .last:  mov     bx, [drv]
         cmp     byte [bx + D.valid], 0
-        jne     .ok
+        jne     .rr
 .bad:   mov     al, 0x1F                ; neither: general failure
         stc
         ret
-.ok:    clc
+.rr:    call    rrcheck
+        clc
         ret
 .svd:   cmp     byte [bx + D.hs], 0     ; Joliet's: "%/" and @, C or E
         jne     .more
@@ -2274,8 +2293,8 @@ init_end:
 buf             equ init                ; a sector over the start
 path            equ buf + 2048
 jbuf            equ path + 128          ; one of Joliet's
-jm              equ jbuf + 2048         ; a name of it, for jsame
-stacktop        equ jm + 128 + 512
+jm              equ jbuf + 2048         ; a name of it, for jsame; Rock
+stacktop        equ jm + 256 + 512      ; Ridge's, for rrname
 kmd_end         equ stacktop
 
 

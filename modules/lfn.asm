@@ -21,7 +21,8 @@
 ; names (INT 2Fh AX=KM_FS, utils/kmd.inc: CDEX.KMD for a CD's Joliet
 ; names), and such a drive is read-only; a drive whose module does not
 ; answer gets the old calls with the path as given. Names are of code page
-; 437; a character it has not becomes "_".
+; 437; a character it has not is shown as 04h (a diamond, as the box with a
+; question mark of Linux and Windows), and written back as U+2666 (one).
         cpu     8086
         org     0
 
@@ -463,6 +464,8 @@ checkname:
 .char:  lodsb
         or      al, al
         jz      .end
+        cmp     al, 4                   ; one 437 has not (oem), as shown
+        je      .char
         cmp     al, ' '
         jb      .bad
         cmp     al, '*'
@@ -930,7 +933,7 @@ oem:    or      ah, ah
         mov     di, u437
         mov     cx, 128
         repne   scasw
-        mov     al, '_'
+        mov     al, 4                   ; none: a diamond
         jne     .none
         mov     ax, di
         sub     ax, u437 + 2
@@ -943,7 +946,10 @@ oem:    or      ah, ah
 
 ; Code page 437 AL to Unicode AX. Keeps all else
 uni:    xor     ah, ah
-        cmp     al, 0x80
+        cmp     al, 4                   ; what oem could not say: a diamond
+        jne     .low
+        mov     ax, 0x2666
+.low:   cmp     al, 0x80
         jb      .ret
         push    bx
         mov     bl, al
@@ -1153,7 +1159,9 @@ blank:  push    cs
         ret
 
 ; May a short name have AL? Carry if not. Keeps all
-sfnok:  push    di
+sfnok:  cmp     al, ' '                 ; (04h, see oem)
+        jb      .ret
+        push    di
         push    cx
         push    es
         push    cs
