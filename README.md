@@ -72,7 +72,9 @@ Back to Claude.
       itself.
   - `LESS`, a pager.
   - `LUA`, the Lua 5.5 language for scripts.
-  - `DISKCOPY` and `DISKCOMP` that also work with image files.
+  - `DISKCOPY` and `DISKCOMP` that also work with image files; `DISKCOPY` also
+    copies hard disks, partitions and CDs to image files and back, numbered
+    by `LSBLK`, which lists the disks and their drive letters.
   - `EMSDISK.SYS`, a RAM disk in expanded memory.
 - **DOS games on a web page:** `make web` writes one HTML file holding
   LionsDOS, the game and an emulated XT. It needs no server.

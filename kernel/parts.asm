@@ -5,7 +5,7 @@
 ; (defs.inc), in the order of the letters.
 
 ; Give the partitions in the list at ES:DI (CX entries) the drive letters from
-; C: on, past those of loaded drivers. A letter whose partition changes gets
+; C: on, past those of loaded drivers and of redirectors. A letter whose partition changes gets
 ; fresh tables. If a file is open on one of them, nothing changes: carry and
 ; AX = E_ACCESS.
 setparts:
@@ -29,6 +29,11 @@ setparts:
         jae     .end
         cmp     byte [bx + UNIT.bios], FOREIGN
         je      .next
+        push    bx                      ; a redirector's (CDEX.KMD's, after
+        call    cdsptr                  ; the start): not a partition's
+        test    byte [bx + CDS.attr + 1], 0x80
+        pop     bx
+        jnz     .next
         mov     cl, 0xFF                ; what it is to be
         or      dx, dx
         jz      .cmp

@@ -387,8 +387,10 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    4. `DISKCOPY D: FILE.ISO` (ours, not in MS-DOS): a CD's data track to an
       image file, through the AX=15xxh calls (150Bh: is it a CD drive,
       1508h: sectors of 2048 bytes; the size from the volume descriptor in
-      sector 16), so under MSCDEX as under CDEX.KMD. CDs only: DOS's file
-      pointer and FAT end at 4 GB, a FAT16 partition at 2 GB.
+      sector 16), so under MSCDEX as under CDEX.KMD. DOS's file pointer
+      and FAT end at 4 GB, a FAT16 partition at 2 GB. *Done*, and more:
+      hard disks and partitions too, both ways, numbered by `LSBLK`
+      (`#2`, `#2:1`); `utils/disks.inc` reaches them all.
    5. Mounting such an image as a drive: a module serving an ISO 9660 file
       through the redirector, as CDEX.KMD serves a drive (later others:
       diskette images, a FAT image).

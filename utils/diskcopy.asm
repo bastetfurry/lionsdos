@@ -18,11 +18,35 @@
 ; DISKCOPY A: GAME.IMG, then DISKCOPY GAME.IMG A:. The file must not be on
 ; the diskette drive.
 ;
+; DISKCOPY (not DISKCOMP), also LionsDOS's: a whole hard disk, a partition
+; of one or a CD to an image file, or an image file to a hard disk or a
+; partition (after a question: Y overwrites it), sector by sector:
+;
+;   DISKCOPY #n | #n:p | d: file        DISKCOPY file #n | #n:p | d:
+;
+; #n is a disk as LSBLK numbers and lists them, #n:p its partition p (1 to
+; 4 the primary ones, 5 on the logical drives); d: a hard disk's drive or a
+; CD drive (MSCDEX, CDEX.KMD): its partition, the disc. A CD's sectors are
+; its data track's 2048 bytes (an .ISO). The image file is not on the disk
+; copied; a file holds 4 GB at most. Not to the disk DOS started from, nor
+; to one with open files; after writing a whole disk DOS reads its
+; partitions anew.
+;
 ; Errorlevel: DISKCOPY 0 copied, 1 with write errors, 3 with read errors
 ; or when the source could not be read; DISKCOMP 0 the same, 1 different,
 ; 3 could not compare; both 2 after Ctrl-C, 4 when they cannot start.
         cpu     8086
         org     0x100
+
+%ifndef COMP
+struc BLK                               ; a whole disk's side
+.on:            resb 1                  ; it is one
+.name:          resw 1                  ; as given
+.disk:          resw 1                  ; its dk_tab entry
+.start:         resd 1                  ; the first sector copied
+.size:          resd 1                  ; sectors
+endstruc
+%endif
 
 O_ONE   equ     1                       ; /1
 O_TWO   equ     2                       ; /V or /8
@@ -61,6 +85,9 @@ start:  cld
         mov     ax, 0x2523
         int     0x21
         call    parse
+%ifndef COMP
+        call    whole
+%endif
         mov     bx, src
         mov     si, name1
         call    describe
@@ -976,6 +1003,742 @@ puthex: push    cx                      ; AX as 4 digits
         ret
 
         %include "floppy.inc"
+%ifndef COMP
+; ---- whole disks (LionsDOS extension) ------------------------------------
+
+; A hard disk, a partition of one or a CD on one side (#n, #n:p as LSBLK
+; numbers them, or such a drive's letter), a file on the other: copied
+; sector by sector, then exit. Returns when neither side is one; #n of a
+; diskette drive becomes its letter there.
+whole:  mov     ax, bss_end + 15        ; a buffer on 32 KB: no 64 KB line
+        mov     cl, 4                   ; through it
+        shr     ax, cl
+        mov     dx, cs
+        add     ax, dx
+        add     ax, 0x7FF
+        and     ax, 0xF800
+        mov     [dk_bseg], ax
+        mov     si, name1
+        mov     bx, bsrc
+        call    blkname
+        mov     si, name2
+        mov     bx, bdst
+        call    blkname
+        mov     al, [bsrc + BLK.on]
+        or      al, [bdst + BLK.on]
+        jnz     .some
+        ret
+.some:  mov     si, m_onefile           ; the other: a file
+        mov     al, [bsrc + BLK.on]
+        and     al, [bdst + BLK.on]
+        jnz     .die
+        mov     bx, bsrc                ; the disk's side, the file's name
+        mov     di, name2
+        cmp     byte [bsrc + BLK.on], 0
+        jne     .other
+        mov     bx, bdst
+        mov     di, name1
+.other: mov     [bk_blk], bx
+        mov     [bk_file], di
+        cmp     byte [di], 0
+        je      .die
+        cmp     byte [di + 1], ':'
+        jne     .file
+        cmp     byte [di + 2], 0
+        je      .die
+.file:  mov     si, [bx + BLK.disk]     ; sectors: of 512 bytes, a CD's 2048
+        mov     ax, 9
+        cmp     byte [si + DK.kind], K_CD
+        jne     .shift
+        mov     al, 11
+.shift: mov     [bk_shift], al
+        mov     cl, al
+        mov     ax, 0x8000
+        shr     ax, cl
+        mov     [bk_chunk], ax          ; 32 KB
+        mov     al, [di]                ; the file's drive
+        sub     al, 'A'
+        cmp     byte [di + 1], ':'
+        je      .drive
+        mov     ah, 0x19
+        int     0x21
+.drive: mov     [bk_fdrv], al
+        call    inside
+        mov     si, m_onit
+        jc      .die
+        cmp     bx, bsrc
+        je      toimage
+        jmp     fromimage
+.die:   jmp     die
+
+; The desc at BX for the name at SI: BLK.on if it is a whole disk's
+blkname:
+        mov     [bx + BLK.name], si
+        cmp     byte [si], '#'
+        je      .number
+        cmp     byte [si + 1], ':'
+        jne     .ret
+        cmp     byte [si + 2], 0
+        jne     .ret
+        mov     al, [si]
+        sub     al, 'A'
+        cmp     al, 2                   ; A: and B: as ever
+        jb      .ret
+        mov     [bk_l], al
+        call    scan
+        mov     si, dk_tab              ; a CD drive's
+        mov     cx, [dk_n]
+.cd:    cmp     byte [si + DK.kind], K_CD
+        jne     .cdnext
+        cmp     al, [si + DK.unit]
+        je      .whole
+.cdnext:
+        add     si, DK_size
+        loop    .cd
+        push    bx                      ; a hard disk's (LionsDOS knows)
+        call    lionsof
+        pop     bx
+        jc      .ret
+        cmp     al, 0x80
+        jb      .ret
+        call    hdisk
+        jc      .ret
+        mov     [bx + BLK.disk], si
+        mov     ax, [bk_s]
+        mov     [bx + BLK.start], ax
+        mov     ax, [bk_s + 2]
+        mov     [bx + BLK.start + 2], ax
+        mov     ax, [bk_n]
+        mov     [bx + BLK.size], ax
+        mov     ax, [bk_n + 2]
+        mov     [bx + BLK.size + 2], ax
+        jmp     .on
+.number:
+        inc     si
+        call    number
+        jc      .nodisk
+        call    scan
+        cmp     ax, [dk_n]
+        jae     .nodisk
+        mov     cl, DK_size
+        mul     cl
+        add     ax, dk_tab
+        xchg    ax, si                  ; SI = the disk, AX the name
+        cmp     byte [si + DK.kind], K_FLOPPY
+        jne     .notfd
+        cmp     byte [di], 0            ; a diskette drive: its letter
+        jne     .nodisk
+        mov     di, [bx + BLK.name]
+        mov     al, [si + DK.unit]
+        add     al, 'A'
+        mov     ah, ':'
+        stosw
+        mov     byte [di], 0
+.ret:   ret
+.notfd: cmp     byte [di], 0
+        je      .whole
+        cmp     byte [di], ':'          ; #n:p
+        jne     .nodisk
+        cmp     byte [si + DK.kind], K_HARD
+        jne     .nodisk
+        push    si
+        lea     si, [di + 1]
+        call    number
+        pop     si
+        jc      .nodisk
+        cmp     byte [di], 0
+        jne     .nodisk
+        mov     [bk_want], al
+        mov     word [bk_n], 0
+        mov     word [bk_n + 2], 0
+        mov     word [dk_cb], .part
+        push    bx
+        call    dk_parts
+        pop     bx
+        mov     ax, [bk_n]
+        or      ax, [bk_n + 2]
+        jz      .nodisk
+        mov     [bx + BLK.disk], si
+        mov     ax, [bk_p]
+        mov     [bx + BLK.start], ax
+        mov     ax, [bk_p + 2]
+        mov     [bx + BLK.start + 2], ax
+        mov     ax, [bk_n]
+        mov     [bx + BLK.size], ax
+        mov     ax, [bk_n + 2]
+        mov     [bx + BLK.size + 2], ax
+        jmp     short .on
+.whole: mov     [bx + BLK.disk], si
+        mov     ax, [si + DK.size]
+        mov     [bx + BLK.size], ax
+        mov     ax, [si + DK.size + 2]
+        mov     [bx + BLK.size + 2], ax
+        or      ax, [si + DK.size]
+        mov     si, m_unknown
+        jz      .die
+.on:    mov     byte [bx + BLK.on], 1
+        ret
+.nodisk:
+        mov     si, m_nodisk
+.die:   jmp     die
+.part:  mov     al, [dk_pnum]           ; dk_parts': the one wanted, not an
+        cmp     al, [bk_want]           ; extended partition
+        jne     .pret
+        call    dk_parts.isext
+        je      .pret
+        mov     ax, [dk_psize]
+        mov     [bk_n], ax
+        mov     ax, [dk_psize + 2]
+        mov     [bk_n + 2], ax
+        mov     ax, [dk_pstart]         ; (kept from the later ones)
+        mov     [bk_p], ax
+        mov     ax, [dk_pstart + 2]
+        mov     [bk_p + 2], ax
+.pret:  ret
+
+; dk_tab once
+scan:   cmp     byte [bk_scanned], 0
+        jne     .ret
+        push    ax
+        mov     ax, [dk_bseg]           ; the buffer in our memory
+        add     ax, 0x800
+        jc      .nomem
+        cmp     ax, [2]
+        jbe     .mem
+.nomem: mov     si, m_memory
+        jmp     die
+.mem:
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        call    dk_scan
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        inc     byte [bk_scanned]
+.ret:   ret
+
+; Decimal number at SI to AX, DI past it. Carry if none.
+number: xor     ax, ax
+        mov     di, si
+.digit: mov     cl, [di]
+        sub     cl, '0'
+        cmp     cl, 9
+        ja      .end
+        inc     di
+        mov     ch, 10
+        mul     ch
+        add     al, cl
+        adc     ah, 0
+        cmp     ax, 256
+        jb      .digit
+.end:   cmp     di, si
+        je      .none
+        clc
+        ret
+.none:  stc
+        ret
+
+; LionsDOS's idea of drive [bk_l]: AL = BIOS disk, bk_s = its first sector,
+; bk_n its sectors. Carry if it has none (or this is another DOS).
+lionsof:  mov     ax, 0x4C44
+        xor     bx, bx
+        int     0x2F
+        or      ax, ax
+        stc
+        jnz     .ret
+        push    si
+        push    di
+        mov     ax, 0x4C44
+        mov     bx, 3
+        mov     dl, [bk_l]
+        int     0x2F
+        mov     [bk_s], cx
+        mov     [bk_s + 2], dx
+        mov     [bk_n], di
+        mov     [bk_n + 2], si
+        pop     di
+        pop     si
+        jc      .ret
+        cmp     al, 0xFE                ; none, or a loaded driver's
+        cmc
+.ret:   ret
+
+; SI = the hard disk of BIOS unit AL in dk_tab; carry if none
+hdisk:  mov     si, dk_tab
+        mov     cx, [dk_n]
+.each:  cmp     byte [si + DK.kind], K_HARD
+        jne     .next
+        cmp     al, [si + DK.unit]
+        je      .ret
+.next:  add     si, DK_size
+        loop    .each
+        stc
+.ret:   ret
+
+; Is drive AL on the disk of [bk_blk] lionsof it copies? Carry if so.
+inside: push    bx
+        push    si
+        mov     bx, [bk_blk]
+        mov     si, [bx + BLK.disk]
+        cmp     byte [si + DK.kind], K_CD
+        jne     .hard
+        cmp     al, [si + DK.unit]
+        je      .yes
+        jmp     short .no
+.hard:  mov     [bk_l], al
+        push    bx
+        call    lionsof
+        pop     bx
+        jc      .no
+        cmp     al, [si + DK.unit]
+        jne     .no
+        mov     ax, [bk_s]              ; start <= its start < start + size
+        mov     dx, [bk_s + 2]
+        sub     ax, [bx + BLK.start]
+        sbb     dx, [bx + BLK.start + 2]
+        jb      .no
+        sub     ax, [bx + BLK.size]
+        sbb     dx, [bx + BLK.size + 2]
+        jnb     .no
+.yes:   stc
+        jmp     short .ret
+.no:    clc
+.ret:   pop     si
+        pop     bx
+        ret
+
+; ---- a disk to an image file ----
+
+toimage:
+        mov     bx, bsrc
+        mov     ax, [bx + BLK.size]     ; under 4 GB
+        mov     dx, [bx + BLK.size + 2]
+        mov     cl, [bk_shift]
+        sub     cl, 9
+        jz      .x1
+        shl     ax, 1                   ; (a CD's: in 512 bytes, times 4)
+        rcl     dx, 1
+        shl     ax, 1
+        rcl     dx, 1
+.x1:    mov     [bk_s], ax              ; the 512-byte sectors
+        mov     [bk_s + 2], dx
+        mov     si, m_big
+        cmp     dx, 0x80
+        jae     .die
+        mov     dl, [bk_fdrv]           ; room for it
+        inc     dx
+        mov     ah, 0x36
+        int     0x21
+        cmp     ax, 0xFFFF
+        je      .room                   ; (DOS will say)
+        mul     bx
+.bps:   cmp     cx, 512
+        jbe     .free
+        shl     ax, 1
+        rcl     dx, 1
+        shr     cx, 1
+        jmp     .bps
+.free:  cmp     dx, [bk_s + 2]
+        jne     .cmp
+        cmp     ax, [bk_s]
+.cmp:   mov     si, m_room
+        jb      .die
+.room:  mov     dx, [bk_file]
+        mov     ah, 0x3C
+        xor     cx, cx
+        int     0x21
+        mov     si, m_create
+        jc      .die
+        mov     [bk_hand], ax
+        call    say
+        db      13, 10, 'Copying ', 0
+        mov     si, [bsrc + BLK.name]
+        call    puts
+        call    say
+        db      ' to ', 0
+        mov     si, [bk_file]
+        call    puts
+        call    nl
+        mov     ax, [bsrc + BLK.size]
+        mov     dx, [bsrc + BLK.size + 2]
+        call    begin
+.next:  call    chunk
+        jz      .done
+        mov     si, [bsrc + BLK.disk]
+        mov     ax, [bsrc + BLK.start]
+        mov     dx, [bsrc + BLK.start + 2]
+        add     ax, [bk_done]
+        adc     dx, [bk_done + 2]
+        xor     bx, bx
+        mov     byte [dk_op], 2
+        call    dk_io
+        jc      .rerr
+        mov     cl, [bk_shift]
+        mov     ax, [bk_this]
+        shl     ax, cl
+        mov     cx, ax
+        mov     bx, [bk_hand]
+        push    ds
+        mov     ds, [dk_bseg]
+        xor     dx, dx
+        mov     ah, 0x40
+        int     0x21
+        pop     ds
+        jc      .full
+        cmp     ax, cx
+        jne     .full
+        call    advance
+        jmp     .next
+.done:  mov     bx, [bk_hand]
+        mov     ah, 0x3E
+        int     0x21
+        mov     si, m_create
+        jc      .die
+        call    nl
+        xor     al, al
+        jmp     exit
+.rerr:  call    sector
+        db      13, 10, 'Read error at sector ', 0
+        mov     al, 3
+        jmp     short .drop
+.full:  mov     si, m_room
+        call    puts
+        mov     al, 1
+.drop:  push    ax                      ; no image that is not one
+        mov     bx, [bk_hand]
+        mov     ah, 0x3E
+        int     0x21
+        mov     dx, [bk_file]
+        mov     ah, 0x41
+        int     0x21
+        pop     ax
+        jmp     exit
+.die:   jmp     die
+
+; ---- an image file to a disk ----
+
+fromimage:
+        mov     si, m_cdwrite
+        mov     bx, [bdst + BLK.disk]
+        cmp     byte [bx + DK.kind], K_CD
+        je      .die
+        mov     dx, [bk_file]
+        mov     ax, 0x3D00
+        int     0x21
+        mov     si, m_nofile
+        jc      .die
+        mov     [bk_hand], ax
+        mov     bx, ax
+        mov     ax, 0x4202              ; its size
+        xor     cx, cx
+        xor     dx, dx
+        int     0x21
+        push    ax
+        push    dx
+        mov     ax, 0x4200
+        xor     dx, dx
+        int     0x21
+        pop     dx
+        pop     ax
+        mov     [bk_fsize], ax
+        mov     [bk_fsize + 2], dx
+        mov     cx, [bdst + BLK.size + 2]
+        cmp     cx, 0x80
+        jae     .fits                   ; 4 GB or more: any file fits
+        mov     bx, [bdst + BLK.size]
+        mov     ch, cl                  ; CX:BX << 9: the bytes
+        mov     cl, bh
+        mov     bh, bl
+        mov     bl, 0
+        shl     bx, 1
+        rcl     cx, 1
+        cmp     dx, cx
+        jne     .cmp
+        cmp     ax, bx
+.cmp:   mov     si, m_large
+        ja      .die
+.fits:  mov     ax, 0x3305              ; not the disk DOS started from
+        int     0x21
+        mov     al, dl
+        dec     ax
+        call    inside
+        mov     si, m_boot
+        jc      .die
+        call    forget                  ; nor one with open files
+        call    say
+        db      13, 10, 'All data on ', 0
+        mov     si, [bdst + BLK.name]
+        call    puts
+        call    say
+        db      ' will be lost!', 13, 10, 'Proceed with copy (Y/N)? ', 0
+        mov     ax, 0x0C01
+        int     0x21
+        call    nl
+        call    upper
+        cmp     al, 'Y'
+        mov     al, 2
+        jne     .exit
+        mov     ax, [bk_fsize]          ; the file's sectors, or the disk's
+        mov     dx, [bk_fsize + 2]
+        add     ax, 511
+        adc     dx, 0
+        mov     cx, 9
+.secs:  shr     dx, 1
+        rcr     ax, 1
+        loop    .secs
+        cmp     dx, [bdst + BLK.size + 2]
+        jne     .less
+        cmp     ax, [bdst + BLK.size]
+.less:  jb      .begin
+        mov     ax, [bdst + BLK.size]
+        mov     dx, [bdst + BLK.size + 2]
+.begin: call    begin
+.next:  call    chunk
+        jz      .done
+        mov     cx, [bk_this]
+        push    cx
+        mov     cl, 9
+        pop     ax
+        shl     ax, cl
+        mov     cx, ax
+        mov     bx, [bk_hand]
+        push    ds
+        mov     ds, [cs:dk_bseg]
+        xor     dx, dx
+        mov     ah, 0x3F
+        int     0x21
+        pop     ds
+        mov     si, m_readfile
+        jc      .die
+        or      ax, ax
+        jz      .done
+        mov     [bk_got], ax
+        mov     di, ax                  ; the last sector filled up
+        neg     ax
+        and     ax, 511
+        mov     cx, ax
+        push    es
+        mov     es, [dk_bseg]
+        xor     al, al
+        rep     stosb
+        pop     es
+        mov     ax, [bk_got]
+        add     ax, 511
+        mov     cl, 9
+        shr     ax, cl
+        mov     [bk_this], ax
+        mov     cx, ax
+        mov     si, [bdst + BLK.disk]
+        mov     ax, [bdst + BLK.start]
+        mov     dx, [bdst + BLK.start + 2]
+        add     ax, [bk_done]
+        adc     dx, [bk_done + 2]
+        xor     bx, bx
+        mov     byte [dk_op], 3
+        call    dk_io
+        jc      .werr
+        call    advance
+        mov     ax, [bk_this]
+        mov     cl, 9
+        shl     ax, cl
+        cmp     ax, [bk_got]
+        je      .next
+.done:  mov     bx, [bk_hand]
+        mov     ah, 0x3E
+        int     0x21
+        call    nl
+        call    renew
+        xor     al, al
+.exit:  jmp     exit
+.werr:  call    sector
+        db      13, 10, 'Write error at sector ', 0
+        call    renew
+        mov     al, 1
+        jmp     exit
+.die:   jmp     die
+
+; Each drive on the target: DOS forgets what it knows of it. A file open
+; there: say so, errorlevel 4.
+forget: mov     byte [bk_d], 0
+.each:  mov     al, [bk_d]
+        mov     [bk_l], al
+        call    lionsof
+        jc      .next
+        mov     al, [bk_d]
+        call    inside
+        jnc     .next
+        mov     ax, 0x4C44
+        mov     bx, 2
+        mov     dl, [bk_d]
+        int     0x2F
+        jnc     .next
+        call    say
+        db      13, 10, 'A file is open on ', 0
+        mov     al, [bk_d]
+        add     al, 'A'
+        call    putc
+        mov     si, m_colon
+        jmp     die
+.next:  inc     byte [bk_d]
+        cmp     byte [bk_d], 26
+        jb      .each
+        ret
+
+; After writing: a whole hard disk's partitions read anew, else its drives
+; forgotten again
+renew:  mov     bx, bdst
+        mov     ax, [bx + BLK.start]
+        or      ax, [bx + BLK.start + 2]
+        jnz     forget
+        mov     ax, [dk_bseg]           ; (its buffer)
+        mov     [ps_ds], ax
+        mov     word [ps_buf], 0
+        push    ds
+        pop     es
+        mov     di, plist
+        mov     cx, MAXP
+        call    ps_find
+        push    cs
+        pop     ds
+        push    ds
+        pop     es
+        mov     di, plist
+        mov     ax, 0x4C44
+        mov     bx, 1
+        int     0x2F
+        jnc     .ret
+        call    say
+        db      'Restart the computer to use the partitions on it', 13, 10, 0
+.ret:   ret
+
+; The text after the CALL, then the sector bk_done of the disk, then exit
+; through the caller's next instruction: said and returned past the text
+sector: push    bp
+        mov     bp, sp
+        push    si
+        mov     si, [bp + 2]
+        call    puts
+.skip:  lodsb
+        or      al, al
+        jnz     .skip
+        mov     [bp + 2], si
+        pop     si
+        pop     bp
+        mov     ax, [bk_done]
+        mov     dx, [bk_done + 2]
+        call    putdd
+        jmp     nl
+
+putdd:  push    ax                      ; DX:AX in decimal
+        push    bx
+        push    dx
+        mov     bx, 10
+        call    dk_div
+        push    bx
+        mov     bx, ax
+        or      bx, dx
+        jz      .last
+        call    putdd
+.last:  pop     ax
+        add     al, '0'
+        call    putc
+        pop     dx
+        pop     bx
+        pop     ax
+        ret
+
+; The copy of DX:AX sectors begins: nothing done
+begin:  mov     [bk_total], ax
+        mov     [bk_total + 2], dx
+        xor     ax, ax
+        mov     [bk_done], ax
+        mov     [bk_done + 2], ax
+        dec     ax
+        mov     [bk_pct], ax
+        ret
+
+; bk_this = the sectors of the next chunk: ZF when none are left
+chunk:  mov     bx, [bk_blk]
+        mov     ax, [bx + BLK.size]
+        mov     dx, [bx + BLK.size + 2]
+        sub     ax, [bk_done]
+        sbb     dx, [bk_done + 2]
+        jnz     .full
+        cmp     ax, [bk_chunk]
+        jbe     .set
+.full:  mov     ax, [bk_chunk]
+.set:   mov     [bk_this], ax
+        mov     cx, ax
+        or      ax, ax
+        ret
+
+; bk_done += bk_this; how far, in percent, when that changes
+advance:
+        mov     ax, [bk_this]
+        add     [bk_done], ax
+        adc     word [bk_done + 2], 0
+        mov     cx, [bk_total]
+        mov     dx, [bk_total + 2]
+        mov     ax, [bk_done]
+        mov     bx, [bk_done + 2]
+.fit:   or      dx, dx                  ; both down until the size fits
+        jz      .pct                    ; a word
+        shr     dx, 1
+        rcr     cx, 1
+        shr     bx, 1
+        rcr     ax, 1
+        jmp     .fit
+.pct:   mov     bx, 100
+        mul     bx
+        div     cx
+        cmp     ax, [bk_pct]
+        je      .ret
+        mov     [bk_pct], ax
+        mov     al, 13
+        call    putc
+        mov     ax, [bk_pct]
+        call    putdec
+        call    say
+        db      '% copied', 0
+.ret:   ret
+
+PENT_bios       equ 0
+PENT_hidden     equ 2
+PENT_size       equ 6
+PENT            equ 10
+MAXP            equ 24
+        %include "partscan.inc"
+        %include "disks.inc"
+
+m_onefile:
+        db      'One side must be an image file, the other a disk', 13, 10, 0
+m_nodisk:
+        db      'No such disk or partition (LSBLK lists them)', 13, 10, 0
+m_unknown:
+        db      'Its size is not known (no disc?)', 13, 10, 0
+m_onit: db      'The image file is on the disk copied', 13, 10, 0
+m_big:  db      'Too large for a file (4 GB at most)', 13, 10, 0
+m_room: db      13, 10, 'Not enough room for the image file', 13, 10, 0
+m_create:
+        db      'Cannot write the image file', 13, 10, 0
+m_nofile:
+        db      'Cannot open the image file', 13, 10, 0
+m_readfile:
+        db      13, 10, 'Cannot read the image file', 13, 10, 0
+m_large:
+        db      'The image is larger than the disk', 13, 10, 0
+m_cdwrite:
+        db      'A CD cannot be written', 13, 10, 0
+m_boot: db      'DOS started from that disk', 13, 10, 0
+m_colon:
+        db      ':', 13, 10, 0
+%endif
 
 w_first:
 %ifdef COMP
@@ -1044,6 +1807,37 @@ name1:  resb    128                     ; (the command line's 127 at most)
 name2:  resb    128
 full:   resb    128
 full2:  resb    128 + 16
+%ifndef COMP
+        DISKS_BSS
+bsrc:   resb    BLK_size
+bdst:   resb    BLK_size
+bk_blk: resw    1                       ; the disk's side
+bk_file: resw   1                       ; the file's name
+bk_hand: resw   1
+bk_fdrv: resb   1                       ; its drive
+bk_shift: resb  1                       ; 9 or a CD's 11
+bk_chunk: resw  1                       ; sectors a time
+bk_this: resw   1
+bk_got: resw    1
+bk_done: resd   1
+bk_pct: resw    1
+bk_total: resd  1                       ; sectors to copy
+bk_fsize: resd  1                       ; the image file's bytes
+bk_s:   resd    1
+bk_n:   resd    1
+bk_p:   resd    1
+bk_l:   resb    1
+bk_d:   resb    1
+bk_want: resb   1
+bk_scanned: resb 1
+ps_ds:  resw    1
+ps_buf: resw    1
+p_base: resd    1
+p_this: resd    1
+p_left: resw    1
+p_tables: resb  1
+plist:  resb    PENT * MAXP
+%endif
         resb    512
 stack_top:
 bss_end:

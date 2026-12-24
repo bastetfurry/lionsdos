@@ -20,7 +20,7 @@ FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
          "xms.kmd", "emm386.kmd", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
-TOOLS = ["less.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
+TOOLS = ["less.com", "lsblk.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
 SOURCE = "https://github.com/bastetfurry/lionsdos"
@@ -47,7 +47,8 @@ On this disk
   FC.COM        compare files: lines that differ, /B bytes
   XCOPY.COM     copy files and directory trees
   REPLACE.COM   replace or add files in a directory
-  DISKCOPY.COM  copy a whole diskette; also to and from an image file (ours)
+  DISKCOPY.COM  copy a whole diskette; also to and from an image file, and
+                hard disks, partitions and CDs to image files and back (ours)
   DISKCOMP.COM  compare two diskettes, or with an image file (ours)
   SUBST.COM     a directory as a drive        JOIN.COM    a drive as a directory
   ASSIGN.COM    one drive for another         APPEND.COM  where else to look for files
@@ -80,6 +81,8 @@ on it and the files in C:\\DOS.{more}
 
 TOOLS_TEXT = {
     "less.com": "  LESS.COM      look through a text, / searches (ours, not in MS-DOS)\n",
+    "lsblk.com": "  LSBLK.COM     the disks, partitions and CD drives, numbered for DISKCOPY,\n"
+                 "                with their drive letters (ours, not in MS-DOS)\n",
     "lua.exe": "  LUA.EXE       the Lua 5.5 language, for scripts (ours, not in MS-DOS)\n",
 }
 

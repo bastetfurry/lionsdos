@@ -2,7 +2,7 @@ NASM ?= nasm
 B := build
 BINS := $(B)/boot.bin $(B)/mbr.bin $(B)/lionsdos.sys $(B)/command.com $(B)/bootpay.bin \
 	$(B)/ansi.sys $(B)/emsdisk.sys $(B)/mem.com $(B)/fdisk.com \
-	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/setup.com
+	$(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/setup.com
 
 .DELETE_ON_ERROR:
 
@@ -31,8 +31,11 @@ $(B)/comp.com: utils/comp.asm utils/pairs.inc
 $(B)/fc.com: utils/fc.asm utils/pairs.inc
 $(B)/xcopy.com: utils/xcopy.asm utils/pairs.inc utils/copy.inc
 $(B)/replace.com: utils/replace.asm utils/pairs.inc utils/copy.inc
-$(B)/diskcopy.com: utils/diskcopy.asm utils/floppy.inc
+$(B)/diskcopy.com: utils/diskcopy.asm utils/floppy.inc utils/disks.inc kernel/partscan.inc
 $(B)/diskcomp.com: utils/diskcomp.asm utils/diskcopy.asm utils/floppy.inc
+$(B)/lsblk.com: utils/lsblk.asm utils/disks.inc
+$(B)/dcchs.com: utils/diskcopy.asm utils/floppy.inc utils/disks.inc kernel/partscan.inc | $(B)
+	$(NASM) -f bin -I kernel/ -I utils/ -DNOLBA -Wall -w-reloc-abs-word -o $@ $<
 $(B)/subst.com: utils/subst.asm
 $(B)/join.com: utils/join.asm utils/subst.asm
 $(B)/assign.com: utils/assign.asm
@@ -88,7 +91,7 @@ $(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dma
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/setup.com $(B)/keyboard.sys
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/setup.com $(B)/keyboard.sys
 
 # LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
 # for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;
@@ -158,6 +161,7 @@ SUITES := tests/test_boot.py \
 	tests/test_xcopy.py \
 	tests/test_replace.py \
 	tests/test_diskcopy.py \
+	tests/test_wholedisk.py \
 	tests/test_badsec.py \
 	tests/test_drives.py \
 	tests/test_mode.py \
@@ -179,7 +183,7 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/dcchs.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
