@@ -4,7 +4,7 @@ LFNTEST.COM, on a diskette whose long names mtools wrote; then what we
 wrote, read by mtools and checked by fsck.fat. Without the module the calls
 answer 7100h, and the kernel shows no long name as a volume label. A CD
 from xorriso with Joliet's names, through ATAPI.KMD and CDEX.KMD."""
-import pathlib, shutil, subprocess, sys, tempfile, unittest
+import pathlib, re, shutil, subprocess, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from reference import B, run, mt, build
 
@@ -194,6 +194,107 @@ class Shell(unittest.TestCase):
                 self.assertEqual(out[i], "", (i, out[i]))
             fsck(self, disk)
             self.assertEqual(len(mdir(disk)), 3)
+
+
+def lines(outputs):
+    """What the commands wrote, without the lines echo shows of FOR's"""
+    return ["\n".join(l for l in o.splitlines()
+                      if l and not re.match(r"B:\\[^>]*>echo ", l)) for o in outputs]
+
+
+class For(unittest.TestCase):
+    """FOR with Windows 2000's switches and %~ modifiers (our extension),
+    long names by default and short ones with /S; batch files' %~1; a
+    program started by its long name gets its short one; CD without
+    quotes"""
+    def disk(self, tmp):
+        disk = diskette(tmp)
+        f = tmp / "x.txt"
+        mt("mmd", disk, "::My Documents/Sub Dir")
+        f.write_bytes(b"deep\r\n")
+        mt("mcopy", disk, f, "::My Documents/Sub Dir/deep.doc")
+        f.write_bytes(b"; a comment\r\nfirst,second,third,fourth\r\n\r\n"
+                      b"  alpha beta gamma\r\nlast line\r\n")
+        mt("mcopy", disk, f, "::DATA.TXT")
+        f.write_bytes(b"@echo off\r\necho [%~1][%~n1][%~x1][%~d1][%~p1][%~z1]\r\n"
+                      b"echo [%~f1][%~s1][%~$PATH:2][%~$PATH:3]\r\n")
+        mt("mcopy", disk, f, "::ARGS.BAT")
+        mt("mcopy", disk, B / "lfntest.com", "::My Prog.com")
+        return disk
+
+    def test_long(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out = lines(run(boot(tmp), self.disk(tmp), [
+                "for %f in (*.txt) do echo [%f]",
+                "for /s %f in (*.txt) do echo [%f]",
+                "for /d %f in (*) do echo [%f]",
+                "for /r %f in (*.doc) do echo [%f]",
+                'for /r "my documents" %f in (.) do echo [%f]',
+                "for /l %i in (5,-2,0) do echo %i",
+                "for /l %i in (-2147483647,-1,-2147483648) do echo %i",
+                'for /f "tokens=2,3* delims=, " %a in (data.txt) do echo [%a][%b][%c]',
+                'for /f "eol=f delims=" %a in (data.txt) do echo [%a]',
+                'for /f "tokens=* skip=2" %a in (data.txt) do echo [%a]',
+                'for /f "tokens=1,2" %a in ("one two three") do echo [%a][%b]',
+                "for /f \"delims=\" %a in ('dir /b *.txt') do echo [%a]",
+                'for /f "usebackq tokens=2" %a in (`echo x y z`) do echo [%a]',
+                'for %f in ("A Long File Name.txt") do echo [%~nf][%~xf][%~zf][%~af][%~dpf]',
+                'for %f in ("a long file name.txt") do echo [%~ff][%~sf][%~nxsf]',
+                'args "A Long File Name.txt" lfntest.com nothing.com',
+                '"My Prog" p', "My Prog", "cd my documents", "cd",
+                "for %f in (.) do echo [%~ff]"], timeout=60))
+            self.assertEqual(out[0].splitlines(), [
+                "[A Long File Name.txt]", "[readme.txt]", "[DATA.TXT]"])
+            self.assertEqual(out[1].splitlines(), [
+                "[ALONGF~1.TXT]", "[README.TXT]", "[DATA.TXT]"])
+            self.assertEqual(out[2].splitlines(), ["[My Documents]"])
+            self.assertEqual(out[3].splitlines(), [
+                "[B:\\My Documents\\Letter to Grandma.doc]",
+                "[B:\\My Documents\\Sub Dir\\deep.doc]"])
+            self.assertEqual(out[4].splitlines(), [
+                "[B:\\My Documents\\.]", "[B:\\My Documents\\Sub Dir\\.]"])
+            self.assertEqual(out[5].splitlines(), ["5", "3", "1"])
+            self.assertEqual(out[6].splitlines(), ["-2147483647", "-2147483648"])
+            self.assertEqual(out[7].splitlines(), [
+                "[second][third][fourth]", "[beta][gamma][]", "[line][][]"])
+            self.assertEqual(out[8].splitlines(), [
+                "[; a comment]", "[  alpha beta gamma]", "[last line]"])
+            self.assertEqual(out[9].splitlines(), ["[alpha beta gamma]", "[last line]"])
+            self.assertEqual(out[10], "[one][two]")
+            self.assertEqual(out[11].splitlines(), [
+                "[A Long File Name.txt]", "[readme.txt]", "[DATA.TXT]"])
+            self.assertEqual(out[12], "[y]")
+            self.assertEqual(out[13], "[A Long File Name][.txt][10][--a------][B:\\]")
+            self.assertEqual(out[14], "[B:\\a long file name.txt][B:\\ALONGF~1.TXT]"
+                                      "[ALONGF~1.TXT]")
+            self.assertEqual(out[15].splitlines(), [
+                "[A Long File Name.txt][A Long File Name][.txt][B:][\\][10]",
+                "[B:\\A Long File Name.txt][B:\\ALONGF~1.TXT][A:\\lfntest.com][]"])
+            self.assertEqual(out[16], "B:\\MYPROG~1.COM")
+            self.assertEqual(out[17], "Bad command or file name")
+            self.assertEqual(out[18], "")
+            self.assertEqual(out[19], "B:\\My Documents")
+            self.assertEqual(out[20], "[B:\\My Documents]")
+
+    def test_short(self):
+        """Without the module: short names, and quotes are no quotes"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out = lines(run(boot(tmp, False), self.disk(tmp), [
+                "for %f in (*.txt) do echo [%f]",
+                "for /r %f in (*.doc) do echo [%f]",
+                'for %a in ("a b") do echo [%a]',
+                "for %f in (data.txt) do echo [%~ff][%~zf][%~sf]",
+                "args data.txt"], timeout=40))
+            self.assertEqual(out[0].splitlines(), [
+                "[ALONGF~1.TXT]", "[README.TXT]", "[DATA.TXT]"])
+            self.assertEqual(out[1].splitlines(), [
+                "[B:\\MYDOCU~1\\LETTER~1.DOC]", "[B:\\MYDOCU~1\\SUBDIR~1\\DEEP.DOC]"])
+            self.assertEqual(out[2].splitlines(), ['["a]', '[b"]'])
+            self.assertEqual(out[3], "[B:\\data.txt][73][B:\\data.txt]")
+            self.assertEqual(out[4].splitlines(), [
+                "[data.txt][data][.txt][B:][\\][73]", "[B:\\data.txt][B:\\data.txt][][]"])
 
 
 def joliet(tmp, *options):

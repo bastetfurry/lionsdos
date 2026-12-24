@@ -44,7 +44,7 @@ Back to Claude.
 ## What it is
 
 - **The system:** `LIONSDOS.SYS` and `COMMAND.COM`. These two files are a
-  whole working DOS, under 40 KB together.
+  whole working DOS, 45 KB together.
 - **Memory:**
   - With no `CONFIG.SYS`, a program gets 604 KB of a 640 KB PC (MS-DOS 5:
     578 KB, DR DOS 6.0: 573 KB).

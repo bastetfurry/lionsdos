@@ -126,10 +126,21 @@ startbatch:
 .arg:   call    skipdelim
         cmp     byte [si], 0
         je      .end
+        xor     ah, ah                  ; with long names "A B" is one
 .char:  mov     al, [si]
-        call    isdelim
+        or      al, al
+        jz      .argend
+        cmp     byte [lfn], 0
+        je      .delim
+        cmp     al, '"'
+        jne     .inq
+        xor     ah, 1
+        jmp     short .keep
+.inq:   or      ah, ah
+        jnz     .keep
+.delim: call    isdelim
         je      .argend
-        stosb
+.keep:  stosb
         inc     si
         cmp     di, C_ECHO - 2
         jb      .char
@@ -159,6 +170,12 @@ batchline:
         mov     byte [cols], 0
 .loud:  cmp     byte [es:C_TYPE], 0
         je      .file
+        cmp     byte [es:C_TYPE], 3
+        jne     .memory
+        call    forline
+        jc      .over
+        jmp     short .have
+.memory:
         mov     di, [es:C_POS]
         mov     si, line
 .mem:   mov     al, [es:di]
@@ -312,6 +329,14 @@ expand: mov     si, iobuf
         je      .store
         or      al, al
         jz      .store
+        cmp     al, '~'                 ; %~1 and the like (Windows')
+        jne     .notilde
+        mov     word [tcheck], argvar
+        mov     word [tlim], line + 127
+        call    tilde
+        jnc     .next
+        mov     al, '~'
+.notilde:
         cmp     al, '0'
         jb      .name
         cmp     al, '9'
@@ -711,6 +736,32 @@ makepipe:
         inc     di
         mov     [args], di
         push    si
+        call    pipectx
+        pop     si
+        jc      .ret
+        call    strcpy
+        mov     al, '>'
+        call    .file
+        call    .eol
+        mov     al, '<'                 ; in front, as b may have a | too
+        call    .file
+        mov     al, ' '
+        stosb
+        mov     si, [args]
+        call    strcpy
+        call    .eol
+        jmp     memctx_end
+.ret:   ret
+.file:  stosb
+        mov     si, path1
+        jmp     strcpy
+.eol:   mov     al, 10
+        stosb
+        ret
+
+; A temporary file, path1, and a context of lines that deletes it when it
+; ends, as a pipe has: ES:DI = its text. Carry (and said) on failure.
+pipectx:
         mov     bl, 0                   ; BL = 1: the root of this drive
         mov     di, e_temp              ; %TEMP%, or the root directory
         call    getenv
@@ -752,171 +803,24 @@ makepipe:
         jnc     .made
         or      bl, bl
         jz      .nodir                  ; no use of %TEMP%: the root
-        pop     si
         mov     si, m_cannotcreate
-        jmp     puts
+        jmp     short .fail
 .made:  mov     bx, ax
         mov     ah, 0x3E
         int     0x21
         call    memctx
-        pop     si
         jc      .nomem
         mov     word [es:C_TYPE], 0x0102 ; a pipe, quiet
-        push    si
         mov     si, path1               ; its file comes first
         call    strcpy
         inc     di
         mov     [es:C_POS], di
-        pop     si
-        call    strcpy
-        mov     al, '>'
-        call    .file
-        call    .eol
-        mov     al, '<'                 ; in front, as b may have a | too
-        call    .file
-        mov     al, ' '
-        stosb
-        mov     si, [args]
-        call    strcpy
-        call    .eol
-        jmp     memctx_end
-.nomem: mov     si, m_nomem
-        jmp     puts
-.file:  stosb
-        mov     si, path1
-        jmp     strcpy
-.eol:   mov     al, 10
-        stosb
+        clc
         ret
-
-; FOR %x IN (list) DO command: one line for each item
-cmd_for:
-        call    skipblank
-        lodsb
-        cmp     al, '%'
-        jne     .syntax
-        lodsb
-        or      al, al                  ; "FOR %" and "FOR % IN": no letter
-        jz      .syntax
-        call    isblank
-        je      .syntax
-        mov     [cols], al              ; the variable's letter
-        call    skipblank
-        call    getword
-        mov     di, w_in
-        call    isword
-        jne     .syntax
-        call    skipblank
-        lodsb
-        cmp     al, '('
-        jne     .syntax
-        mov     [args], si              ; the list
-.paren: lodsb
-        or      al, al
-        jz      .syntax
-        cmp     al, ')'
-        jne     .paren
-        mov     byte [si - 1], 0
-        call    skipblank
-        call    getword
-        mov     di, w_do
-        call    isword
-        jne     .syntax
-        call    skipblank
-        cmp     byte [si], 0
-        je      .syntax
-        mov     [srcs], si              ; the command
-        call    memctx
-        jc      .nomem
-.item:  mov     si, [args]
-        call    skipdelim
-        cmp     byte [si], 0
-        je      .end
-        mov     bx, path2               ; next item to path2
-        mov     byte [wild], 0
-.char:  mov     al, [si]
-        call    isdelim
-        je      .itemend
-        cmp     al, '*'
-        je      .wild
-        cmp     al, '?'
-        jne     .plain
-.wild:  mov     byte [wild], 1
-.plain: mov     [bx], al
-        inc     bx
-        inc     si
-        jmp     .char
-.itemend:
-        mov     byte [bx], 0
-        mov     [args], si
-        cmp     byte [wild], 0
-        jne     .files
-        mov     si, path2
-        call    .line
-        jmp     .item
-.files: mov     dx, path2
-        xor     cx, cx
-        mov     ah, 0x4E
-        call    dos
-.found: jc      .item
-        push    es
-        push    di
-        push    cs
-        pop     es
-        mov     si, path2               ; its directory and the name found
-        mov     di, path1
-        call    strcpy
-        mov     si, path1
-        call    filepart
-        mov     di, si
-        mov     si, dta + 30
-        call    strcpy
-        pop     di
-        pop     es
-        mov     si, path1
-        call    .line
-        mov     ah, 0x4F
-        call    dos
-        jmp     .found
-.end:   jmp     memctx_end
-.syntax:
-        mov     si, m_syntax
-        jmp     puts
-.nomem: mov     si, m_nomem
-        jmp     puts
-.line:  mov     ax, [bufsize]           ; the command with SI for %x
-        sub     ax, 600
-        cmp     di, ax
-        jae     .full
-        lea     bx, [di + 254]          ; no line longer than "line" holds
-        mov     dx, si
-        mov     si, [srcs]
-.copy:  lodsb
-        or      al, al
-        jz      .eol
-        cmp     al, '%'
-        jne     .store
-        mov     ah, [si]
-        cmp     ah, [cols]
-        jne     .store
-        inc     si
-        push    si
-        mov     si, dx
-.item1: lodsb                           ; the item, as far as it fits
-        or      al, al
-        jz      .itemok
-        call    .put
-        jmp     .item1
-.itemok:
-        pop     si
-        jmp     .copy
-.store: call    .put
-        jmp     .copy
-.put:   cmp     di, bx
-        jae     .putret
-        stosb
-.putret:
+.nomem: mov     dx, path1
+        mov     ah, 0x41
+        int     0x21
+        mov     si, m_nomem
+.fail:  call    puts
+        stc
         ret
-.eol:   mov     al, 10
-        stosb
-.full:  ret

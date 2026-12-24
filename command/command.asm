@@ -21,6 +21,32 @@ C_TEXT  equ     8                       ; memory: lines, then 0
 C_ECHO  equ     304                     ; file: ECHO state to go back to
 C_SKIP  equ     305                     ; file: in the rest of a long line
 C_SIZE  equ     320
+; type 3, FOR: the command and what goes into it
+F_VAR   equ     8                       ; the variable's letter
+F_N     equ     9                       ; how many there are (FOR /F)
+F_FL    equ     10                      ; FL_ below
+F_CUR   equ     12                      ; FOR /L: dwords, the next number,
+F_STEP  equ     16
+F_END   equ     20
+F_CMD   equ     24                      ; the command, then each item: 1,
+                                        ; then F_N strings; then 0
+FL_SHORT equ    1                       ; /S
+FL_DIRS equ     2                       ; /D
+FL_TREE equ     4                       ; /R
+FL_COUNT equ    8                       ; /L
+FL_LINES equ    16                      ; /F
+FL_DONE equ     32                      ; /L beyond 32 bits
+
+; %~ modifiers
+M_F     equ     1
+M_D     equ     2
+M_P     equ     4
+M_N     equ     8
+M_X     equ     16
+M_S     equ     32
+M_A     equ     64
+M_T     equ     128
+M_Z     equ     256
 
 F_PERM  equ     1                       ; started with /P: cannot EXIT
 F_ONCE  equ     2                       ; started with /C: one command
@@ -361,6 +387,7 @@ r_begin equ     0x100
 t_begin:
         %include "main.asm"
         %include "batch.asm"
+        %include "for.asm"
         %include "files.asm"
         %include "util.asm"
         %include "text.asm"
@@ -421,6 +448,44 @@ lfind:          resb 318                ; a search with long names (714Eh)
 lname:          resb 262                ; the long name it found
 lold:           resw 1                  ; the old call's AX
 lfn:            resb 1                  ; there are long names
+fvar:           resb 1                  ; FOR: its variable
+fn:             resb 1                  ; how many (tokens)
+fflags:         resb 1                  ; FL_
+ffull:          resb 1                  ; no more room for items
+fwild:          resb 1
+fbackq:         resb 1                  ; FOR /F: usebackq
+fstar:          resb 1                  ; tokens=...*
+fmax:           resb 1                  ; the highest token wanted
+feol:           resb 1
+                alignb 2
+fpos:           resw 1                  ; where the next item goes
+fopts:          resw 1                  ; /F's options, 0 for none
+fskip:          resw 1
+fmask:          resw 2                  ; bit n - 1: token n wanted
+fpre:           resw 1
+fhandle:        resw 1
+fcmd:           resw 1
+tout:           resw 1                  ; %~: where the text goes,
+tlim:           resw 1                  ; how far it may,
+tcheck:         resw 1                  ; who knows the variables,
+tbest:          resw 1
+tenvp:          resw 1                  ; $NAME:
+tmods:          resw 1                  ; M_
+fdelims:        resb 64
+fdir:           resb 134                ; FOR /R's directory
+fraw:           resb 262                ; an item as typed
+fitem:          resb 262                ; and without quotes
+fout:           resb 530                ; (these while FOR gathers, the
+fpat:           resb 530                ; next three when its lines run)
+foritem equ     fout                    ; the item being run
+targ    equ     fpat                    ; %~: an argument
+tval    equ     fpat + 220              ; the value
+ftoks:          resb 300
+tline:          resb 262                ; FOR /F: a line
+wpath:          resb 262                ; FOR /R: the directory
+wlong:          resb 262                ; and with long names
+tfull:          resb 262
+ttmp:           resb 530
                 alignb 2
 bss_end:
                 resb 512

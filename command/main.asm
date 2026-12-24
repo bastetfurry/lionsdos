@@ -578,12 +578,24 @@ dispatch:
 
 ; Start the program or batch file named at SI
 run:    mov     di, pname
+        xor     ah, ah                  ; with long names "A B" is one
 .copy:  mov     al, [si]
-        call    isdelim
+        or      al, al
+        jz      .end
+        cmp     byte [lfn], 0
+        je      .delim
+        cmp     al, '"'
+        jne     .inq
+        inc     si
+        xor     ah, 1
+        jmp     .copy
+.inq:   or      ah, ah
+        jnz     .take
+.delim: call    isdelim
         je      .end
         cmp     al, '/'
         je      .end
-        inc     si
+.take:  inc     si
         cmp     di, pname + 127
         jae     .copy
         stosb
@@ -784,7 +796,22 @@ resolve:
         mov     dx, path2
         call    isfile
         jc      .nofile
-        mov     si, path2               ; programs expect their full path,
+        mov     si, path2               ; a long name: the program gets the
+        cmp     byte [lfn], 0           ; short one, which old programs
+        je      .seen                   ; know what to do with
+        call    is83
+        je      .seen
+        push    cx
+        mov     di, fname
+        mov     cx, 1
+        mov     ax, 0x7160
+        stc
+        int     0x21
+        pop     cx
+        jc      .seen
+        pop     ax
+        ret
+.seen:  mov     si, path2               ; programs expect their full path,
         mov     di, fname               ; as seen: the true one (AH=60h)
         push    bx                      ; would be ASSIGNed again
         mov     ax, 0x4C44

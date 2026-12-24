@@ -3,6 +3,17 @@
 w_for:          db 'FOR', 0
 w_in:           db 'IN', 0
 w_do:           db 'DO', 0
+w_forf:         db 'FOR /F', 0
+w_fors:         db ' /S', 0
+w_forin:        db ' IN (', 0
+w_fordo:        db ') DO ', 0
+w_eol:          db 'EOL=', 0
+w_skip:         db 'SKIP=', 0
+w_delims:       db 'DELIMS=', 0
+w_tokens:       db 'TOKENS=', 0
+w_usebackq:     db 'USEBACKQ', 0
+m_mods:         db 'FDPNXSATZ'
+m_dot:          db '.', 0
 w_not:          db 'NOT', 0
 w_errorlevel:   db 'ERRORLEVEL', 0
 w_exist:        db 'EXIST', 0

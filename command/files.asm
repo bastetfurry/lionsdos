@@ -5,7 +5,12 @@ cmd_rem:
         ret
 
 ; ---- directories -------------------------------------------------------
-cmd_cd: call    getname
+cmd_cd: cmp     byte [lfn], 0           ; with long names "CD A B" too,
+        je      .short                  ; as Windows'
+        call    getrest
+        jmp     short .named
+.short: call    getname
+.named:
         cmp     byte [path1], 0
         je      .show
         cmp     word [path1 + 1], ':'   ; "CD A:" shows that drive's

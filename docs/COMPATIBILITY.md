@@ -377,7 +377,8 @@ MS-DOS.
 | | Status |
 |---|---|
 | `CD COPY DEL ERASE MD RD REN` and their long names | **same** files on disk in the tests |
-| `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same**; with echo on, the prompt after a batch file's last line too, as MS-DOS 5's shows it |
+| `CALL ECHO FOR GOTO IF REM SHIFT`, `%0`-`%9`, `%NAME%` | **same**; with echo on, the prompt after a batch file's last line too, as MS-DOS 5's shows it. **Extension:** `FOR` inside `FOR`, with another letter (MS-DOS 5: `FOR cannot be nested`) |
+| `FOR /D /R /L /F`, `%~` | an **extension** of ours, as Windows 2000's `FOR`: `/D` directories, `/R [path]` the tree below it (by name, not into hidden directories, as `DIR /S`), `/L (start,step,end)` signed 32-bit numbers, `/F ["options"]` the lines of files, of a `"string"` or of a `'command'`'s output, split by `eol= skip= delims= tokens= usebackq`. `%~` on FOR's variables and on `%0`-`%9`: `f d p n x s a t z` and `$NAME:`. `%~t` is `MM-DD-YYYY HH:MM`. **Different:** a FOR /F token a line lacks is empty; a line with none of its tokens is skipped. **Ours alone:** `/S` gives the short names where `LFN.KMD` gives long ones. Missing: `( )` blocks over several lines, `ELSE`. What FOR goes through is gathered first, up to 64 KB of it |
 | `SET PATH PROMPT`, `<`, `>`, `>>`, pipes | **same**; the first environment has an empty `PATH=` before `COMSPEC=`, which `PATH` shows as `No Path`, `PATH ;` leaves and `SET PATH=` removes, as in MS-DOS 5 (DR-DOS 6.0 and 7.03 have none, FreeDOS 1.4 starts with `PATH=.`) |
 | `TYPE` | **same** |
 | `CLS CTTY DATE EXIT PAUSE TIME VER VOL` | done; `VOL` and `DIR` show the serial number, as MS-DOS 5 does. `MODE COM1:9600,N,8,1` and `CTTY COM1`: the console is a terminal on the serial line (tested), `CTTY CON` there brings it back |

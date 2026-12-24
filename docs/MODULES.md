@@ -380,7 +380,12 @@ directory heading, `CD` and the prompt's `$P` show the long path. Names
 with blanks are given in quotes (`CD "My Documents"`); names are kept as
 typed. `CD`, `MD`, `RD`, `DEL`, `REN`, `COPY`, `TYPE` take long names,
 wildcards find them, and `REN` and `COPY` merge a pattern (`*.BAK`) with
-the long name. Without the module everything is as before.
+the long name. `CD My Documents` needs no quotes. `FOR` gives long names
+(`FOR /S` short ones), and has Windows 2000's switches and `%~` modifiers
+([COMPATIBILITY.md](COMPATIBILITY.md)); a batch file's arguments may be
+quoted names with blanks. A program found by its long name is started by
+its short one, so it sees no blanks in its own path. Without the module
+everything is as before.
 
 What the kernel does for it: the call above, AH=71h handed over, and
 entries made where there is room for the long name's entries before
@@ -405,8 +410,9 @@ by `fsck.fat`; `COMMAND.COM`'s commands. Without the module, 7100h, and
 long names' entries are no volume label. A Joliet CD from xorriso on
 `ATAPI.KMD` and `CDEX.KMD`: the names both ways, `CD`, `TYPE`, `DIR /S`,
 `COPY` to a diskette with the long names, and writing denied; one with
-Rock Ridge's names too, which come first. Missing: FAT32 (the kernel
-reads FAT12 and FAT16 only), programs started by their long name.
+Rock Ridge's names too, which come first. `FOR`'s switches and `%~`, with
+and without the module, a program started by its long name, `CD` without
+quotes. Missing: FAT32 (the kernel reads FAT12 and FAT16 only).
 
 ## Next
 

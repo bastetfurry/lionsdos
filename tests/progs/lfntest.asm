@@ -11,6 +11,7 @@
 ;   g  current directory (7147h)  0 1 2  full path (7160h, CL = 0, 1, 2)
 ;   v  volume information (71A0h) s  short name (71A8h)
 ;   a  attributes (7143h BL = 0)  t  time conversion both ways (71A7h)
+;   p  its own path, as the environment has it (argv[0])
 ; Failure: "error " and AX in hex.
         cpu     8086
         org     0x100
@@ -90,6 +91,8 @@ cmds:   db      'c'
         dw      sname
         db      'a'
         dw      attr
+        db      'p'
+        dw      ownpath
         db      't'
         dw      ttest
         db      0
@@ -315,6 +318,27 @@ ttest:  mov     ax, 0x71A7
 .ret:   ret
 
 ; ---- output ----------------------------------------------------------------
+
+ownpath:                                ; behind the environment's last 0
+        push    ds
+        mov     ds, [0x2C]
+        xor     si, si
+.var:   lodsb
+        or      al, al
+        jnz     .var
+        cmp     byte [si], 0
+        jne     .var
+        add     si, 3
+.char:  lodsb
+        or      al, al
+        jz      .end
+        mov     dl, al
+        mov     ah, 2
+        int     0x21
+        jmp     .char
+.end:   pop     ds
+        clc
+        ret
 
 say:    mov     ah, 9
         int     0x21

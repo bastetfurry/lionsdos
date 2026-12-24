@@ -280,8 +280,10 @@ where MS-DOS 5 may pass `\OUT\X.COM` or `A:\OUT\..\X.COM`; empty files are copie
 
 Later:
 
-- `COMMANDP.COM` with luxuries (history, completion, aliases): possible with the
-  same split, as only its transient part grows
+- `COMMAND.COM` takes the luxuries (long names, Windows 2000's `FOR`; perhaps
+  history, completion, aliases): only its transient part grows, and that is
+  not resident while a program runs. TODO: `CMDLITE.COM`, a small one for
+  machines short of memory, what MS-DOS 5's has and no more
 - `SHELL=...,DISCARD`: the kernel would keep the state of the shell and restart
   it. It saves at most the 1136 bytes, so only worth it if a program needs them
 
@@ -404,9 +406,11 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    and takes them when it is loaded. *Done* ([MODULES.md](MODULES.md)).
    Joliet's and Rock Ridge's names on `CDEX.KMD`'s drives, through a call
    of ours that other file systems' modules can answer too (*done*).
-   Left: starting programs by their long names (7160h before exec), `FOR`
-   with long names, `CD` with blanks without quotes, FAT32 (as such a
-   module), ext and a read-only NTFS later.
+   Programs started by their long names (by their short ones), `FOR` with
+   long names and Windows 2000's switches and `%~` modifiers, `CD` with
+   blanks without quotes (*done*). Left: FAT32 (as such a module), ext and
+   a read-only NTFS later; `( )` blocks over several lines for `FOR` and
+   `IF`, with `ELSE`.
 
    TODO, what the CD-ROM steps left:
    - `CDEX.KMD`: AH=15h's 06h, 07h, 09h, 0Eh and 0Fh; an audio disc's tracks

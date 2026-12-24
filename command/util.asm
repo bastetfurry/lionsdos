@@ -48,6 +48,21 @@ puts:   push    ax
 ; DX:AX in decimal, right-aligned in CL columns
 putnum: push    si
         push    di
+        call    todec
+.pad:   cmp     ch, cl
+        jae     .print
+        mov     al, ' '
+        call    putc
+        inc     ch
+        jmp     .pad
+.print: call    puts
+        pop     di
+        pop     si
+        ret
+; DX:AX in decimal to "number": SI = its first digit, CH = how many.
+; Keeps BX, CL, DI.
+todec:  push    bx
+        push    di
         mov     di, number + 11
         mov     byte [di], 0
         mov     bx, 10
@@ -67,16 +82,9 @@ putnum: push    si
         mov     si, ax
         or      si, dx
         jnz     .digit
-.pad:   cmp     ch, cl
-        jae     .print
-        mov     al, ' '
-        call    putc
-        inc     ch
-        jmp     .pad
-.print: mov     si, di
-        call    puts
+        mov     si, di
         pop     di
-        pop     si
+        pop     bx
         ret
 put2:   aam                             ; AL as two digits
         add     ax, '00'
@@ -304,6 +312,81 @@ getname_di:                             ; at most 127 characters
 .out:   pop     bx
         pop     dx
         ret
+
+; The rest of the line at SI to path1, as CD takes it with long names:
+; blanks and all, without quotes and the blanks at its end
+getrest:
+        call    skipblank
+        mov     di, path1
+.next:  lodsb
+        or      al, al
+        jz      .end
+        cmp     al, '"'
+        je      .next
+        cmp     di, path1 + 127
+        jae     .next
+        stosb
+        jmp     .next
+.end:   dec     si
+.trim:  cmp     di, path1
+        je      .done
+        mov     al, [di - 1]
+        call    isblank
+        jne     .done
+        dec     di
+        jmp     .trim
+.done:  mov     byte [di], 0
+        cmp     byte [path1 + 1], ':'
+        jne     .ret
+        mov     al, [path1]
+        call    upper
+        mov     [path1], al
+.ret:   ret
+
+; ZF if each part of the path SI is a name DOS takes as it is: 8.3, no
+; blanks or other characters only long names have
+is83:   push    si
+        push    ax
+        push    cx
+.part:  xor     cx, cx                  ; CL = characters, CH = 1 after a dot
+.next:  lodsb
+        or      al, al
+        jz      .yes
+        cmp     al, '\'
+        je      .part
+        cmp     al, ':'
+        je      .part
+        cmp     al, '.'
+        jne     .char
+        or      cx, cx                  ; "." and ".."
+        jz      .next
+        or      ch, ch
+        jnz     .no
+        mov     cx, 0x0100
+        jmp     .next
+.char:  push    di
+        push    cx
+        mov     di, .long
+        mov     cx, 7
+        repne   scasb
+        pop     cx
+        pop     di
+        je      .no
+        inc     cx
+        cmp     cl, 3
+        jbe     .next
+        or      ch, ch
+        jnz     .no
+        cmp     cl, 8
+        jbe     .next
+.no:    or      sp, sp                  ; (ZF clear)
+        jmp     short .out
+.yes:   cmp     al, al
+.out:   pop     cx
+        pop     ax
+        pop     si
+        ret
+.long:  db      ' +,;=[]'
 
 ; SI = path: move SI to its last part. ZF is not meaningful.
 filepart:
