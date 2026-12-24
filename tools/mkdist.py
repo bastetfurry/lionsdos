@@ -14,7 +14,7 @@ from mkimage import build, mt
 B = ROOT / "build"
 FORMATS = {"360": "360k 5.25in DD", "1200": "1200k 5.25in HD",
            "720": "720k 3.5in DD", "1440": "1440k 3.5in HD"}
-FILES = ["lionsdos.sys", "command.com", "ansi.sys", "mem.com",
+FILES = ["lionsdos.sys", "command.com", "cmdlite.com", "ansi.sys", "mem.com",
          "fdisk.com", "format.com", "sys.com", "chkdsk.com", "edit.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
@@ -32,6 +32,7 @@ under the GNU General Public License, version 3: see COPYING.TXT.{source}
 
 On this disk
   LIONSDOS.SYS  the system          COMMAND.COM  the shell
+  CMDLITE.COM   a smaller shell, as MS-DOS 5's: no long names, the old FOR
   ANSI.SYS      ANSI escape codes   MEM.COM      how memory is used
   FDISK.COM     partitions          FORMAT.COM   new file systems
   SYS.COM       make a disk start LionsDOS
@@ -78,7 +79,8 @@ On this disk
 
 To put LionsDOS on a hard disk, start from this disk and type SETUP. It
 partitions and formats the disk if it has to (asking first), puts the system
-on it and the files in C:\\DOS.{more}
+on it and the files in C:\\DOS, and asks which shell (CMDLITE.COM on an
+8088 or 8086).{more}
 """
 
 TOOLS_TEXT = {

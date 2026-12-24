@@ -10,6 +10,25 @@
 
         cpu     8086
 
+; CMDLITE.COM is built from the same files with -DLITE: without long names
+; and Windows 2000's FOR. DOSCALL is INT 21h for the calls that take names,
+; through the long ones where there are (dos in util.asm); LONGNAME makes SI
+; the long name of what a search found, if it has one.
+%ifdef LITE
+%macro  DOSCALL 0
+        int     0x21
+%endmacro
+%macro  LONGNAME 0
+%endmacro
+%else
+%macro  DOSCALL 0
+        call    dos
+%endmacro
+%macro  LONGNAME 0
+        call    longname
+%endmacro
+%endif
+
 ; context block
 C_PREV  equ     0                       ; segment of the one below
 C_TYPE  equ     2                       ; 0 = file, 1 = lines in memory
@@ -387,7 +406,11 @@ r_begin equ     0x100
 t_begin:
         %include "main.asm"
         %include "batch.asm"
+%ifdef LITE
+        %include "forlite.asm"
+%else
         %include "for.asm"
+%endif
         %include "files.asm"
         %include "util.asm"
         %include "text.asm"
@@ -442,8 +465,13 @@ temp:           resb 260
 pname:          resb 134                ; 127 characters, and room for
 fname:          resb 134                ; "\*.*" behind them
 path1:          resb 134
+%ifdef LITE
+path2:          resb 134
+%else
 path2:          resb 262                ; and the long current directory
+%endif
 iobuf:          resb 258
+%ifndef LITE
 lfind:          resb 318                ; a search with long names (714Eh)
 lname:          resb 262                ; the long name it found
 lold:           resw 1                  ; the old call's AX
@@ -486,6 +514,7 @@ wpath:          resb 262                ; FOR /R: the directory
 wlong:          resb 262                ; and with long names
 tfull:          resb 262
 ttmp:           resb 530
+%endif
                 alignb 2
 bss_end:
                 resb 512

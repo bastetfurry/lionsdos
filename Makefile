@@ -12,6 +12,8 @@ $(B)/boot.bin: boot/boot.asm
 $(B)/mbr.bin: boot/mbr.asm
 $(B)/lionsdos.sys: kernel/lionsdos.asm $(wildcard kernel/*)
 $(B)/command.com: command/command.asm $(wildcard command/*)
+$(B)/cmdlite.com: command/command.asm $(wildcard command/*) | $(B)
+	$(NASM) -f bin -I command/ -DLITE -Wall -w-reloc-abs-word -o $@ $<
 $(B)/bootpay.bin: tests/bootpay.asm
 $(B)/ansi.sys: drivers/ansi.asm
 $(B)/emsdisk.sys: drivers/emsdisk.asm
@@ -92,8 +94,8 @@ $(B)/pam.sys: tests/progs/pam.asm | $(B)
 $(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/lfntest.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/lionsdos.img: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(B)/setup.com $(B)/keyboard.sys
+$(B)/lionsdos.img: $(BINS) $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd tools/mkimage.py
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/cmdlite.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(B)/setup.com $(B)/keyboard.sys
 
 # LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
 # for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;

@@ -509,7 +509,9 @@ lhend:  push    es
 
 ; Run the command at SI; pipes and redirection have been dealt with
 dispatch:
+%ifndef LITE
         call    lfncheck
+%endif
         call    skipblank
         cmp     byte [si], '@'
         jne     .at
@@ -578,8 +580,11 @@ dispatch:
 
 ; Start the program or batch file named at SI
 run:    mov     di, pname
+%ifndef LITE
         xor     ah, ah                  ; with long names "A B" is one
+%endif
 .copy:  mov     al, [si]
+%ifndef LITE
         or      al, al
         jz      .end
         cmp     byte [lfn], 0
@@ -591,6 +596,7 @@ run:    mov     di, pname
         jmp     .copy
 .inq:   or      ah, ah
         jnz     .take
+%endif
 .delim: call    isdelim
         je      .end
         cmp     al, '/'
@@ -796,6 +802,7 @@ resolve:
         mov     dx, path2
         call    isfile
         jc      .nofile
+%ifndef LITE
         mov     si, path2               ; a long name: the program gets the
         cmp     byte [lfn], 0           ; short one, which old programs
         je      .seen                   ; know what to do with
@@ -811,6 +818,7 @@ resolve:
         jc      .seen
         pop     ax
         ret
+%endif
 .seen:  mov     si, path2               ; programs expect their full path,
         mov     di, fname               ; as seen: the true one (AH=60h)
         push    bx                      ; would be ASSIGNed again
@@ -1037,7 +1045,7 @@ redirect:
 .input: call    .name
         mov     dx, temp
         mov     ax, 0x3D00
-        call    dos
+        DOSCALL
         jc      .nofile
         mov     bx, r_in
         mov     cx, 0x18
@@ -1053,7 +1061,7 @@ redirect:
         mov     dx, temp
         jcxz    .create
         mov     ax, 0x3D01
-        call    dos
+        DOSCALL
         jc      .create
         mov     bx, ax
         push    ax
@@ -1067,7 +1075,7 @@ redirect:
         mov     dx, temp
         xor     cx, cx
         mov     ah, 0x3C
-        call    dos
+        DOSCALL
         jc      .cannot
 .opened:
         mov     bx, r_out

@@ -319,7 +319,7 @@ fsearch:
         jz      .first
         mov     cl, 0x10
 .first: mov     ah, 0x4E
-        call    dos
+        DOSCALL
 .found: jc      .ret
         test    byte [fflags], FL_DIRS
         jz      .take
@@ -333,12 +333,12 @@ fsearch:
         mov     si, dta + 30
         test    byte [fflags], FL_SHORT
         jnz     .short
-        call    longname
+        LONGNAME
 .short: call    strcpy
         mov     si, fout
         call    putitem
 .next:  mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jmp     .found
 .ret:   ret
 
@@ -375,7 +375,7 @@ ftree:  mov     si, fdir
         mov     dx, fpat
         mov     cx, 0x10                ; not into hidden ones, as DIR /S
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         jc      .picked
 .cand:  cmp     byte [dta + 30], '.'
         je      .other
@@ -396,7 +396,7 @@ ftree:  mov     si, fdir
         mov     di, sbest
         call    strcpy
 .other: mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jnc     .cand
 .picked:
         pop     di
@@ -719,7 +719,7 @@ flines: mov     si, [args]
 ; (and said so).
 fread:  mov     dx, path1
         mov     ax, 0x3D00
-        call    dos
+        DOSCALL
         jnc     .open
         jmp     notfound
 .open:  mov     [fhandle], ax
@@ -1445,7 +1445,7 @@ pathfind:
         call    strcpy
         mov     dx, ttmp
         mov     ax, 0x4300
-        call    dos
+        DOSCALL
         pop     es
         pop     di
         jnc     .found
@@ -1493,7 +1493,7 @@ fullpath:
         sub     dl, '@'
         lea     si, [di + 1]
         mov     ah, 0x47
-        call    dos
+        DOSCALL
         jnc     .cwd
         mov     byte [ttmp + 1], 0
 .cwd:   pop     si
@@ -1570,7 +1570,7 @@ fullpath:
 findone:
         mov     cx, 0x16
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         jc      .ret
         push    es
         mov     ah, 0x2F

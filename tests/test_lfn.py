@@ -9,13 +9,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from reference import B, run, mt, build
 
 
-def boot(tmp, module=True):
+def boot(tmp, module=True, shell="command.com"):
     img = tmp / ("boot.img" if module else "plain.img")
     bat = tmp / "autoexec.bat"
     bat.write_bytes(b"@echo off\r\nprompt $p$g\r\npath a:\\\r\n"
                     + (b"loadmod a:\\lfn.kmd\r\n" if module else b""))
     build(img, "720", B / "boot.bin", B / "mbr.bin",
-          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
+          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / shell, "COMMAND.COM"),
            (bat, "AUTOEXEC.BAT"), (B / "lfn.kmd", "LFN.KMD"),
            (B / "lfntest.com", "LFNTEST.COM"), (B / "loadmod.com", "LOADMOD.COM")])
     return img
@@ -218,6 +218,25 @@ class Shell(unittest.TestCase):
                                  squash("B:\\" + "\\".join(names[:i + 1])), i)
             for i, said in ((5, path), (6, "A:\\"), (7, path)):
                 self.assertEqual(squash(out[i]), squash(said + path), i)
+
+
+class Lite(unittest.TestCase):
+    def test_short(self):
+        """CMDLITE.COM with the module loaded: short names, as MS-DOS 5's
+        COMMAND.COM would see them; FOR as MS-DOS 5's, %~ left as it is"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out = run(boot(tmp, shell="cmdlite.com"), diskette(tmp), [
+                "dir /b", "for %a in (*.txt) do rem %a", 'cd "My Documents"',
+                "cd mydocu~1", "cd", "for /f %a in (x) do rem", "for /l %a in (1,1,2) do rem",
+                "for %a in (x) do echo %~a"], timeout=30)
+        self.assertEqual(out[0].splitlines(), ["ALONGF~1.TXT", "MYDOCU~1", "README.TXT"])
+        self.assertIn("rem ALONGF~1.TXT", out[1])
+        self.assertIn("rem README.TXT", out[1])
+        self.assertEqual(out[2], "Invalid directory")
+        self.assertEqual(out[3:5], ["", "B:\\MYDOCU~1"])
+        self.assertEqual(out[5:7], ["Syntax error", "Syntax error"])
+        self.assertTrue(out[7].endswith("\n%~a"), out[7])
 
 
 def lines(outputs):

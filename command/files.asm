@@ -5,10 +5,13 @@ cmd_rem:
         ret
 
 ; ---- directories -------------------------------------------------------
-cmd_cd: cmp     byte [lfn], 0           ; with long names "CD A B" too,
+cmd_cd:
+%ifndef LITE
+        cmp     byte [lfn], 0           ; with long names "CD A B" too,
         je      .short                  ; as Windows'
         call    getrest
         jmp     short .named
+%endif
 .short: call    getname
 .named:
         cmp     byte [path1], 0
@@ -17,7 +20,7 @@ cmd_cd: cmp     byte [lfn], 0           ; with long names "CD A B" too,
         je      .drive
         mov     dx, path1
         mov     ah, 0x3B
-        call    dos
+        DOSCALL
         jnc     .ret
         mov     si, m_baddir
         jmp     puts
@@ -34,7 +37,7 @@ cmd_cd: cmp     byte [lfn], 0           ; with long names "CD A B" too,
         sub     dl, '@'
         mov     si, path2
         mov     ah, 0x47
-        call    dos
+        DOSCALL
         mov     si, m_baddrive
         jc      .say
         mov     si, path2
@@ -55,7 +58,7 @@ dircall:
         cmp     byte [path1], 0
         je      needparam
         mov     dx, path1
-        call    dos
+        DOSCALL
         jnc     .ret
         mov     si, path1               ; MD: say so if it is there already
         cmp     bx, m_cannotmkdir
@@ -77,7 +80,7 @@ cmd_type:
         je      needparam
         mov     dx, path1
         mov     ax, 0x3D00
-        call    dos
+        DOSCALL
         jc      .none
         mov     bx, ax
 .next:  mov     dx, iobuf
@@ -180,12 +183,12 @@ cmd_del:
 .go:    mov     dx, path1
         xor     cx, cx
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         jc      .none
 .next:  call    foundname               ; to path2
         mov     dx, path2
         mov     ah, 0x41
-        call    dos
+        DOSCALL
         jnc     .deleted
         mov     si, path2
         call    puts
@@ -194,7 +197,7 @@ cmd_del:
         call    puts
 .deleted:
         mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jnc     .next
 .ret:   ret
 .none:  mov     si, m_notfound
@@ -209,7 +212,7 @@ foundname:
         call    filepart
         mov     di, si
         mov     si, dta + 30
-        call    longname
+        LONGNAME
         jmp     strcpy
 
 cmd_ren:
@@ -226,7 +229,7 @@ cmd_ren:
         mov     dx, path1
         mov     cx, 0x10
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         mov     dx, m_dupname
         jc      .fail
 .next:  cmp     byte [dta + 30], '.'
@@ -239,24 +242,26 @@ cmd_ren:
         call    filepart
         mov     di, si
         mov     si, fname
+%ifndef LITE
         cmp     byte [lfn], 0           ; a long name without wildcards:
         je      .merge                  ; as it is
         call    iswild
         je      .merge
         call    strcpy
         jmp     short .named
+%endif
 .merge: call    merge
 .named: mov     dx, path2
         mov     di, pname
         mov     ah, 0x56
-        call    dos
+        DOSCALL
         mov     dx, m_dupname
         jc      .fail
         mov     si, path1               ; without wildcards that is all
         call    iswild
         jne     .ret
 .skip:  mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jnc     .next
 .ret:   ret
 .fail:  mov     si, dx
@@ -264,9 +269,11 @@ cmd_ren:
 
 ; Name pattern SI applied to the name in the DTA, result to DI; to its long
 ; name if it has one, as Windows 95: * up to its last dot, ? one character
-merge:  push    si
+merge:
+%ifndef LITE
+        push    si
         mov     si, dta + 30
-        call    longname
+        LONGNAME
         mov     bx, si
         pop     si
         cmp     bx, lname
@@ -337,6 +344,7 @@ merge:  push    si
         mov     dx, bx
 .ldr:   pop     bx
         ret
+%endif
 .short: push    di
         mov     di, fcb1
         mov     ax, 0x2900
@@ -485,10 +493,13 @@ cmd_copy:
 .token: call    skipdelim
         call    .switch
         je      .token
+%ifndef LITE
         xor     ah, ah                  ; AH = 1 between quotes
+%endif
 .char:  mov     al, [si]              ; DX = end of the room for it
         or      al, al
         jz      .tokend
+%ifndef LITE
         cmp     byte [lfn], 0           ; with long names as getname
         je      .plain
         cmp     al, '"'
@@ -499,6 +510,7 @@ cmd_copy:
 .quoted:
         or      ah, ah
         jnz     .take
+%endif
 .plain: call    isdelim
         je      .tokend
         cmp     al, '/'
@@ -508,8 +520,10 @@ cmd_copy:
 .take:  inc     si
         cmp     di, dx
         jae     .char
+%ifndef LITE
         cmp     byte [lfn], 0
         jne     .case
+%endif
         call    upper
 .case:  stosb
         jmp     .char
@@ -530,7 +544,7 @@ copyeach:
         mov     dx, path1
         mov     cx, 0
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         jc      .none
 .next:  call    foundname
         mov     si, path2
@@ -539,7 +553,7 @@ copyeach:
         call    copyone
         jc      .ret
         mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jnc     .next
         clc
 .ret:   ret
@@ -548,7 +562,7 @@ copyeach:
         mov     dx, path1               ; found first, as by MS-DOS's (and
         xor     cx, cx                  ; by APPEND only with /X); devices
         mov     ah, 0x4E                ; too
-        call    dos
+        DOSCALL
         jc      .none
         mov     si, path1
         mov     di, path2
@@ -583,7 +597,7 @@ copyone:
         mov     dx, iobuf
         xor     cx, cx
         mov     ah, 0x3C
-        call    dos
+        DOSCALL
         pop     cx
         jc      .cannotpop
         mov     [hout], ax
@@ -616,7 +630,7 @@ copyone:
         ret
 .full:  mov     dx, iobuf               ; SI = why
         mov     ah, 0x41
-        call    dos
+        DOSCALL
         jmp     short .say
 .cannotpop:
         popf
@@ -634,7 +648,7 @@ copyone:
 opensource:                             ; path2; DL = device information
         mov     dx, path2
         mov     ax, 0x3D00
-        call    dos
+        DOSCALL
         jc      .ret
         mov     [hin], ax
         mov     bx, ax
@@ -666,7 +680,7 @@ makedest:
         mov     al, '\'
         stosb
 .all:   mov     si, dta + 30            ; the name found, long if it is
-        call    longname
+        LONGNAME
         jmp     strcpy
 .name:  mov     si, fname
         call    iswild
@@ -785,7 +799,7 @@ copyjoin:
         jne     .create
         mov     dx, iobuf
         mov     ax, 0x3D01
-        call    dos
+        DOSCALL
         jc      .create
         mov     [hout], ax
         mov     si, pname
@@ -803,7 +817,7 @@ copyjoin:
         mov     dx, iobuf
         xor     cx, cx
         mov     ah, 0x3C
-        call    dos
+        DOSCALL
         mov     si, m_cannotcreate
         jc      .say
         mov     [hout], ax
@@ -827,13 +841,13 @@ copyjoin:
 .wild:  mov     dx, path1
         xor     cx, cx
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
 .found: jc      .sources
         call    foundname
         call    .one
         jc      .full
         mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jmp     .found
 .done:  mov     bx, [hout]
         cmp     byte [destmode], 'A'
@@ -881,14 +895,14 @@ truedest:
         mov     di, line
         mov     byte [di], 0
         mov     ah, 0x60
-        call    dos
+        DOSCALL
         ret
 
 ; ZF set if file SI is the destination, whose true name is in line
 samefile:
         mov     di, temp
         mov     ah, 0x60
-        call    dos
+        DOSCALL
         jc      .no
         mov     si, temp
         mov     di, line
@@ -1172,7 +1186,7 @@ cmd_dir:
         mov     di, sbest
         call    strcpy
 .other: mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jnc     .cand
 .picked:
         pop     di
@@ -1205,7 +1219,7 @@ cmd_dir:
 .entries:
         call    .entry
         mov     ah, 0x4F
-        call    dos
+        DOSCALL
         jnc     .entries
         cmp     byte [cols], 0
         je      .ret
@@ -1229,7 +1243,9 @@ cmd_dir:
         cmp     si, temp + 3
         jbe     .root
         mov     byte [si - 1], 0
-.root:  cmp     byte [lfn], 0           ; its long names, but not where
+.root:
+%ifndef LITE
+        cmp     byte [lfn], 0           ; its long names, but not where
         je      .short1                 ; that would undo a SUBST
         mov     si, path2
         mov     di, iobuf
@@ -1250,6 +1266,7 @@ cmd_dir:
 .lroot: mov     si, iobuf
         mov     di, temp
         call    strcpy
+%endif
 .short1:
         mov     byte [lines], 1         ; bare: one less, as MS-DOS
         test    byte [sw], S_BARE
@@ -1309,7 +1326,7 @@ cmd_dir:
         je      .broot
         call    putc
 .broot: mov     si, dta + 30
-.bname: call    longname                ; the long name, if there is one
+.bname: LONGNAME                ; the long name, if there is one
         call    puts
         jmp     .newline
 .full:  mov     si, dta + 30
@@ -1385,7 +1402,8 @@ cmd_dir:
         call    put2
         pop     ax
         call    putc
-        call    longname                ; and the long name behind it, as
+%ifndef LITE
+        LONGNAME                ; and the long name behind it, as
         cmp     si, lname               ; Windows 95's DIR
         jne     .newline
         mov     di, dta + 30
@@ -1403,6 +1421,7 @@ cmd_dir:
         call    putc
         mov     si, lname
         call    puts
+%endif
 .newline:
         call    crlf
         test    byte [sw], S_PAGE
@@ -1483,7 +1502,7 @@ dirfind:
         int     0x2F
         pop     bx
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         pushf
         push    ax
         mov     ax, 0xB707
@@ -1492,7 +1511,7 @@ dirfind:
         popf
         ret
 .plain: mov     ah, 0x4E
-        call    dos
+        DOSCALL
         ret
 
 ; Volume label of drive DL (0 = current)

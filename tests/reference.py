@@ -17,6 +17,7 @@ from test_dos import MSDOS5
 B = ROOT / "build"
 MSTOOLS = ROOT / "testprograms/dos5drv"
 AUTOEXEC = b"@echo off\r\nprompt $p$g\r\npath a:\\\r\n"
+SHELL = "command.com"                   # or cmdlite.com, for lionsdos()
 PROMPT = re.compile(r"^[A-Z]:\\[^>]*>")
 
 
@@ -74,7 +75,7 @@ def lionsdos(tmp, tools):
     bat = pathlib.Path(tmp) / "autoexec.bat"
     bat.write_bytes(AUTOEXEC)
     build(img, "720", B / "boot.bin", B / "mbr.bin",
-          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
+          [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / SHELL, "COMMAND.COM"),
            (bat, "AUTOEXEC.BAT")]
           + [(t, t.name) if isinstance(t, pathlib.Path) else (B / f"{t}.com", f"{t.upper()}.COM")
              for t in tools])

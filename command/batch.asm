@@ -126,10 +126,13 @@ startbatch:
 .arg:   call    skipdelim
         cmp     byte [si], 0
         je      .end
+%ifndef LITE
         xor     ah, ah                  ; with long names "A B" is one
+%endif
 .char:  mov     al, [si]
         or      al, al
         jz      .argend
+%ifndef LITE
         cmp     byte [lfn], 0
         je      .delim
         cmp     al, '"'
@@ -138,6 +141,7 @@ startbatch:
         jmp     short .keep
 .inq:   or      ah, ah
         jnz     .keep
+%endif
 .delim: call    isdelim
         je      .argend
 .keep:  stosb
@@ -170,11 +174,13 @@ batchline:
         mov     byte [cols], 0
 .loud:  cmp     byte [es:C_TYPE], 0
         je      .file
+%ifndef LITE
         cmp     byte [es:C_TYPE], 3
         jne     .memory
         call    forline
         jc      .over
         jmp     short .have
+%endif
 .memory:
         mov     di, [es:C_POS]
         mov     si, line
@@ -329,6 +335,7 @@ expand: mov     si, iobuf
         je      .store
         or      al, al
         jz      .store
+%ifndef LITE
         cmp     al, '~'                 ; %~1 and the like (Windows')
         jne     .notilde
         mov     word [tcheck], argvar
@@ -337,6 +344,7 @@ expand: mov     si, iobuf
         jnc     .next
         mov     al, '~'
 .notilde:
+%endif
         cmp     al, '0'
         jb      .name
         cmp     al, '9'
@@ -575,7 +583,7 @@ cmd_if: mov     byte [negate], 0
         mov     dx, path1
         mov     cx, 0
         mov     ah, 0x4E
-        call    dos
+        DOSCALL
         pop     si
         mov     al, 0
         jnc     .result

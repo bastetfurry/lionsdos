@@ -287,17 +287,17 @@ Later:
 - `COMMAND.COM` takes the luxuries (long names, Windows 2000's `FOR`; perhaps
   history, completion, aliases): only its transient part grows, and that is
   not resident while a program runs.
-- TODO: `CMDLITE.COM`, a small shell for machines short of memory and for
+- Done: `CMDLITE.COM`, a small shell for machines short of memory and for
   those who want no more than MS-DOS 5's and DR-DOS 6's. COMMAND.COM is 17104
-  bytes and needs 1600 paragraphs (25.6 KB) to start; before long names it
-  was 12606 bytes and 1000 paragraphs, which is the aim. Of the difference
-  Windows 2000's `FOR` is 3.7 KB and long names 0.8 KB, both code; its texts
-  are only 1.6 KB.
+  bytes and needs 1600 paragraphs (25.6 KB) to start; CMDLITE.COM is 12636
+  and needs 1000, as COMMAND.COM did before long names (12606). Of the
+  difference Windows 2000's `FOR` is 3.7 KB and long names 0.8 KB, both code;
+  its texts are only 1.6 KB.
   - Built from the same files with `nasm -DLITE` as `build/cmdlite.com`, so
     every fix reaches both. `%ifndef LITE` leaves out `for.asm`, the long-name
     paths (`AH=71h`, quoted names, the long current directory) and their
-    buffers; the plain `FOR` taken out of `batch.asm` in dd558db comes back
-    for it. The resident part is the same in both.
+    buffers; the plain `FOR` taken out of `batch.asm` in dd558db is back for
+    it in `forlite.asm`. The resident part is the same in both.
   - Keeps every internal command, batch files, pipes, redirection, `COMMAND
     /C /P /E:`, INT 2Eh, and our small extensions: `FOR` inside `FOR`,
     `EXECUTEWITH`, `IF DIREXIST`, the errorlevel in BX after INT 2Eh. Without
@@ -306,7 +306,8 @@ Later:
     one-line reminders of its own.
   - `SETUP` asks which shell, suggesting `CMDLITE.COM` on an 8088 or 8086,
     and copies the one chosen as `C:\COMMAND.COM`. Both stay in `C:\DOS`, so
-    switching is one `COPY`.
+    switching is one `COPY`. The 8088's suggestion is not tested: MartyPC
+    has no hard disk, so SETUP stops before it asks.
   - Tests: `test_command`'s side-by-side comparison with MS-DOS 5 runs
     against both, the small memory test too; `FOR /F` and `%~` are refused
     in it as in MS-DOS 5. `CMDLITE.COM` goes onto every distribution disk

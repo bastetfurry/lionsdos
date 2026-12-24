@@ -44,7 +44,10 @@ Back to Claude.
 ## What it is
 
 - **The system:** `LIONSDOS.SYS` and `COMMAND.COM`. These two files are a
-  whole working DOS, 45 KB together.
+  whole working DOS, 45 KB together. `CMDLITE.COM` is a smaller shell, as
+  MS-DOS 5's: without long names and Windows 2000's `FOR`, 12 KB, and it
+  needs 16 KB to start where `COMMAND.COM` needs 25 KB. `SETUP` offers it,
+  and suggests it on an 8088 or 8086.
 - **Memory:**
   - With no `CONFIG.SYS`, a program gets 604 KB of a 640 KB PC (MS-DOS 5:
     578 KB, DR DOS 6.0: 573 KB).
@@ -156,7 +159,7 @@ be.
 |---|---|
 | `boot/` | boot sector and MBR |
 | `kernel/` | `LIONSDOS.SYS` |
-| `command/` | `COMMAND.COM` |
+| `command/` | `COMMAND.COM`, and `CMDLITE.COM` from the same files |
 | `utils/` | the external commands |
 | `drivers/`, `modules/` | device drivers and kernel modules |
 | `lua/` | Lua for DOS |

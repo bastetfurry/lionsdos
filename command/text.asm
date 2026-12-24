@@ -3,6 +3,7 @@
 w_for:          db 'FOR', 0
 w_in:           db 'IN', 0
 w_do:           db 'DO', 0
+%ifndef LITE
 w_forf:         db 'FOR /F', 0
 w_fors:         db ' /S', 0
 w_forin:        db ' IN (', 0
@@ -14,6 +15,7 @@ w_tokens:       db 'TOKENS=', 0
 w_usebackq:     db 'USEBACKQ', 0
 m_mods:         db 'FDPNXSATZ'
 m_dot:          db '.', 0
+%endif
 w_not:          db 'NOT', 0
 w_errorlevel:   db 'ERRORLEVEL', 0
 w_exist:        db 'EXIST', 0
@@ -29,7 +31,9 @@ m_autoexec:     db '\AUTOEXEC.BAT'
 m_nothing:      db 0
 m_ctrlz:        db 0x1A
 m_nul:          db 'NUL', 0
+%ifndef LITE
 m_lfnx:         db 'x', 0
+%endif
 m_all:          db '*.*', 0
 m_prompt:       db '$P$G', 0
 m_version:      db 'LionsDOS 0.3', 0

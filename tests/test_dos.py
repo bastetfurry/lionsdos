@@ -40,7 +40,7 @@ def add_files(vol, tmp, prog="core.bin", data=True):
     if prog:
         put((B / prog).read_bytes(), "COMMAND.COM")
     put(b"FILES=20\r\n", "CONFIG.SYS")
-    if prog == "command.com" or not prog:
+    if prog in ("command.com", "cmdlite.com") or not prog:
         mt("mlabel", vol, "-c", "::")
         put((B / "t.com").read_bytes(), "T.COM")
         for path in sorted((ROOT / "tests/batch").iterdir()):
@@ -166,11 +166,16 @@ class Dos(unittest.TestCase):
         return "\n".join(sorted(out)), self.disk(img), screen
 
     @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
-    def test_batch(self):
+    def test_batch(self, shell="command.com"):
         """Batch files and commands; messages on the screen may differ."""
         want = self.run_batch(self.msdos(prog=None))
-        got = self.run_batch(self.lionsdos(prog="command.com"))
+        got = self.run_batch(self.lionsdos(prog=shell))
         self.same(("output", "disk"), want, got)
+
+    @unittest.skipUnless(MSDOS5.exists(), f"no reference at {MSDOS5}")
+    def test_batch_lite(self):
+        """The same with CMDLITE.COM"""
+        self.test_batch("cmdlite.com")
 
     def test_shell(self):
         """What a batch file cannot test: keys, Ctrl-C and disk errors."""
@@ -282,10 +287,10 @@ class Dos(unittest.TestCase):
         self.assertNotIn("Fail? A", screen)
         self.assertNotIn("Abort", screen.split("type out.txt")[-1])
 
-    def test_small_memory(self):
+    def test_small_memory(self, shell="command.com", fits=1600):
         """COMMAND in a block just big enough, or a little too small: it
         copies its transient part up without overwriting it, or says no."""
-        img = self.lionsdos(prog="command.com")
+        img = self.lionsdos(prog=shell)
         mt("mdel", str(img), "::AUTOEXEC.BAT")
         mt("mcopy", str(img), B / "squeeze.com", "::SQUEEZE.COM")
         with VM(img) as vm:
@@ -293,8 +298,13 @@ class Dos(unittest.TestCase):
             vm.type(keynames("squeeze\n"))
             screen = vm.wait_for("600 !", 60)
         self.assertNotIn("Bad command", screen)
-        self.assertIn("1600 ECHO is on", screen)
+        self.assertIn(f"{fits} ECHO is on", screen)
+        self.assertNotIn(f"{fits - 100} ECHO is on", screen)
         self.assertIn("Not enough memory for COMMAND\n.", screen)
+
+    def test_small_memory_lite(self):
+        """The same with CMDLITE.COM, which needs less"""
+        self.test_small_memory("cmdlite.com", 1000)
 
     def test_big_clusters(self):
         """DIR's free space with clusters of 64 KB, past 16 bits."""

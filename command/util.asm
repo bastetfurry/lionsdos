@@ -272,6 +272,26 @@ isword: push    si
 getname:
         mov     di, path1
 getname_di:                             ; at most 127 characters
+%ifdef LITE
+        call    skipdelim
+        push    dx
+        lea     dx, [di + 127]
+.next:  mov     al, [si]
+        call    isdelim
+        je      .end
+        cmp     al, '/'
+        je      .end
+        inc     si
+        cmp     di, dx
+        jae     .next
+        call    upper
+        stosb
+        jmp     .next
+.end:   mov     byte [di], 0
+        pop     dx
+        ret
+
+%else
         call    skipdelim
         push    dx
         push    bx
@@ -313,6 +333,8 @@ getname_di:                             ; at most 127 characters
         pop     dx
         ret
 
+%endif
+%ifndef LITE
 ; The rest of the line at SI to path1, as CD takes it with long names:
 ; blanks and all, without quotes and the blanks at its end
 getrest:
@@ -388,6 +410,8 @@ is83:   push    si
         ret
 .long:  db      ' +,;=[]'
 
+%endif
+
 ; SI = path: move SI to its last part. ZF is not meaningful.
 filepart:
         push    ax
@@ -420,7 +444,7 @@ iswild: push    si                      ; ZF set if path SI has * or ?
         ret
 
 isfile: mov     ax, 0x4300              ; carry if DX is no existing file
-        call    dos
+        DOSCALL
         jc      .ret
         test    cl, 0x10
         jz      .ret
@@ -463,7 +487,7 @@ isdir:  push    di
         pop     si
         mov     dx, temp
         mov     ax, 0x3D00
-        call    dos
+        DOSCALL
         jc      .attr
         mov     bx, ax
         mov     ah, 0x3E
@@ -479,7 +503,7 @@ isdir:  push    di
         cmp     al, ':'
         je      .yes
         mov     ax, 0x4300
-        call    dos
+        DOSCALL
         jc      .ret
         test    cl, 0x10
         jnz     .yes
@@ -701,7 +725,7 @@ showcwd:
         mov     dl, 0
         mov     si, path2
         mov     ah, 0x47
-        call    dos
+        DOSCALL
         jc      .ret
         mov     si, path2
         call    puts
@@ -750,6 +774,7 @@ showtime:
         mov     al, dl
         jmp     put2
 
+%ifndef LITE
 ; ---- long names ----------------------------------------------------------
 ; With LFN.KMD (or Windows 95) the file calls go to those of AH=71h, which
 ; know long names; on a drive without them (7100h) to the old ones. A
@@ -992,3 +1017,4 @@ lfill:  push    ax
         call    strcpy
         xor     ax, ax
         ret
+%endif

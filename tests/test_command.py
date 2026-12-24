@@ -249,5 +249,13 @@ class Command(unittest.TestCase):
                                    "B:\\>echo x\nx\n\nB:\\>echo y\ny", "alive"])
 
 
+
+class Lite(Command):
+    """All of the above with CMDLITE.COM as COMMAND.COM"""
+    def setUp(self):
+        reference.SHELL = "cmdlite.com"
+        self.addCleanup(setattr, reference, "SHELL", "command.com")
+
+
 if __name__ == "__main__":
     unittest.main()

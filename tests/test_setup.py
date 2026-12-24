@@ -12,6 +12,7 @@ from vm import VM, keynames
 B = ROOT / "build"
 DISKETTE = [B / f for f in mkdist.FILES if f not in ("lionsdos.sys", "command.com")]
 PART = f"@@{CHS[2] * 512}"              # mtools: the partition of a disk
+SHELL = "Enter for "                    # SETUP's question for the shell
 
 
 def setup(hd, answers, disks=True):
@@ -44,6 +45,11 @@ def text(hd, name):
                           capture_output=True, text=True).stdout
 
 
+def data(hd, name):
+    return subprocess.run(["mcopy", "-i", f"{hd}{PART}", "::" + name, "-"],
+                          capture_output=True, check=True).stdout
+
+
 def formatted(path, extra=()):
     """A 32 MB disk with LionsDOS, AUTOEXEC.BAT and KEEP.TXT on it"""
     keep = path.with_name("keep.txt")
@@ -74,8 +80,10 @@ class Setup(unittest.TestCase):
         386 or later."""
         self.empty()
         screen = setup(self.hd, [("one for LionsDOS (Y/N)?", "y"),
-                                 ("Proceed with Format (Y/N)?", "y")])
+                                 ("Proceed with Format (Y/N)?", "y"), (SHELL, "")])
         self.assertIn("LionsDOS is on C:. Take the diskette out and restart the PC.", screen)
+        self.assertIn("Which (1-2, Enter for 1)?", screen)     # not an 8088
+        self.assertEqual(data(self.hd, "COMMAND.COM"), (B / "command.com").read_bytes())
         mbr = self.hd.read_bytes()[:512]
         self.assertEqual((mbr[446], mbr[450], mbr[510:]), (0x80, 4, b"\x55\xaa"))
         fsck(self, self.hd, CHS[2])
@@ -102,7 +110,7 @@ class Setup(unittest.TestCase):
         """Formatted already: over what is there. Its files and AUTOEXEC.BAT
         stay; CONFIG.SYS comes, as there is none."""
         formatted(self.hd)
-        screen = setup(self.hd, [("Which (1-3)?", "1")])
+        screen = setup(self.hd, [("Which (1-3)?", "1"), (SHELL, "1")])
         self.assertIn("C: has 31 MB, 31 MB of them free.", screen)
         self.assertIn("C:\\AUTOEXEC.BAT is there already, and stays", screen)
         self.assertIn("LionsDOS is on C:.", screen)
@@ -112,10 +120,27 @@ class Setup(unittest.TestCase):
         self.assertIn("XCOPY.COM", files(self.hd, "::DOS"))
         fsck(self, self.hd, CHS[2])
 
+    def test_lite(self):
+        """CMDLITE.COM as C:\\COMMAND.COM, both shells in C:\\DOS; it starts,
+        and has only MS-DOS 5's FOR. A wrong answer asks again."""
+        formatted(self.hd)
+        screen = setup(self.hd, [("Which (1-3)?", "1"), (SHELL, "x"), (SHELL, "2")])
+        self.assertRegex(screen, r"Enter for 1\)\? x\n+Which shell\?")
+        self.assertIn("LionsDOS is on C:.", screen)
+        self.assertEqual(data(self.hd, "COMMAND.COM"), (B / "cmdlite.com").read_bytes())
+        self.assertEqual(data(self.hd, "DOS/COMMAND.COM"), (B / "command.com").read_bytes())
+        self.assertEqual(data(self.hd, "DOS/CMDLITE.COM"), (B / "cmdlite.com").read_bytes())
+        with VM(str(self.hd), hd=True) as vm:
+            vm.wait_for("my own", 30)
+            vm.type(keynames("for /l %a in (1,1,2) do echo %a\n"))
+            screen = vm.wait_for("Syntax error")
+        fsck(self, self.hd, CHS[2])
+
     def test_format_first(self):
         """Formatted already: format first, and what was there is gone."""
         formatted(self.hd)
-        screen = setup(self.hd, [("Which (1-3)?", "2"), ("Proceed with Format (Y/N)?", "y")])
+        screen = setup(self.hd, [("Which (1-3)?", "2"), ("Proceed with Format (Y/N)?", "y"),
+                                 (SHELL, "")])
         self.assertIn("LionsDOS is on C:.", screen)
         self.assertEqual(files(self.hd), ["AUTOEXEC.BAT", "COMMAND.COM", "CONFIG.SYS", "DOS",
                                           "LIONSDOS.SYS"])
@@ -133,7 +158,7 @@ class Setup(unittest.TestCase):
     def test_unformatted(self):
         """A partition, not formatted: FORMAT first."""
         partition(self.hd, CHS[0])
-        screen = setup(self.hd, [("Proceed with Format (Y/N)?", "y")])
+        screen = setup(self.hd, [("Proceed with Format (Y/N)?", "y"), (SHELL, "")])
         self.assertIn("C: is not formatted yet.", screen)
         self.assertIn("LionsDOS is on C:.", screen)
         fsck(self, self.hd, CHS[2])

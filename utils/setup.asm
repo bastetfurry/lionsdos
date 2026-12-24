@@ -179,6 +179,7 @@ install:
         je      .config0
         call    nl
 .config0:
+        call    shell
         mov     si, c_config
         mov     dx, n_config
         call    cpu286                  ; with extended memory: XMS too
@@ -365,7 +366,7 @@ copy:   mov     si, fname + 30
         push    si
         repe    cmpsb
         pop     si
-        je      .ret
+        je      copyfile.ret
         add     di, cx
         cmp     di, skip_end
         jb      .skip
@@ -388,11 +389,15 @@ copy:   mov     si, fname + 30
         stosb
         call    copyz
         mov     dx, path
+        mov     bx, dosdir
+; File DX to file BX, with its date and time; says so and fails if it cannot
+copyfile:
+        push    bx
         mov     ax, 0x3D00
         int     0x21
+        pop     dx
         jc      .bad
         mov     [h_in], ax
-        mov     dx, dosdir
         xor     cx, cx
         mov     ah, 0x3C
         int     0x21
@@ -431,6 +436,45 @@ copy:   mov     si, fname + 30
 .bad:   call    say
         db      'This file cannot be copied.', 13, 10, 0
         jmp     fail
+
+; Which shell as C:\COMMAND.COM: SYS has put the full one there, CMDLITE.COM
+; is suggested on an 8088 or 8086. Both stay in C:\DOS.
+shell:  mov     dx, n_lite              ; (a diskette without it: no question)
+        mov     ax, 0x4300
+        int     0x21
+        jc      .ret
+        mov     bl, '1'
+        call    cpu186
+        jnc     .ask
+        inc     bx
+.ask:   mov     [pick], bl
+        call    say
+        db      13, 10, 'Which shell?', 13, 10, 13, 10
+        db      '  1  COMMAND.COM: long names (with LFN.KMD), Windows 2000', "'", 's FOR', 13, 10
+        db      '  2  CMDLITE.COM: as MS-DOS 5', "'", 's, for little memory: it needs 9 KB', 13, 10
+        db      '     less to start, and is 4 KB smaller', 13, 10, 13, 10
+        db      'Which (1-2, Enter for ', 0
+        mov     al, [pick]
+        call    putc
+        call    say
+        db      ')? ', 0
+        call    getline
+        jz      .picked
+        lodsb
+        cmp     al, '1'
+        je      .ret
+        cmp     al, '2'
+        jne     .ask0
+        mov     [pick], al
+.picked:
+        cmp     byte [pick], '2'
+        jne     .ret
+        mov     dx, n_lite
+        mov     bx, n_shell
+        jmp     copyfile
+.ret:   ret
+.ask0:  mov     bl, [pick]
+        jmp     .ask
 
 ; File DX in the root of C: with the text at SI, if there is none
 newfile:
@@ -487,6 +531,14 @@ cpu286: pushf
 .no:    stc
         ret
 
+; Carry if the CPU is an 8088 or 8086 (or a V20 or V30, which shift as
+; they do): they take the whole count, an 80186 and later only 5 bits of it
+cpu186: mov     ax, 1
+        mov     cl, 33
+        shl     ax, cl
+        cmp     ax, 1                   ; 2 from a 186, 0 from an 8086
+        ret
+
 ; After cpu286: a 386? Only it lets a program set IOPL and NT (bits 12-14
 ; of FLAGS) in real mode. CF set if not.
 cpu386: pushf
@@ -533,6 +585,8 @@ skip_end:
 dosdir:         db 'C:\DOS', 0
 dosdir_end:     equ $ - 1
                 times 13 db 0           ; \ and the name, as it is copied
+n_lite:         db 'C:\DOS\CMDLITE.COM', 0
+n_shell:        db 'C:\COMMAND.COM', 0
 n_config:       db 'C:\CONFIG.SYS', 0
 n_auto:         db 'C:\AUTOEXEC.BAT', 0
 c_dosmgr:       db 'MODULE=C:\DOS\DOSMGRTB.KMD', 13, 10
@@ -553,6 +607,7 @@ disk:           resb 1
 quiet:          resb 1
 column:         resb 1
 s_cmd:          resb 1
+pick:           resb 1                  ; the shell: '1' or '2'
 spt:            resw 1
 heads:          resw 1
 dmabuf:         resw 1
