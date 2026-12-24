@@ -446,6 +446,7 @@ alloc:  push    bx
 callmod:
         mov     [mod], ax
         mov     si, [args]
+        mov     di, fname
         push    ds
         push    cs
         pop     es

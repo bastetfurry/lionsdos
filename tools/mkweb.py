@@ -62,7 +62,7 @@ def page(folder, title, run=None, credit="", template=ROOT / "web/player.html",
          vga=False, mouse=False, turbo=False, ansi=False, disk_mb=None):
     files = collect(folder)
     command = start_command(files, run)
-    if mouse:                                   # with an own AUTOEXEC.BAT: up to that
+    if mouse and "DOS/MOUSE.KMD" not in files:  # with an own AUTOEXEC.BAT: up to that
         files.setdefault("CTMOUSE.EXE", MOUSE)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)

@@ -79,6 +79,8 @@ Back to Claude.
       the long names of Joliet and Rock Ridge CDs.
     - `LFN.KMD`: long file names as Windows 95 keeps them, its calls for DOS
       programs, and `COMMAND.COM` showing and taking them.
+    - `MOUSE.KMD`: finds a serial or PS/2 mouse and loads the smallest
+      driver for it, 2.3 to 2.7 KB, in place of `MOUSE.COM`; wheels too.
   - `FOR` in `COMMAND.COM` as Windows 2000's: `/D /R /L /F` and the `%~`
     modifiers, and `/S` of ours for 8.3 names.
   - `LESS`, a pager.
@@ -139,6 +141,9 @@ More targets:
 
 - `make lua` builds `LUA.EXE` with Open Watcom ([lua/README.md](lua/README.md)).
 - `make emu` builds the XT emulator the tests use (Rust).
+- `make 86box` builds a windowless 86Box with a control socket for the tests
+  (CMake, Ninja, Qt 6); its ROMs come from `~/.local/share/86Box/roms` or
+  `$ROMS86`.
 - `make web GAME=folder` writes a game's page (see the Makefile for its
   options).
 
@@ -154,7 +159,8 @@ without them:
 
 - an MS-DOS 5 boot diskette as `testprograms/msdos5.img`, and MS-DOS 5's
   tools in `testprograms/dos5drv`;
-- `make emu` for the XT tests.
+- `make emu` for the XT tests;
+- `make 86box` and 86Box's ROMs for the mice.
 
 No third-party programs or disk images are in the repository, and none will
 be.

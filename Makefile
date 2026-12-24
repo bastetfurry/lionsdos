@@ -64,6 +64,23 @@ $(B)/ata8086.kmd: modules/atapi.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -DI8086 -Wall -w-reloc-abs-word -o $@ $<
 $(B)/cdex.kmd: modules/cdex.asm modules/rockridge.inc utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -o $@ $<
+MOUSEDRV = $(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -o $@ $<
+MOUSE := $(B)/mouse.kmd $(B)/msmseser.kmd $(B)/lgmseser.kmd $(B)/msmseps2.kmd $(B)/lgmseps2.kmd $(B)/whmseser.kmd $(B)/whmseps2.kmd
+$(MOUSE): modules/mousedet.inc utils/kmd.inc | $(B)
+$(B)/mouse.kmd: modules/mouse.asm
+	$(MOUSEDRV)
+$(B)/msmseser.kmd: modules/mousedrv.asm
+	$(MOUSEDRV) -DSERIAL
+$(B)/lgmseser.kmd: modules/mousedrv.asm
+	$(MOUSEDRV) -DSERIAL -DLG
+$(B)/msmseps2.kmd: modules/mousedrv.asm
+	$(MOUSEDRV) -DPS2
+$(B)/lgmseps2.kmd: modules/mousedrv.asm
+	$(MOUSEDRV) -DPS2 -DLG
+$(B)/whmseser.kmd: modules/mousedrv.asm
+	$(MOUSEDRV) -DSERIAL -DWH
+$(B)/whmseps2.kmd: modules/mousedrv.asm
+	$(MOUSEDRV) -DPS2 -DWH
 $(B)/lfn.kmd: modules/lfn.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/emm386.kmd: modules/emm386.asm modules/emscore.inc utils/kmd.inc | $(B)
@@ -91,11 +108,11 @@ $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 $(B)/pam.sys: tests/progs/pam.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com $(B)/mouse.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/lfntest.com: $(B)/%.com: tests/progs/%.asm | $(B)
+$(B)/t.com $(B)/mouse.com $(B)/mousetst.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/lfntest.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/lionsdos.img: $(BINS) $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/cmdlite.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(B)/setup.com $(B)/keyboard.sys
+$(B)/lionsdos.img: $(BINS) $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) tools/mkimage.py
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/cmdlite.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/setup.com $(B)/keyboard.sys
 
 # LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
 # for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;
@@ -180,6 +197,7 @@ SUITES := tests/test_boot.py \
 	tests/test_umb.py \
 	tests/test_xms.py \
 	tests/test_emm386.py \
+	tests/test_mouse.py \
 	tests/test_redir.py \
 	tests/test_lfn.py \
 	tests/test_ems.py \
@@ -188,7 +206,7 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(B)/lfntest.com $(B)/dcchs.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/lfntest.com $(B)/dcchs.com $(B)/mousetst.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
@@ -209,6 +227,22 @@ $(CTMOUSE):
 emu: $(MARTYPC) $(CTMOUSE)
 	cd tests/xt && cargo build --release --locked --target-dir $(CURDIR)/.emu/target
 
+# 86Box for the tests: many PCs with their own BIOS, no window. It has a socket
+# to drive it; ours is only the wheel for it (tests/86box). ROMs are the user's.
+BOX86 := .emu/86box
+BOX86_COMMIT := 285ef18eef60d148fdad3caf981a5b0175bf76ad
+$(BOX86)/.patched: tests/86box/wheel.patch
+	mkdir -p $(BOX86)
+	cd $(BOX86) && { [ -d .git ] || git init -q; } && \
+	  git fetch -q --depth 1 https://github.com/86Box/86Box.git $(BOX86_COMMIT) && \
+	  git checkout -q -f FETCH_HEAD && git apply $(CURDIR)/tests/86box/wheel.patch
+	touch $@
+86box: $(BOX86)/.patched
+	cmake -S $(BOX86) -B $(BOX86)/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAUTOMATION=ON \
+	  -DRTMIDI=OFF -DFLUIDSYNTH=OFF -DMUNT=OFF -DSOUNDCANVAS=OFF -DDISCORD=OFF -DLIBRASHADER=OFF \
+	  -DDISASM=OFF -DRDV2X_FOUNDATION=OFF -DRDV2X_REGISTER_RESEARCH_CARDS=OFF
+	ninja -C $(BOX86)/build
+
 # The same XT as WebAssembly. Needs Rust's wasm32-unknown-unknown target and
 # wasm-bindgen 0.2.100; both may be in .emu/rust.
 # The AdLib is C: it needs clang, llvm-ar and the few headers in web/include.
@@ -228,7 +262,7 @@ web: all $(B)/web/xtweb.js $(CTMOUSE)
 # The live demo, build/demo/index.html: LionsDOS with all its tools on an XT
 # with VGA, mouse and a 40 MB disk; the player's own diskettes go into A:.
 # LUA.EXE is on it when it is built ("make lua").
-demo: all $(B)/web/xtweb.js $(CTMOUSE) $(B)/keyboard.sys
+demo: all $(B)/web/xtweb.js $(B)/keyboard.sys
 	python3 tools/mkdemo.py -o $(B)/demo/index.html
 
 # The second demo, build/demo/doom/: Doom 1.9 shareware and its DOS/4GW on
@@ -262,7 +296,7 @@ doom: all $(V86)/libv86.js $(DOOM) $(CTMOUSE) $(B)/keyboard.sys
 emstest-disk: $(BINS) $(B)/emstest.com $(B)/ltems.kmd
 	python3 tools/mkemstest.py -o $(B)/emstest.img $(if $(FORMAT),-f $(FORMAT)) $(if $(EMM),--emm "$(EMM)")
 
-dist: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd
+dist: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE)
 	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
 
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
@@ -272,4 +306,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: emstest-disk all test run emu web demo doom dist test-web clean trace lua FORCE
+.PHONY: emstest-disk all test run emu 86box web demo doom dist test-web clean trace lua FORCE

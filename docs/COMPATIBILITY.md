@@ -454,7 +454,8 @@ Nothing here has been played or used for long.
 | WordStar 3.30, dBASE II 2.4 | run from their 160 KB disks and save files |
 | Norton Utilities 4.5 | starts |
 | SideKick 1.56 | pops up and calculates on the emulated XT. Not in QEMU, with MS-DOS 5 neither |
-| CuteMouse (8088 version) | loads, finds itself, unloads |
+| CuteMouse (8088 version) | loads, finds itself, unloads. Ours: `MOUSE.KMD` ([MODULES.md](MODULES.md)) |
+| Microsoft Mouse 7.04 (`MOUSE.COM`) | loads and works on the emulated XT |
 | DESQview 2.25 | runs two programs with expanded memory (LTEMS) side by side on the emulated XT |
 | Windows 3.0 (German) | Setup from a directory with all diskettes' files, as under MS-DOS 5 (the same screens and files). `WIN /R`, `WIN /S` and `WIN /3` start, with DOS boxes, in QEMU; `WIN /3` (386 enhanced mode) needs `DOSMGRTB.KMD`, see [MODULES.md](MODULES.md). Setup asks for `HIMEM.SYS` and `EGA.SYS` on disk 5, where they are as `HIMEM.SY$` and `EGA.SY$` (in the English 360 KB set on disk 10): copies under the asked names help, under MS-DOS 5 too |
 | Windows for Workgroups 3.11 (German) | Setup from a directory with all diskettes' files, Express, as under MS-DOS 5 (the same screens). `WIN` starts in 386 enhanced mode, its only one, with and without `DOS=HIGH`, in QEMU: Program Manager, a DOS box (`MEM` there: 570 KB free), back, and out to the prompt. Needs `DOSMGRTB.KMD`. `VSHARE.386`, SHARE within Windows, loads: a file one DOS box keeps open with "deny all" cannot be read in another ("Sharing violation"), as on MS-DOS 5; no `SHARE` in `CONFIG.SYS` or `AUTOEXEC.BAT` needed. Setup puts `DEVICE=C:\WINDOWS\HIMEM.SYS` into `CONFIG.SYS`; next to `XMS.KMD` it says it is not needed and stays out, so the line can go. Networking not tried |

@@ -16,7 +16,9 @@ a vendor's driver ([modules/atapi.asm](../modules/atapi.asm), below), and
 `CDEX.KMD`, CD-ROM drives as DOS drives, in place of MSCDEX
 ([modules/cdex.asm](../modules/cdex.asm), below), and `LFN.KMD`, long
 file names as Windows 95 keeps them, with its calls for DOS programs
-([modules/lfn.asm](../modules/lfn.asm), below).
+([modules/lfn.asm](../modules/lfn.asm), below), and `MOUSE.KMD`, which
+finds the mouse and loads one of four small drivers for it
+([modules/mousedrv.asm](../modules/mousedrv.asm), below).
 Planned: a console on a VESA screen (`SVGA.KMD`).
 
     MODULE=file [arguments]             in CONFIG.SYS, among the drivers
@@ -65,8 +67,9 @@ needs no relocations. It starts with a header of 26 bytes
 | 20 | dword | the next module; set by the loader |
 | 24 | word | paragraphs it keeps; set by the loader |
 
-The loader calls init far, with CS = DS = the module's segment and ES:SI =
-the arguments (they end with 0). With carry the module is not loaded, and DX
+The loader calls init far, with CS = DS = the module's segment, ES:SI =
+the arguments and ES:DI = the path the module was loaded from (both end
+with 0). With carry the module is not loaded, and DX
 is a message in its segment (ends with 0, DX = 0 for none). Otherwise AX is
 how many bytes it keeps from offset 0 (0: all), so start-up code goes at the
 end and is dropped. From `MODULE=`, init may use only what INT 21h offers to
@@ -332,6 +335,73 @@ High Sierra disc (tests/mkhsg.py makes one) and Microsoft Bookshelf
 read as with MSCDEX; Joliet's and Rock Ridge's names in tests/test_lfn.py.
 Missing: AH=15h's 06h, 07h, 09h,
 0Eh and 0Fh, audio discs' tracks as files.
+
+## MOUSE.KMD
+
+A mouse driver, INT 33h, in place of `MOUSE.COM` or CuteMouse:
+
+    MODULE=C:\DOS\MOUSE.KMD [/n]         in CONFIG.SYS
+    LOADMOD MOUSE [/n]                  or later
+
+It looks for a mouse at the PS/2 port, then at COM1 to COM4 (with `/n`
+only at COMn), and loads the driver for it from its own directory:
+
+| | | keeps | without EGA or VGA |
+|---|---|---|---|
+| `MSMSESER.KMD` | serial, Microsoft's protocol, two buttons | 2576 | 2368 |
+| `LGMSESER.KMD` | serial, Logitech's, a third button in a fourth byte | 2624 | 2416 |
+| `WHMSESER.KMD` | serial, three buttons and a wheel | 2704 | 2496 |
+| `MSMSEPS2.KMD` | PS/2 port, two buttons | 2448 | 2240 |
+| `LGMSEPS2.KMD` | PS/2 port, three buttons | 2464 | 2256 |
+| `WHMSEPS2.KMD` | PS/2 port, three buttons and a wheel | 2624 | 2416 |
+
+(bytes; the memory block's header is 16 more.) Next to that, CuteMouse 2.1
+takes 3152. Nothing of `MOUSE.KMD` itself stays: it copies itself out of
+the way, reads the driver over its own start and goes on there, so
+`LOADMOD` and `MEM /V` show the driver only, and `LOADMOD /U MSMSESER`
+unloads it. Each driver can be loaded by itself, too; a serial one then
+looks for the port, or takes the one of `/n` even if no mouse answers.
+
+A serial mouse says who it is when its power comes on: `M`, `M3` for a
+Logitech, `MZ` with a wheel. At the PS/2 port both makers' mice speak the
+same protocol, and the two drivers differ only in the number of buttons.
+Three has a Logitech that says so when asked its way; a mouse with a wheel
+says so after being asked for 200, 100 and 80 reports a second.
+
+**Extension, the wheel:** the `WH` drivers have CuteMouse's calls for it (its
+`wheelapi.txt` 1.0; Microsoft's DOS drivers have none). AX=0011h returns
+AX=574Dh and CX=1. Turns are counted from the last call, down is positive:
+in BH from 03h, in BX from 05h and 06h when asked for button -1 (CX, DX: the
+pointer when it was turned), in BH for a handler of 0Ch, whose event it is
+with bit 7. The wheel pressed down is the middle button. A program that
+takes BH from 03h for a part of the buttons is better off without the wheel:
+`MODULE=C:\DOS\LGMSEPS2.KMD` in place of `MOUSE.KMD`.
+
+`WHMSEPS2.KMD` takes the mouse's interrupt itself, for BIOSes hand on
+packets of four bytes in different ways or not at all. It sets the mouse up
+through the BIOS. The others leave all of it to the BIOS.
+
+The six are one source, assembled six times. The calls are 00h to 10h,
+13h to 17h, 1Ah, 1Bh, 1Eh to 21h, 24h and 26h; it says it is version 7.05.
+The pointer is drawn in text modes and in the graphics modes 4 to 6 and 0Dh
+to 13h. What was under it is kept in the part of the screen's memory that
+no picture uses. What only an EGA or VGA needs is not kept without one.
+
+Not there: Mouse Systems' protocol, bus mice, a pointer on a Hercules card's graphics or in SVGA
+modes, the light pen (0Dh, 0Eh), other handlers (18h, 19h), and what
+Microsoft's later versions have beyond 26h. IRQs other than 4 (COM1, COM3)
+and 3 (COM2, COM4) cannot be chosen.
+
+Tested (tests/test_mouse.py): on the emulated XT the calls of MOUSETST.COM
+answer as with CuteMouse, and in a comparison by hand as with Microsoft's
+`MOUSE.COM` 7.04 but for the speed (Microsoft's pointer goes slower, and
+its counters with it; ours count the mouse's own steps); the pointer in ten
+video modes, at the edges, what was under it comes back. In QEMU the PS/2
+mouse and a serial Logitech, each with several drivers, and the wheel. In
+86Box (`make 86box`) a PS/2 Model 30-286 and a Pentium board with a wheel at
+the PS/2 port, an XT with a serial wheel mouse, an AT with a serial Logitech;
+the wheel's calls answer as with CuteMouse. Never with a real
+mouse, nor a PS/2 Logitech asked for its buttons.
 
 ## LFN.KMD
 

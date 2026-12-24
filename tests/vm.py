@@ -2,7 +2,8 @@
 """Headless PCs that are driven by keyboard and read through text video RAM.
 
 VM is QEMU: fast, but a modern PC. XT is MartyPC: a cycle-accurate 4.77 MHz
-8088. Nothing inside the guest has to cooperate, so a reference DOS can be
+8088. Box86 is 86Box: many a PC of its time, with its own BIOS, and other
+mice than QEMU's. Nothing inside the guest has to cooperate, so a reference DOS can be
 driven the same way as LionsDOS. Image files are only modified if asked for.
 """
 import json, os, pathlib, socket, subprocess, tempfile, time
@@ -35,10 +36,12 @@ def vram_text(data):
 
 class XT:
     """Time is emulated time, so timeouts do not depend on the host's speed."""
-    def __init__(self, image, drive, vga=False, ram=None, ems=None):
+    def __init__(self, image, drive, vga=False, ram=None, ems=None, mouse=None):
         """ram: a memory card above 640 KB, "D0000-EFFFF". ems: a Lo-tech 2 MB
-        EMS board, its port and page frame, "260,E000"."""
-        env = {**os.environ, **({"XT_RAM": ram} if ram else {}), **({"XT_EMS": ems} if ems else {})}
+        EMS board, its port and page frame, "260,E000". mouse: a Microsoft one at
+        COM1; without VGA there is none unless asked for."""
+        env = {**os.environ, **({"XT_RAM": ram} if ram else {}), **({"XT_EMS": ems} if ems else {}),
+               **({"XT_MOUSE": "1"} if mouse else {})}
         self.proc = subprocess.Popen([XT_BIN, XT_BIOS, image, drive, *([VGA_BIOS] if vga else [])], text=True,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.ms = 0
@@ -81,6 +84,109 @@ class XT:
     def close(self):
         self.proc.kill()
         self.proc.communicate()
+
+    def __enter__(self): return self
+    def __exit__(self, *_): self.close()
+
+BOX = EMU / "86box/build/src/86Box"
+BOX_ROMS = pathlib.Path(os.environ.get("ROMS86", pathlib.Path.home() / ".local/share/86Box/roms"))
+SET1 = {name: code for codes, names in (
+    (0x02, "1 2 3 4 5 6 7 8 9 0 minus equal backspace tab q w e r t y u i o p bracket_left bracket_right "
+           "ret ctrl a s d f g h j k l semicolon apostrophe grave_accent shift backslash z x c v b n m "
+           "comma dot slash"), (0x38, "alt spc"), (0x01, "esc"), (0x3B, "f1 f2 f3 f4 f5 f6 f7 f8 f9 f10"))
+    for code, name in enumerate(names.split(), codes)}
+
+class Box86:
+    """86Box without a window, driven over its automation socket ("make 86box",
+    ROMs from where 86Box has them or $ROMS86; see tests/86box). Time is emulated
+    time, as with XT."""
+    def __init__(self, image, config, drive="35_2hd"):
+        """config: sections of an 86box.cfg, {"Machine": {"machine": ...}, ...}"""
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ms = 0
+        dir = pathlib.Path(self.tmp.name)
+        disk = dir / "a.img"
+        disk.write_bytes(pathlib.Path(image).read_bytes())
+        config = {"General": {"time_sync": "disabled", "sound_muted": 1},
+                  "Floppy and CD-ROM drives": {"fdd_01_type": drive, "fdd_01_fn": disk}, **config}
+        (dir / "86box.cfg").write_text("".join(
+            f"[{name}]\n" + "".join(f"{k} = {v}\n" for k, v in keys.items()) + "\n"
+            for name, keys in config.items()))
+        self.log = open(dir / "log", "w")
+        self.proc = subprocess.Popen(
+            [BOX, "--vmpath", dir, "--rompath", BOX_ROMS, "--global", dir / "global.cfg", "--noconfirm",
+             "--automation", f"unix:{dir}/sock", "--automation-hold", "--automation-seed", "1"],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "SDL_AUDIODRIVER": "dummy",
+                 "ALSOFT_DRIVERS": "null", "HOME": self.tmp.name},
+            stdout=self.log, stderr=subprocess.STDOUT)
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.io = None
+        try:
+            for _ in range(200):
+                try:
+                    self.sock.connect(f"{dir}/sock")
+                    break
+                except OSError:
+                    if self.proc.poll() is not None:
+                        break
+                    time.sleep(0.05)
+            else:
+                raise RuntimeError("86Box did not start")
+            self.sock.settimeout(120)
+            self.io = self.sock.makefile("rw")
+            self.cmd("ff on")
+        except BaseException:
+            print((dir / "log").read_text(errors="replace")[-2000:])
+            self.close()
+            raise
+
+    def cmd(self, line):
+        self.io.write(line + "\n")
+        self.io.flush()
+        reply = json.loads(self.io.readline())
+        if not reply["ok"]:
+            raise RuntimeError(f"{line}: {reply['error']}")
+        return reply
+
+    def run(self, ms):
+        self.cmd(f"step {ms}")
+        self.ms += ms
+
+    def screen(self):
+        try:
+            rows = self.cmd("text")["chars"]
+        except RuntimeError:                    # a graphics mode
+            return ""
+        return "\n".join(bytes.fromhex(r).replace(b"\0", b" ").decode("cp437").rstrip() for r in rows).strip()
+
+    wait_for = XT.wait_for
+
+    def key(self, *names):
+        codes = [str(SET1[n]) for n in names]
+        self.cmd("key down " + " ".join(codes))
+        self.run(30)
+        self.cmd("key up " + " ".join(reversed(codes)))
+
+    def type(self, names):
+        for name in names.split():
+            self.key(*name.split("+"))
+            self.run(60)
+
+    def mouse(self, x=0, y=0, buttons=0, wheel=0):
+        """Buttons: 1 left, 2 right, 4 middle. wheel: notches, down is more"""
+        self.cmd(f"mouse {x} {y} {buttons} {-120 * wheel}")
+        self.run(150)
+
+    def shot(self, path):
+        self.cmd(f"screenshot {path}")
+
+    def close(self):
+        self.proc.kill()
+        self.proc.wait()
+        for f in self.io, self.sock, self.log:
+            if f:
+                f.close()
+        self.tmp.cleanup()
 
     def __enter__(self): return self
     def __exit__(self, *_): self.close()

@@ -6,6 +6,7 @@
 //!
 //! With a VGA BIOS the PC has a VGA, an AdLib and a mouse instead of a CGA.
 //! XT_RAM=D0000-EFFFF in the environment: a memory card there, upper memory.
+//! XT_MOUSE=1 in the environment: the mouse with a CGA, too.
 //! XT_EMS=260,E000 in the environment: a Lo-tech 2 MB EMS board, port and page frame.
 //!
 //! Commands on stdin, one per line; each is answered on stdout:
@@ -111,7 +112,7 @@ fn main() {
         Cards {
             vga: vga.first().map(|f| fs::read(f).expect("VGA BIOS image")),
             adlib: !vga.is_empty(),
-            mouse: !vga.is_empty(),
+            mouse: !vga.is_empty() || env::var("XT_MOUSE").is_ok(),
             turbo: false,
             ram: env::var("XT_RAM").ok().map(|r| {
                 let (from, to) = r.split_once('-').expect("XT_RAM=FROM-TO");

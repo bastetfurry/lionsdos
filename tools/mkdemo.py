@@ -20,8 +20,7 @@ B = ROOT / "build"
 AUTOEXEC = r"""@ECHO OFF
 PROMPT $P$G
 PATH C:\DOS
-{lua}C:\CTMOUSE.EXE >NUL
-CLS
+{lua}CLS
 VER
 ECHO.
 ECHO This is LionsDOS on an emulated IBM XT: 4.77 MHz 8088, 640 KB, VGA, AdLib,
@@ -53,7 +52,7 @@ def folder(where):
     (dos / "COPYING.TXT").write_bytes(mkdist.dos_text((ROOT / "LICENSE").read_text()))
     readme = (ROOT / "README.md").read_text().replace("\r\n", "\n").replace("\n", "\r\n")
     (dos / "README.TXT").write_bytes(readme.encode("cp437", "replace"))
-    shutil.copy(mkweb.MOUSE, where / "CTMOUSE.EXE")
+    (where / "CONFIG.SYS").write_bytes(b"MODULE=C:\\DOS\\MOUSE.KMD\r\n")
     shutil.copytree(ROOT / "web/games/pakupaku", where / "PAKU")
     (where / "PAKU.BAT").write_bytes(b"@ECHO OFF\r\nCD \\PAKU\r\nPAKU %1 %2\r\nCD \\\r\n")
     lua = (B / "lua.exe").exists()

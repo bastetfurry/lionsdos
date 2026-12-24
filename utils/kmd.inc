@@ -9,7 +9,7 @@
 ;
 ; LOADMOD loads the file to offset 0 of a block of KMD.paras paragraphs and
 ; calls init far, with CS = DS = the module's segment and ES:SI = the
-; arguments (they end with 0). Carry: it is not loaded, DX = a message in its
+; arguments, ES:DI = the path it was loaded from (both end with 0). Carry: it is not loaded, DX = a message in its
 ; segment (ends with 0; DX = 0: none). Otherwise AX = the bytes it keeps
 ; from offset 0 (0: all of the block). Then the loader links its device in.
 ; /U takes the device out (not while a handle is open on it) and calls exit

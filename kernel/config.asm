@@ -898,6 +898,7 @@ i_domodule:
         push    cs
         pop     es
         mov     si, i_tail
+        mov     di, i_path              ; where it comes from
         push    ds
         mov     ds, [i_call + 2]
         call    far [cs:i_call]
