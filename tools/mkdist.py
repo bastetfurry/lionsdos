@@ -67,7 +67,7 @@ On this disk
   ATAPI.KMD     an IDE CD-ROM drive for MSCDEX, in place of a vendor's
                 driver: MODULE=ATAPI.KMD (ours; ATA8086.KMD on an 8086)
   CDEX.KMD      CD-ROM drives as DOS drives, in place of MSCDEX, in
-                AUTOEXEC.BAT: LOADMOD CDEX /D:MSCD001 (ours)
+                AUTOEXEC.BAT: LOADMOD CDEX (ours)
   EMSDISK.SYS   a RAM disk in EMS (expanded memory), the rest of it stays
                 free for programs: DEVICE=EMSDISK.SYS 512 (KB; ours)
   LOADMOD.COM   load, list and unload kernel modules (ours)

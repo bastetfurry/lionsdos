@@ -240,6 +240,8 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 "Abort, Retry, Fail?". A batch file can then check a drive before using it,
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
+TODO: `TRUENAME`, undocumented in MS-DOS 5 but there (AH=60h on a name).
+
 TODO, tests: `DIR /S /P` is not compared with MS-DOS 5 (where its pages
 break); PRINT's tests fail now and then when the whole suite loads the
 machine (timing), never alone.
@@ -396,9 +398,9 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    CD-ROM for data discs (no audio); the Ultima VII CD is one.
 
    TODO, what the CD-ROM steps left:
-   - `CDEX.KMD`: High Sierra discs; Joliet's long names (with an LFN
-     module); more than one driver (several `/D:`); AH=15h's 06h, 07h, 09h,
-     0Eh and 0Fh; an audio disc's tracks as files; unloading.
+   - `CDEX.KMD`: Joliet's long names (with an LFN
+     module); AH=15h's 06h, 07h, 09h, 0Eh and 0Fh; an audio disc's tracks
+     as files; unloading.
    - `ATAPI.KMD`: the audio calls on a real drive (QEMU plays none; is the
      Q channel's track in BCD right?); raw sectors (READ CD); XT-IDE's
      ports for `ATA8086.KMD` on an XT.

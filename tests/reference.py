@@ -96,7 +96,7 @@ def run(boot, disk, commands, timeout=30, explore=False, snap=False, media=None,
     answer is part of what the command printed."""
     out = []
     with VM(boot, keep=True, b=disk, extra=extra) as vm:
-        vm.wait_for(">")
+        vm.wait_for(">", max(20, timeout))      # (MSCDEX on two drives: slow)
         vm.type(keynames("b:\n"))
         vm.wait_for("B:\\>")
         for command in commands:

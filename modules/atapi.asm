@@ -6,9 +6,11 @@
 ;
 ;   MODULE=ATAPI.KMD [/D:name] [/P:n]
 ;
-; /D: the device's name, the one MSCDEX is given with its own /D: (MSCD001).
+; /D: the device's name, the one CDEX or MSCDEX is given with its own /D:
+; (LDCDEX).
 ; /P: the drive: 0 primary master, 1 primary slave, 2 secondary master, 3
-; secondary slave. Without it the first CD-ROM drive in that order.
+; secondary slave. Without it every CD-ROM drive there is, in that order,
+; each a unit of the device (MSCDEX gives each a drive letter).
 ;
 ; The device is as Microsoft's "CD-ROM Extensions" specify for a CD-ROM
 ; driver: IOCTL input and output, open and close, read long (cooked sectors
@@ -45,21 +47,27 @@
 dev:    dd      -1
         dw      0xC800                  ; character, IOCTL, open and close
         dw      strategy, interrupt
-devname: db     'MSCD001 '
+devname: db     'LDCDEX  '
         dw      0
         db      0                       ; the drive letter (MSCDEX sets it)
-        db      1                       ; units
+nunits: db      0                       ; units
 
 req:    dd      0
+ticks:  dw      18 * 20                 ; how long to wait for a drive
+curu:   dw      0                       ; the unit of the request
+
+; The unit's state, here while a request runs; each unit's in units
+state:
 base:   dw      0x1F0                   ; the drive's ports
 sel:    db      0xA0                    ; and its select byte
-ticks:  dw      18 * 20                 ; how long to wait for it
 changed: db     1                       ; a disc change seen
 locked: db      0
 playing: db     0                       ; 1 plays, 2 paused
 lastpos: dd     0                       ; the sector after the last read
 playbeg: dd     0                       ; the last play, red book
 playend: dd     0
+USIZE   equ     $ - state
+units:  times 4 * USIZE db 0
 rdlba:  dd      0
 rdn:    dw      0
 limit:  dw      0                       ; bytes the reply may still store
@@ -89,6 +97,21 @@ interrupt:
         cld
         sti
         les     bx, [req]
+        mov     al, [es:bx + 1]         ; its unit's state here
+        cmp     al, [nunits]
+        jae     .badunit
+        mov     ah, USIZE
+        mul     ah
+        add     ax, units
+        mov     [curu], ax
+        mov     si, ax
+        push    es
+        push    cs
+        pop     es
+        mov     di, state
+        mov     cx, USIZE
+        rep     movsb
+        pop     es
         mov     al, [es:bx + 2]
         mov     si, commands - 3
 .look:  add     si, 3
@@ -114,9 +137,20 @@ interrupt:
 .unknown:
         mov     ax, 0x8103
         jmp     short .status
+.badunit:
+        mov     ax, 0x8101
+        jmp     short .set
 .busy:  or      ah, 2
 .status:
-        les     bx, [req]
+        push    ax                      ; the state back to its unit
+        push    cs
+        pop     es
+        mov     si, state
+        mov     di, [curu]
+        mov     cx, USIZE
+        rep     movsb
+        pop     ax
+.set:   les     bx, [req]
         mov     [es:bx + 3], ax
         pop     es
         pop     ds
@@ -836,9 +870,9 @@ init:   mov     al, [es:si]
 %endif
         mov     word [ticks], 18
         xor     bx, bx
-.drive: mov     dx, m_none
-        cmp     bl, 4
-        je      .fail
+        mov     di, units
+.drive: cmp     bl, 4
+        je      .found
         mov     al, [want]
         cmp     al, 0xFF
         je      .try
@@ -855,13 +889,31 @@ init:   mov     al, [es:si]
         mov     al, 0xB0
 .unit:  mov     [sel], al
         push    bx
+        push    di
         call    probe
+        pop     di
         pop     bx
-        jnc     .found
+        jc      .skip
+        mov     si, state               ; a unit: its state, with a disc
+        push    cs                      ; change to start with
+        pop     es
+        mov     cx, USIZE
+        rep     movsb
+        mov     al, [nunits]
+        mov     [places_of + bx], al    ; (which unit is where, to say)
+        inc     byte [nunits]
 .skip:  inc     bx
         jmp     .drive
-.found: mov     word [ticks], 18 * 20
-        mov     dx, m_ok
+.found: mov     dx, m_none
+        cmp     byte [nunits], 0
+        je      .fail
+        mov     word [ticks], 18 * 20
+        xor     bx, bx
+.tell:  mov     al, [places_of + bx]
+        cmp     al, 0xFF
+        je      .next
+        push    ax
+        mov     dx, m_ok                ; "ATAPI: LDCDEX unit 0 is the ..."
         call    say
         mov     si, devname
 .say:   lodsb
@@ -872,9 +924,20 @@ init:   mov     al, [es:si]
         int     0x21
         cmp     si, devname + 8
         jb      .say
-.where: shl     bx, 1
+.where: mov     dx, m_unit
+        call    say
+        pop     dx
+        add     dl, '0'
+        mov     ah, 2
+        int     0x21
+        push    bx
+        shl     bx, 1
         mov     dx, [places + bx]
         call    say
+        pop     bx
+.next:  inc     bx
+        cmp     bl, 4
+        jb      .tell
         mov     ax, init
         clc
         retf
@@ -923,6 +986,7 @@ probe:  mov     dx, [base]
 .ret:   ret
 
 want:           db 0xFF
+places_of:      db 0xFF, 0xFF, 0xFF, 0xFF
 places:         dw m_pm, m_ps, m_sm, m_ss
 m_usage:        db NAME, ': /D:name /P:0 to 3', 0
 m_none:         db NAME, ': no CD-ROM drive', 0
@@ -930,6 +994,7 @@ m_none:         db NAME, ': no CD-ROM drive', 0
 m_cpu:          db 'ATAPI: an 8086, ATA8086.KMD is for it', 0
 %endif
 m_ok:           db NAME, ': $'
+m_unit:         db ' unit $'
 m_pm:           db ' is the primary master', 13, 10, '$'
 m_ps:           db ' is the primary slave', 13, 10, '$'
 m_sm:           db ' is the secondary master', 13, 10, '$'

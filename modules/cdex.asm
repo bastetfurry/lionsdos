@@ -2,16 +2,18 @@
 ; CDEX.KMD: CD-ROM drives as DOS drives, in place of Microsoft's MSCDEX. A
 ; kernel module (docs/MODULES.md), loaded after the CD-ROM driver:
 ;
-;   LOADMOD CDEX /D:name [/L:letter]        (in AUTOEXEC.BAT)
+;   LOADMOD CDEX [/D:name ...] [/L:letter]   (in AUTOEXEC.BAT)
 ;
-; /D: the CD-ROM driver's device (ATAPI.KMD's MSCD001, a vendor's driver's
-; /D:). /L: the first drive letter; without it the first free one. Each of
-; the device's units gets a letter. MSCDEX's other switches (/E /K /S /V
-; /M:) are taken and do nothing.
+; /D: a CD-ROM driver's device (a vendor's driver's /D:), up to four;
+; without it ATAPI.KMD's, LDCDEX. /L: the first drive letter; without it the first free
+; one. Each unit of each device gets a letter, in that order. MSCDEX's
+; other switches (/E /K /S /V /M:) are taken and do nothing.
 ;
 ; The drives are a redirector's (INT 2Fh AH=11h, kernel/net.asm), as
 ; MSCDEX's: their CDS has "\\D.\A." as its root. The disc is read as ISO
-; 9660, its primary volume descriptor, 8.3 names (";1" and what is longer
+; 9660 or as High Sierra, the draft before it (1986: the volume descriptor
+; "CDROM" at 9, its fields 8 bytes on, the root's record 24; a record's
+; flags at 24, not 25), its primary volume descriptor, 8.3 names (";1" and what is longer
 ; cut off), files read-only. Programs get the calls of INT 2Fh AH=15h that
 ; MSCDEX has for them: the drives, the volume descriptors, absolute
 ; sectors, the driver's requests.
@@ -67,11 +69,16 @@ struc D                                 ; a drive
 .letter:        resb 1                  ; 0 = A
 .unit:          resb 1
 .valid:         resb 1                  ; its disc read
+.hs:            resb 1                  ; it is High Sierra
 .cds:           resw 1
 .root:          resd 1                  ; the root directory: first sector,
 .rsize:         resd 1                  ; bytes
 .vsize:         resd 1                  ; sectors on the disc
 .label:         resb 11
+.devi:          resb 1                  ; which /D:
+.dev:           resd 1                  ; its device: the header,
+.strat:         resd 1                  ; strategy and interrupt
+.intr:          resd 1
 endstruc
 
 ; the registers on our stack, as the caller gave them and gets them back
@@ -85,9 +92,6 @@ F_ES            equ 14
 old2f:  dd      0
 sdaptr: dd      0
 cdsseg: dw      0
-devptr: dd      0
-strat:  dd      0
-intr:   dd      0
 ndrv:   dw      0
 drv:    dw      0                       ; the drive of the call
 oldsp:  dw      0
@@ -697,9 +701,9 @@ m_list: mov     es, [bp + F_ES]
         mov     cx, [ndrv]
 .each:  mov     al, [si + D.unit]
         stosb
-        mov     ax, [devptr]
+        mov     ax, [si + D.dev]
         stosw
-        mov     ax, [devptr + 2]
+        mov     ax, [si + D.dev + 2]
         stosw
         add     si, D_size
         loop    .each
@@ -760,7 +764,11 @@ m_vtoc: call    mdrive
         mov     cx, 1024
         rep     movsw
         mov     al, [buf]
-        xor     ah, ah
+        mov     bx, [drv]
+        cmp     byte [bx + D.hs], 0
+        je      .type
+        mov     al, [buf + 8]           ; High Sierra's
+.type:  xor     ah, ah
         cmp     al, 0xFF
         jne     .put
         mov     ax, 0xFF
@@ -771,7 +779,8 @@ m_vtoc: call    mdrive
 
 ; The copyright (AL=2), abstract (3) or bibliography (4) file of drive CX,
 ; as its volume descriptor names it, to the caller's ES:BX: up to 37
-; characters without the blanks behind, and a 0
+; characters without the blanks behind, and a 0. High Sierra has 32 and no
+; bibliography.
 m_name: call    mdrive
         call    mount
         jc      .fail
@@ -781,13 +790,24 @@ m_name: call    mdrive
         jc      .fail
         mov     al, [bp + F_AX]
         sub     al, 2
+        mov     bx, [drv]
+        cmp     byte [bx + D.hs], 0
+        jne     .hs
         mov     ah, 37
         mul     ah
         add     ax, buf + 702
-        mov     si, ax
+        mov     cx, 37
+        jmp     short .copy
+.hs:    xor     cx, cx
+        cmp     al, 2
+        je      .copy
+        mov     ah, 32
+        mul     ah
+        add     ax, buf + 726
+        mov     cl, 32
+.copy:  mov     si, ax
         mov     es, [bp + F_ES]
         mov     di, [bp + F_BX]
-        mov     cx, 37
         rep     movsb
 .trim:  cmp     di, [bp + F_BX]
         je      .end
@@ -821,8 +841,9 @@ m_request:
         mov     si, [drv]
         mov     al, [si + D.unit]
         mov     [es:bx + 1], al
-        call    far [strat]
-        call    far [intr]
+        call    far [si + D.strat]
+        mov     si, [cs:drv]
+        call    far [si + D.intr]
         clc
         ret
 
@@ -1087,7 +1108,12 @@ record: mov     ax, [si + 2]
         mov     [di], al
         inc     di
         jmp     .char
-.attr:  mov     al, [si + 25]
+.attr:  mov     di, [drv]
+        mov     al, [si + 25]
+        cmp     byte [di + D.hs], 0
+        je      .flags
+        mov     al, [si + 24]           ; High Sierra's
+.flags:
         mov     ah, 0x01                ; read-only
         test    al, 2
         jz      .file
@@ -1181,36 +1207,56 @@ mount:  mov     byte [req], 26          ; IOCTL input 9: changed?
         xor     dx, dx
 .desc:  call    readsec
         jc      .ret
+        mov     bx, [drv]
+        mov     byte [bx + D.hs], 0
+        mov     si, buf                 ; ISO 9660: the type, "CD001"
         cmp     word [buf + 1], 'CD'
-        jne     .bad
+        jne     .hsg
         cmp     word [buf + 3], '00'
-        jne     .bad
+        jne     .hsg
         cmp     byte [buf + 5], '1'
+        je      .type
+.hsg:   cmp     word [buf + 9], 'CD'    ; High Sierra: 8 bytes, the type,
+        jne     .bad                    ; "CDROM"
+        cmp     word [buf + 11], 'RO'
         jne     .bad
-        cmp     byte [buf], 1
+        cmp     byte [buf + 13], 'M'
+        jne     .bad
+        mov     byte [bx + D.hs], 1
+        mov     si, buf + 8
+.type:  cmp     byte [si], 1
         je      .pvd
-        cmp     byte [buf], 0xFF
+        cmp     byte [si], 0xFF
         je      .bad
         inc     ax
         cmp     ax, 32
         jb      .desc
-.bad:   mov     al, 0x1F                ; no ISO 9660: general failure
+.bad:   mov     al, 0x1F                ; neither: general failure
         stc
         ret
-.pvd:   mov     bx, [drv]
-        mov     si, buf + 156 + 2
+.pvd:   mov     dx, 156                 ; the root's record; the rest 8
+        xor     cx, cx                  ; bytes on in High Sierra
+        cmp     byte [bx + D.hs], 0
+        je      .iso
+        mov     dx, 180
+        mov     cl, 8
+.iso:   mov     si, dx
+        add     si, buf + 2
         lea     di, [bx + D.root]
         push    cs
         pop     es
         movsw
         movsw
-        mov     si, buf + 156 + 10
+        mov     si, dx
+        add     si, buf + 10
         movsw
         movsw
         mov     si, buf + 80
+        add     si, cx
         movsw
         movsw
         mov     si, buf + 40
+        add     si, cx
         mov     cx, 11
         rep     movsb
         mov     byte [bx + D.valid], 1
@@ -1266,15 +1312,18 @@ driver: push    ax
         push    bx
         push    dx
         push    es
+        push    si
         mov     word [req + 3], 0
-        mov     bx, [drv]
-        mov     al, [bx + D.unit]
+        mov     si, [drv]
+        mov     al, [si + D.unit]
         mov     [req + 1], al
         push    cs
         pop     es
         mov     bx, req
-        call    far [strat]
-        call    far [intr]
+        call    far [si + D.strat]
+        mov     si, [cs:drv]
+        call    far [si + D.intr]
+        pop     si
         pop     es
         pop     dx
         pop     bx
@@ -1325,14 +1374,23 @@ init:   mov     al, [es:si]
         jae     .fail
         mov     [want], al
         jmp     init
-.name:  mov     bx, devname
+.name:  mov     dx, m_many
+        mov     bx, [ndevs]
+        cmp     bx, 4
+        je      .fail
+        mov     cl, 3
+        shl     bx, cl
+        add     bx, devnames
+        mov     di, bx
+        mov     dx, m_usage
 .char:  mov     al, [es:si]
         cmp     al, ' '
         jbe     .named
         cmp     al, '/'
         je      .named
         inc     si
-        cmp     bx, devname + 8
+        lea     cx, [di + 8]
+        cmp     bx, cx
         je      .char
         cmp     al, 'a'
         jb      .put
@@ -1342,53 +1400,21 @@ init:   mov     al, [es:si]
 .put:   mov     [bx], al
         inc     bx
         jmp     .char
-.named: cmp     bx, devname
+.named: cmp     bx, di
         je      .fail
+        inc     word [ndevs]
         jmp     init
 
-.args:  cmp     byte [devname], ' '
-        je      .fail
-        mov     ah, 0x52                ; the device among the drivers
-        int     0x21
-        mov     ax, [es:bx + 0x16]
-        mov     [cdsoff], ax
-        mov     ax, [es:bx + 0x18]
-        mov     [cdsseg], ax
-        mov     al, [es:bx + 0x21]
-        mov     [lastdrv], al
-        lea     di, [bx + 0x22]
-        mov     dx, m_nodev
-.dev:   test    byte [es:di + 5], 0x80
-        jz      .next
-        push    di
-        lea     di, [di + 10]
-        mov     si, devname
+.args:  cmp     word [ndevs], 0      ; none named: ATAPI.KMD's
+        jne     .named_some
+        mov     si, ldcdex
+        mov     di, devnames
+        push    ds
+        pop     es
         mov     cx, 4
-        repe    cmpsw
-        pop     di
-        je      .dev_found
-.next:  les     di, [es:di]
-        cmp     di, 0xFFFF
-        jne     .dev
-        jmp     .fail
-.dev_found:
-        mov     [devptr], di
-        mov     [devptr + 2], es
-        mov     [strat + 2], es
-        mov     [intr + 2], es
-        mov     ax, [es:di + 6]
-        mov     [strat], ax
-        mov     ax, [es:di + 8]
-        mov     [intr], ax
-        mov     cl, [es:di + 21]
-        mov     ch, 0
-        or      cx, cx
-        jnz     .units
-        inc     cx
-.units: cmp     cx, MAXD
-        jbe     .some
-        mov     cx, MAXD
-.some:  mov     [units], cx
+        rep     movsw
+        inc     word [ndevs]
+.named_some:
         push    ds
         mov     ax, 0x5D06              ; where DOS keeps a call's state
         int     0x21
@@ -1396,20 +1422,67 @@ init:   mov     al, [es:si]
         pop     ds
         mov     [sdaptr], si
         mov     [sdaptr + 2], ax
+        mov     ah, 0x52                ; the drives, the devices
+        int     0x21
+        mov     ax, [es:bx + 0x16]
+        mov     [cdsoff], ax
+        mov     ax, [es:bx + 0x18]
+        mov     [cdsseg], ax
+        mov     al, [es:bx + 0x21]
+        mov     [lastdrv], al
+        add     bx, 0x22
+        mov     [nul], bx
+        mov     [nul + 2], es
         mov     dx, m_nocds
         cmp     word [cdsseg], 0
         je      .fail
         cmp     word [cdsseg], 0xFFFF
         je      .fail
-        mov     es, [cdsseg]
         mov     si, drives
         mov     bl, [want]              ; the first letter to try
         cmp     bl, 0xFF
-        jne     .unit
+        jne     .device
         mov     bl, 0
+
+.device:                                ; each /D: in turn: its device
+        mov     al, [devi]
+        mov     ah, 8
+        mul     ah
+        add     ax, devnames
+        mov     [thisname], ax
+        les     di, [nul]
+        mov     dx, m_nodev
+.dev:   test    byte [es:di + 5], 0x80
+        jz      .next
+        push    si
+        push    di
+        lea     di, [di + 10]
+        mov     si, [thisname]
+        mov     cx, 4
+        repe    cmpsw
+        pop     di
+        pop     si
+        je      .dev_found
+.next:  les     di, [es:di]
+        cmp     di, 0xFFFF
+        jne     .dev
+        jmp     .fail
+.dev_found:
+        mov     [thisdev], di
+        mov     [thisdev + 2], es
+        mov     cl, [es:di + 21]        ; its units
+        mov     ch, 0
+        or      cx, cx
+        jnz     .units
+        inc     cx
+.units: mov     [units], cx
+        mov     byte [unit], 0
 .unit:  mov     dx, m_noletter          ; a free letter: its CDS unused
+        cmp     word [ndrv], MAXD
+        je      .fail
         cmp     bl, [lastdrv]
         jae     .fail
+        mov     es, [cdsseg]
         mov     al, 88
         mul     bl
         add     ax, [cdsoff]
@@ -1421,15 +1494,36 @@ init:   mov     al, [es:si]
         inc     bl
         jmp     .unit
 .free:  mov     [si + D.letter], bl
-        mov     ax, [ndrv]
+        mov     al, [unit]
         mov     [si + D.unit], al
+        mov     al, [devi]
+        mov     [si + D.devi], al
         mov     [si + D.cds], di
+        mov     ax, [thisdev]
+        mov     [si + D.dev], ax
+        mov     [si + D.strat], ax
+        mov     [si + D.intr], ax
+        mov     ax, [thisdev + 2]
+        mov     [si + D.dev + 2], ax
+        mov     [si + D.strat + 2], ax
+        mov     [si + D.intr + 2], ax
+        push    es
+        les     bx, [thisdev]
+        mov     ax, [es:bx + 6]
+        mov     [si + D.strat], ax
+        mov     ax, [es:bx + 8]
+        mov     [si + D.intr], ax
+        cmp     byte [unit], 0
+        jne     .later
+        mov     al, [si + D.letter]     ; the device learns its first letter
+        inc     ax
+        mov     [es:bx + 20], al
+.later: pop     es
+        mov     bl, [si + D.letter]
         push    di
-        push    cx
         xor     ax, ax
         mov     cx, 88 / 2
         rep     stosw
-        pop     cx
         pop     di
         mov     word [es:di], '\\'
         mov     al, bl
@@ -1451,13 +1545,15 @@ init:   mov     al, [es:si]
         inc     bl
         add     si, D_size
         inc     word [ndrv]
-        mov     ax, [ndrv]
-        cmp     ax, [units]
+        inc     byte [unit]
+        mov     al, [unit]
+        cmp     al, [units]
         jb      .unit
-        les     di, [devptr]            ; the device learns its first letter
-        mov     al, [drives + D.letter]
-        inc     al
-        mov     [es:di + 20], al
+        inc     byte [devi]
+        mov     al, [devi]
+        cmp     al, [ndevs]
+        jb      .device
+
         mov     word [bufdrv], 0
         mov     ax, 0x352F
         int     0x21
@@ -1466,7 +1562,7 @@ init:   mov     al, [es:si]
         mov     dx, int2f
         mov     ax, 0x252F
         int     0x21
-        mov     si, drives              ; "CDEX: D: is MSCD001, unit 0"
+        mov     si, drives              ; "CDEX: D: is LDCDEX, unit 0"
 .say:   mov     dx, m_ok
         call    say
         mov     dl, [si + D.letter]
@@ -1475,15 +1571,19 @@ init:   mov     al, [es:si]
         int     0x21
         mov     dx, m_is
         call    say
-        mov     bx, devname
+        mov     al, [si + D.devi]
+        mov     ah, 8
+        mul     ah
+        add     ax, devnames
+        mov     bx, ax
+        mov     cx, 8
 .name1: mov     dl, [bx]
         cmp     dl, ' '
         je      .unitno
         mov     ah, 2
         int     0x21
         inc     bx
-        cmp     bx, devname + 8
-        jb      .name1
+        loop    .name1
 .unitno:
         mov     dx, m_unit
         call    say
@@ -1514,8 +1614,16 @@ want:           db 0xFF
 lastdrv:        db 0
 cdsoff:         dw 0
 units:          dw 0
-devname:        db '        '
-m_usage:        db 'CDEX: /D:device [/L:letter]', 0
+unit:           db 0
+ndevs:          dw 0
+devi:           db 0
+nul:            dd 0
+thisname:       dw 0
+thisdev:        dd 0
+devnames:       times 4 * 8 db ' '
+ldcdex:         db 'LDCDEX  '
+m_usage:        db 'CDEX: [/D:device ...] [/L:letter]', 0
+m_many:         db 'CDEX: four devices at most', 0
 m_nodev:        db 'CDEX: no such CD-ROM device', 0
 m_nocds:        db 'CDEX: no drives yet; LOADMOD it in AUTOEXEC.BAT', 0
 m_noletter:     db 'CDEX: no free drive letter (LASTDRIVE)', 0

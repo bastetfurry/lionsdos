@@ -227,12 +227,15 @@ An IDE (ATAPI) CD-ROM drive as the device MSCDEX asks for, in place of a
 vendor's driver such as `OAKCDROM.SYS`:
 
     MODULE=ATAPI.KMD [/D:name] [/P:n]
-    MSCDEX /D:MSCD001                   in AUTOEXEC.BAT
+    LOADMOD CDEX                        in AUTOEXEC.BAT (or MSCDEX /D:LDCDEX)
 
-`/D:` is the device's name, `MSCD001` without it; MSCDEX's `/D:` names the
-same. `/P:` picks the drive: 0 primary master, 1 primary slave, 2 secondary
-master, 3 secondary slave. Without it, the first CD-ROM drive in that order
-(IDENTIFY PACKET DEVICE, which hard disks refuse).
+`/D:` is the device's name, `LDCDEX` without it; CDEX's or MSCDEX's `/D:`
+names the same. `/P:` picks one drive: 0 primary master, 1 primary slave, 2
+secondary master, 3 secondary slave. Without it, every CD-ROM drive there
+is (IDENTIFY PACKET DEVICE, which hard disks refuse), each a unit of the
+device, in that order; up to four. Each unit has its own state (disc
+change, lock, audio). Loaded twice, with `/P:` and another `/D:` each, it
+is two devices.
 
 The device does what the CD-ROM driver specification of Microsoft's CD-ROM
 Extensions asks: IOCTL input and output (the device's address, the head's
@@ -264,18 +267,20 @@ CD-ROM driver that follows the driver part of Microsoft's CD-ROM
 Extensions (`ATAPI.KMD`, a vendor's):
 
     MODULE=ATAPI.KMD                    in CONFIG.SYS
-    LOADMOD CDEX /D:MSCD001 [/L:D]      in AUTOEXEC.BAT
+    LOADMOD CDEX [/D:name ...] [/L:D]   in AUTOEXEC.BAT
 
-`/D:` names the driver's device; each of its units gets a drive letter,
-from `/L:` on, or the first free ones without it (`LASTDRIVE` must leave
-some). MSCDEX's other switches (`/E /K /S /V /M:`) are taken and do
+`/D:` names a driver's device, up to four of them; without it
+`ATAPI.KMD`'s, `LDCDEX`. Each unit of each device gets a drive letter, in
+that order, from `/L:` on, or the first free ones without it (`LASTDRIVE`
+must leave some). MSCDEX's other switches (`/E /K /S /V /M:`) are taken and do
 nothing. Not as `MODULE=`: the drives come after `CONFIG.SYS`.
 
 The drives are a redirector's, through the kernel's INT 2Fh AH=11h, as
 MSCDEX's: the same CDS (`\\D.\A.` as the root, so `TRUENAME` says the same),
 the same SFT fields programs look at, the same errors (05h, or 41h for
-what would write). The disc is read as ISO 9660 from its primary volume
-descriptor: 8.3 names, `;1` and what is longer cut off, files read-only,
+what would write). The disc is read as ISO 9660 or as High Sierra (the
+1986 draft before it, on discs such as Microsoft Bookshelf of 1987) from
+its primary volume descriptor: 8.3 names, `;1` and what is longer cut off, files read-only,
 hidden ones hidden, the label from the volume name; a disc change is seen
 through the driver (IOCTL input 9) and the disc read again. Programs get
 MSCDEX's calls of INT 2Fh AH=15h: 00h the drives, 01h their units and
@@ -285,16 +290,19 @@ the last MSCDEX), 0Dh the letters, 10h a request to the driver.
 
 It runs the redirector on a stack of its own, keeps one sector (2048
 bytes) for directories and the parts of sectors that files read (whole
-sectors go straight to the program). `MEM /V` shows 5728 bytes for it,
+sectors go straight to the program). `MEM /V` shows 5952 bytes for it,
 27952 for MSCDEX 2.23. It cannot be unloaded. Reading 16 MB through it on
 `ATAPI.KMD` in QEMU took 8.6 s, 9.9 s through MSCDEX.
 
 Tested (tests/test_redir.py): on `ATAPI.KMD`, the calls of REDIR.COM and
 CDAPI.COM, `DIR`, `VOL`, `TYPE`, `CD`, `COPY` print the same as with
 MSCDEX on `OAKCDROM.SYS` on MS-DOS 5; what would write to the disc fails
-as with MSCDEX on LionsDOS. Missing: High Sierra discs, Joliet's long
-names, more than one driver, AH=15h's 06h, 07h, 09h, 0Eh and 0Fh, audio
-discs' tracks as files.
+as with MSCDEX on LionsDOS. Two drives, as two units of `ATAPI.KMD` or
+as two `ATAPI.KMD`s, are D: and E: as with MSCDEX on `OAKCDROM.SYS`. A
+High Sierra disc (tests/mkhsg.py makes one) and Microsoft Bookshelf
+(1987, if testprograms/BOOKSHELF.img is there: raw 2352-byte sectors)
+read as with MSCDEX. Missing: Joliet's long names, AH=15h's 06h, 07h, 09h,
+0Eh and 0Fh, audio discs' tracks as files.
 
 ## Next
 
