@@ -85,7 +85,8 @@ On this disk
 To put LionsDOS on a hard disk, start from this disk and type SETUP. It
 partitions and formats the disk if it has to (asking first), puts the system
 on it and the files in C:\\DOS, and asks which shell (CMDLITE.COM on an
-8088 or 8086) and whether to load the mouse driver.{more}
+8088 or 8086) and whether to load EMM386.KMD (on a 386) and the mouse
+driver.{more}
 """
 
 TOOLS_TEXT = {

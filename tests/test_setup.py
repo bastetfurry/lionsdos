@@ -13,15 +13,16 @@ B = ROOT / "build"
 DISKETTE = [B / f for f in mkdist.FILES if f not in ("lionsdos.sys", "command.com")]
 PART = f"@@{CHS[2] * 512}"              # mtools: the partition of a disk
 SHELL = "Enter for "                    # SETUP's question for the shell
+EMM = "Which (1-3, Enter"               # for EMM386.KMD, likewise, on a 386 with 1 MB of XMS
 MOUSE = "each start (Y/N)?"             # and for MOUSE.KMD, if there is no CONFIG.SYS
 
 
-def setup(hd, answers, disks=True):
+def setup(hd, answers, disks=True, extra=()):
     """SETUP on a diskette, hard disk hd beside it: answers are (what to wait
     for, what to type). The screens at each question and at the end."""
     with tempfile.TemporaryDirectory() as tmp:
         img = reference.lionsdos(tmp, DISKETTE)
-        with VM(str(img), disks=[hd] if disks else []) as vm:
+        with VM(str(img), disks=[hd] if disks else [], extra=extra) as vm:
             vm.wait_for("A:\\>")
             vm.type(keynames("setup\n"))
             seen = []
@@ -78,11 +79,12 @@ class Setup(unittest.TestCase):
         """An empty disk: one partition of all of it, formatted, LionsDOS on
         it with its files in C:\\DOS, and it starts: with XMS and DOS=HIGH,
         as the PC has extended memory, DOSMGRTB for Windows, as it is a 386 or
-        later, and the mouse driver, as wanted."""
+        later, EMM386.KMD with upper memory for the modules, and the mouse
+        driver, as wanted."""
         self.empty()
         screen = setup(self.hd, [("one for LionsDOS (Y/N)?", "y"),
                                  ("Proceed with Format (Y/N)?", "y"), (SHELL, ""),
-                                 (MOUSE, "y")])
+                                 (EMM, "2"), (MOUSE, "y")])
         self.assertIn("LionsDOS is on C:. Take the diskette out and restart the PC.", screen)
         self.assertIn("Which (1-2, Enter for 1)?", screen)     # not an 8088
         self.assertEqual(data(self.hd, "COMMAND.COM"), (B / "command.com").read_bytes())
@@ -92,8 +94,8 @@ class Setup(unittest.TestCase):
         self.assertEqual(files(self.hd, "::DOS"), sorted(
             f.upper() for f in mkdist.FILES if f not in ("lionsdos.sys", "setup.com")))
         self.assertEqual(text(self.hd, "CONFIG.SYS"),
-                         "MODULE=C:\\DOS\\DOSMGRTB.KMD\nMODULE=C:\\DOS\\XMS.KMD\nDOS=HIGH\n"
-                         "FILES=30\nBUFFERS=20\nMODULE=C:\\DOS\\MOUSE.KMD\n")
+                         "MODULE=C:\\DOS\\XMS.KMD\nMODULE=C:\\DOS\\EMM386.KMD NOEMS\nDOS=HIGH,UMB\n"
+                         "FILES=30\nBUFFERS=20\nMODULE=C:\\DOS\\DOSMGRTB.KMD\nMODULE=C:\\DOS\\MOUSE.KMD\n")
         self.assertEqual(text(self.hd, "AUTOEXEC.BAT"), "@ECHO OFF\nPROMPT $P$G\nPATH C:\\DOS\n")
         with VM(str(self.hd), hd=True) as vm:
             vm.wait_for("C:\\>", 30)
@@ -101,6 +103,9 @@ class Setup(unittest.TestCase):
             screen = vm.wait_for("high memory area\n")
             vm.type(keynames("cls\nloadmod\n"))
             modules = vm.wait_for("MSEPS2")
+        for name in "DOSMGRTB", "MSEPS2":       # in upper memory
+            self.assertRegex(modules, name + r" +[C-E][0-9A-F]{3} ")
+        self.assertIn("bytes of upper memory", screen)
         self.assertIn("of it free (XMS)", screen)
         self.assertNotIn("No mouse found", screen + modules)
 
@@ -113,22 +118,24 @@ class Setup(unittest.TestCase):
 
     def test_over(self):
         """Formatted already: over what is there. Its files and AUTOEXEC.BAT
-        stay; CONFIG.SYS comes, as there is none, without the mouse driver."""
+        stay; CONFIG.SYS comes, as there is none, without EMM386.KMD (what Enter
+        means) and the mouse driver."""
         formatted(self.hd)
-        screen = setup(self.hd, [("Which (1-3)?", "1"), (SHELL, "1"), (MOUSE, "n")])
+        screen = setup(self.hd, [("Which (1-3)?", "1"), (SHELL, "1"), (EMM, ""), (MOUSE, "n")])
         self.assertIn("C: has 31 MB, 31 MB of them free.", screen)
         self.assertIn("C:\\AUTOEXEC.BAT is there already, and stays", screen)
         self.assertIn("LionsDOS is on C:.", screen)
         self.assertIn("KEEP.TXT", files(self.hd))
         self.assertEqual(text(self.hd, "AUTOEXEC.BAT"), "@echo off\necho my own\n")
-        self.assertTrue(text(self.hd, "CONFIG.SYS").endswith("FILES=30\nBUFFERS=20\n"))
+        self.assertEqual(text(self.hd, "CONFIG.SYS"), "MODULE=C:\\DOS\\XMS.KMD\nDOS=HIGH\n"
+                         "FILES=30\nBUFFERS=20\nMODULE=C:\\DOS\\DOSMGRTB.KMD\n")
         self.assertIn("XCOPY.COM", files(self.hd, "::DOS"))
         fsck(self, self.hd, CHS[2])
 
     def test_lite(self):
         """CMDLITE.COM as C:\\COMMAND.COM, both shells in C:\\DOS; it starts,
         and has only MS-DOS 5's FOR. A wrong answer asks again. A CONFIG.SYS
-        that is there stays, and nobody asks for the mouse."""
+        that is there stays, and nobody asks for EMM386.KMD and the mouse."""
         config = self.hd.with_name("config.sys")
         config.write_text("FILES=25\r\n")
         formatted(self.hd, [(config, "CONFIG.SYS")])
@@ -136,6 +143,7 @@ class Setup(unittest.TestCase):
         self.assertRegex(screen, r"Enter for 1\)\? x\n+Which shell\?")
         self.assertIn("LionsDOS is on C:.", screen)
         self.assertNotIn("MOUSE.KMD, at", screen)
+        self.assertNotIn("EMM386.KMD, which", screen)
         self.assertEqual(text(self.hd, "CONFIG.SYS"), "FILES=25\n")
         self.assertEqual(data(self.hd, "COMMAND.COM"), (B / "cmdlite.com").read_bytes())
         self.assertEqual(data(self.hd, "DOS/COMMAND.COM"), (B / "command.com").read_bytes())
@@ -150,8 +158,11 @@ class Setup(unittest.TestCase):
         """Formatted already: format first, and what was there is gone."""
         formatted(self.hd)
         screen = setup(self.hd, [("Which (1-3)?", "2"), ("Proceed with Format (Y/N)?", "y"),
-                                 (SHELL, ""), (MOUSE, "n")])
+                                 (SHELL, ""), (EMM, "4"), (EMM, "3"), (MOUSE, "n")])
         self.assertIn("LionsDOS is on C:.", screen)
+        self.assertEqual(text(self.hd, "CONFIG.SYS"),
+                         "MODULE=C:\\DOS\\XMS.KMD\nMODULE=C:\\DOS\\EMM386.KMD RAM\nDOS=HIGH,UMB\n"
+                         "FILES=30\nBUFFERS=20\nMODULE=C:\\DOS\\DOSMGRTB.KMD\n")
         self.assertEqual(files(self.hd), ["AUTOEXEC.BAT", "COMMAND.COM", "CONFIG.SYS", "DOS",
                                           "LIONSDOS.SYS"])
         self.assertIn("PATH C:\\DOS", text(self.hd, "AUTOEXEC.BAT"))
@@ -166,10 +177,12 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.hd.read_bytes(), before)
 
     def test_unformatted(self):
-        """A partition, not formatted: FORMAT first."""
+        """A partition, not formatted: FORMAT first. With less than 1 MB of
+        extended memory nobody asks for EMM386.KMD."""
         partition(self.hd, CHS[0])
         screen = setup(self.hd, [("Proceed with Format (Y/N)?", "y"), (SHELL, ""),
-                                 (MOUSE, "n")])
+                                 (MOUSE, "n")], extra=["-m", "1"])
+        self.assertNotIn("EMM386.KMD, which", screen)
         self.assertIn("C: is not formatted yet.", screen)
         self.assertIn("LionsDOS is on C:.", screen)
         fsck(self, self.hd, CHS[2])

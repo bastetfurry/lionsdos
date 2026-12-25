@@ -71,7 +71,8 @@ Back to Claude.
     - `XMS.KMD`: extended memory and `DOS=HIGH`, in place of `HIMEM.SYS`.
     - `LTEMS.KMD`: EMS 4.0 on a Lo-tech EMS board.
     - `EMM386.KMD`: upper memory, EMS and VCPI (for DOS extenders) on a
-      386, in place of `EMM386.EXE`; Windows 3.x runs with it.
+      386, in place of `EMM386.EXE`; Windows 3.x runs with it. `SETUP`
+      offers it.
     - `DOSMGRTB.KMD`: what Windows 3.x in 386 enhanced mode asks DOS about
       itself.
     - `ATAPI.KMD` (`ATA8086.KMD` on an 8086): an IDE CD-ROM drive, in place
@@ -137,7 +138,8 @@ To build them yourself, you need NASM, Python 3 and mtools; QEMU to run it.
     make dist       # diskettes of 360 KB, 720 KB, 1.2 MB and 1.44 MB in build/dist
 
 Each distribution diskette starts by itself and has a `README.TXT`. To put
-LionsDOS on a hard disk, start from one and type `SETUP`.
+LionsDOS on a hard disk, start from one and type `SETUP`; it asks which shell
+you want, and whether to load `EMM386.KMD` and the mouse driver.
 
 More targets:
 

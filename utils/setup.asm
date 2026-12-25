@@ -10,8 +10,8 @@
 ; Then SYS C:, all the files of the diskette into C:\DOS, and CONFIG.SYS and
 ; AUTOEXEC.BAT where there are none (on a 286 or later with extended memory
 ; CONFIG.SYS loads XMS.KMD and DOS=HIGH, on a 386 also DOSMGRTB.KMD for
-; Windows 3.0's 386 enhanced mode, and MOUSE.KMD if wanted). Files already on C: stay, but for those
-; of the same name in C:\DOS.
+; Windows 3.0's 386 enhanced mode, and EMM386.KMD and MOUSE.KMD if wanted).
+; Files already on C: stay, but for those of the same name in C:\DOS.
         cpu     8086
         org     0x100
 
@@ -180,15 +180,42 @@ install:
         call    nl
 .config0:
         call    shell
+        call    memory
         call    mouse
-        mov     si, c_config
+        mov     di, buf                 ; CONFIG.SYS, piece by piece
         call    cpu286                  ; with extended memory: XMS too
-        jc      .config
+        jc      .files
         mov     si, c_xms
-        call    cpu386                  ; and on a 386 what Windows needs
-        jc      .config
+        call    copyz
+        cmp     byte [emm], '2'
+        jb      .high                   ; (0: not asked)
+        mov     si, c_emm
+        call    copyz
+        mov     si, c_noems
+        cmp     byte [emm], '2'
+        je      .option
+        mov     si, c_ram
+.option:
+        call    copyz
+.high:  mov     si, c_high
+        call    copyz
+        cmp     byte [emm], '2'
+        jb      .crlf
+        mov     si, c_umb
+        call    copyz
+.crlf:  mov     si, c_crlf
+        call    copyz
+.files: mov     si, c_config
+        call    copyz
+        call    cpu286
+        jc      .mouse
+        call    cpu386                  ; and on a 386 what Windows needs,
+        jc      .mouse                  ; behind DOS=UMB: it goes up there
         mov     si, c_dosmgr
-.config:
+        call    copyz
+.mouse: mov     si, c_mouse
+        call    copyz
+        mov     si, buf
         mov     dx, n_config
         call    newfile
         mov     si, c_auto
@@ -446,47 +473,87 @@ shell:  mov     dx, n_lite              ; (a diskette without it: no question)
         jc      .ret
         mov     bl, '1'
         call    cpu186
-        jnc     .ask
+        jnc     .known
         inc     bx
-.ask:   mov     [pick], bl
-        call    say
+.known: mov     [pick], bl
+.ask:   call    say
         db      13, 10, 'Which shell?', 13, 10, 13, 10
         db      '  1  COMMAND.COM: long names (with LFN.KMD), Windows 2000', "'", 's FOR', 13, 10
         db      '  2  CMDLITE.COM: as MS-DOS 5', "'", 's, for little memory: it needs 9 KB', 13, 10
-        db      '     less to start, and is 4 KB smaller', 13, 10, 13, 10
-        db      'Which (1-2, Enter for ', 0
-        mov     al, [pick]
-        call    putc
-        call    say
-        db      ')? ', 0
-        call    getline
-        jz      .picked
-        lodsb
-        cmp     al, '1'
-        je      .ret
+        db      '     less to start, and is 4 KB smaller', 13, 10, 0
+        mov     al, '2'
+        call    choose
+        jc      .ask
         cmp     al, '2'
-        jne     .ask0
-        mov     [pick], al
-.picked:
-        cmp     byte [pick], '2'
         jne     .ret
         mov     dx, n_lite
         mov     bx, n_shell
         jmp     copyfile
 .ret:   ret
-.ask0:  mov     bl, [pick]
-        jmp     .ask
 
-; MOUSE.KMD in CONFIG.SYS? Asked only if there is none yet, as one that is
-; there stays, and if the diskette had the driver
-mouse:  mov     dx, n_mouse
-        mov     ax, 0x4300
+; EMM386.KMD in CONFIG.SYS? Asked as for the mouse, on a 386 with 1 MB of
+; extended memory or more. [emm] = '2' for NOEMS, '3' for RAM. Not
+; suggested: some programs want the processor for themselves
+memory: mov     dx, n_emm
+        call    wanted
+        jc      .ret
+        call    cpu286
+        jc      .ret
+        cmp     ax, 1024
+        jb      .ret
+        call    cpu386
+        jc      .ret
+        mov     byte [pick], '1'
+.ask:   call    say
+        db      13, 10, 'Load EMM386.KMD, which gives drivers and resident programs memory above', 13, 10
+        db      '640 KB?', 13, 10, 13, 10
+        db      '  1  no: a few programs do not run with it', 13, 10
+        db      '  2  yes (NOEMS)', 13, 10
+        db      '  3  yes, and expanded memory (EMS) for programs (RAM)', 13, 10, 0
+        mov     al, '3'
+        call    choose
+        jc      .ask
+        mov     [emm], al
+.ret:   ret
+
+; "Which (1-AL, Enter for [pick])?": AL = the answer, carry if it is none
+choose: mov     [last], al
+        call    say
+        db      13, 10, 'Which (1-', 0
+        mov     al, [last]
+        call    putc
+        call    say
+        db      ', Enter for ', 0
+        mov     al, [pick]
+        call    putc
+        call    say
+        db      ')? ', 0
+        call    getline
+        mov     al, [pick]
+        jz      .ok
+        lodsb
+        cmp     al, '1'
+        jb      .ret
+        cmp     [last], al
+.ret:   ret
+.ok:    clc
+        ret
+
+; Carry unless the diskette had the file DX, and C: has no CONFIG.SYS yet
+wanted: mov     ax, 0x4300
         int     0x21
         jc      .ret
         mov     dx, n_config
         mov     ax, 0x4300
         int     0x21
-        jnc     .ret
+        cmc
+.ret:   ret
+
+; MOUSE.KMD in CONFIG.SYS? Asked only if there is none yet, as one that is
+; there stays, and if the diskette had the driver
+mouse:  mov     dx, n_mouse
+        call    wanted
+        jc      .ret
         call    say
         db      13, 10, 'Load the mouse driver, MOUSE.KMD, at each start (Y/N)? ', 0
         call    yesno
@@ -608,11 +675,17 @@ n_shell:        db 'C:\COMMAND.COM', 0
 n_mouse:        db 'C:\DOS\MOUSE.KMD', 0
 n_config:       db 'C:\CONFIG.SYS', 0
 n_auto:         db 'C:\AUTOEXEC.BAT', 0
-c_dosmgr:       db 'MODULE=C:\DOS\DOSMGRTB.KMD', 13, 10
-c_xms:          db 'MODULE=C:\DOS\XMS.KMD', 13, 10
-                db 'DOS=HIGH', 13, 10
+n_emm:          db 'C:\DOS\EMM386.KMD', 0
+c_xms:          db 'MODULE=C:\DOS\XMS.KMD', 13, 10, 0
+c_emm:          db 'MODULE=C:\DOS\EMM386.KMD ', 0
+c_noems:        db 'NOEMS', 13, 10, 0
+c_ram:          db 'RAM', 13, 10, 0
+c_high:         db 'DOS=HIGH', 0
+c_umb:          db ',UMB', 0
+c_crlf:         db 13, 10, 0
 c_config:       db 'FILES=30', 13, 10
-                db 'BUFFERS=20', 13, 10
+                db 'BUFFERS=20', 13, 10, 0
+c_dosmgr:       db 'MODULE=C:\DOS\DOSMGRTB.KMD', 13, 10, 0
 c_mouse:        db 'MODULE=C:\DOS\MOUSE.KMD', 13, 10, 0
 c_auto:         db '@ECHO OFF', 13, 10
                 db 'PROMPT $P$G', 13, 10
@@ -627,7 +700,9 @@ disk:           resb 1
 quiet:          resb 1
 column:         resb 1
 s_cmd:          resb 1
-pick:           resb 1                  ; the shell: '1' or '2'
+pick:           resb 1                  ; what Enter answers
+last:           resb 1                  ; the last answer there is
+emm:            resb 1                  ; EMM386.KMD: '2' NOEMS, '3' RAM
 spt:            resw 1
 heads:          resw 1
 dmabuf:         resw 1

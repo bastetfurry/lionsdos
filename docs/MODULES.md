@@ -184,6 +184,9 @@ all of EMS 4.0, functions 40h to 5Dh, EMSCHK's checks the same; `EMSDISK.SYS`
 works on it. What a window shows is in the page tables: the monitor writes
 them when the core maps a page.
 
+`SETUP` offers `NOEMS` and `RAM` when it writes `CONFIG.SYS` on a 386 with
+1 MB of extended memory or more, but suggests neither.
+
 What it costs: about 1.3 KB below 1 MB with `NOEMS`, with EMS 4.5 KB (the EMS
 core and its tables, 64 handles); in extended memory the monitor's 36 KB,
 16 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
