@@ -378,7 +378,7 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    for `RAMDRIVE /A` (*done*), `LTEMS.KMD`, EMS on a Lo-tech board (*done*),
    `DOSMGRTB.KMD` for Windows in 386 enhanced mode (*done*), `MOUSE.KMD`
    and its six drivers, INT 33h, the wheel too (*done*; left: Mouse Systems'
-   protocol, `SETUP` offering it, real mice; TODO: the pointer in a Hercules
+   protocol, real mice; TODO: the pointer in a Hercules
    card's graphics, 720x348, four banks of lines, and the BIOS does not know
    the mode), then
    `EMM386.KMD` (next, below), `RAMDRIVE SMARTDRV DRIVER PRINTER DISPLAY`.

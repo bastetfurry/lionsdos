@@ -10,7 +10,7 @@
 ; Then SYS C:, all the files of the diskette into C:\DOS, and CONFIG.SYS and
 ; AUTOEXEC.BAT where there are none (on a 286 or later with extended memory
 ; CONFIG.SYS loads XMS.KMD and DOS=HIGH, on a 386 also DOSMGRTB.KMD for
-; Windows 3.0's 386 enhanced mode). Files already on C: stay, but for those
+; Windows 3.0's 386 enhanced mode, and MOUSE.KMD if wanted). Files already on C: stay, but for those
 ; of the same name in C:\DOS.
         cpu     8086
         org     0x100
@@ -180,8 +180,8 @@ install:
         call    nl
 .config0:
         call    shell
+        call    mouse
         mov     si, c_config
-        mov     dx, n_config
         call    cpu286                  ; with extended memory: XMS too
         jc      .config
         mov     si, c_xms
@@ -189,6 +189,7 @@ install:
         jc      .config
         mov     si, c_dosmgr
 .config:
+        mov     dx, n_config
         call    newfile
         mov     si, c_auto
         mov     dx, n_auto
@@ -476,6 +477,23 @@ shell:  mov     dx, n_lite              ; (a diskette without it: no question)
 .ask0:  mov     bl, [pick]
         jmp     .ask
 
+; MOUSE.KMD in CONFIG.SYS? Asked only if there is none yet, as one that is
+; there stays, and if the diskette had the driver
+mouse:  mov     dx, n_mouse
+        mov     ax, 0x4300
+        int     0x21
+        jc      .ret
+        mov     dx, n_config
+        mov     ax, 0x4300
+        int     0x21
+        jnc     .ret
+        call    say
+        db      13, 10, 'Load the mouse driver, MOUSE.KMD, at each start (Y/N)? ', 0
+        call    yesno
+        je      .ret
+        mov     byte [c_mouse], 0       ; the text ends before it
+.ret:   ret
+
 ; File DX in the root of C: with the text at SI, if there is none
 newfile:
         push    si
@@ -587,13 +605,15 @@ dosdir_end:     equ $ - 1
                 times 13 db 0           ; \ and the name, as it is copied
 n_lite:         db 'C:\DOS\CMDLITE.COM', 0
 n_shell:        db 'C:\COMMAND.COM', 0
+n_mouse:        db 'C:\DOS\MOUSE.KMD', 0
 n_config:       db 'C:\CONFIG.SYS', 0
 n_auto:         db 'C:\AUTOEXEC.BAT', 0
 c_dosmgr:       db 'MODULE=C:\DOS\DOSMGRTB.KMD', 13, 10
 c_xms:          db 'MODULE=C:\DOS\XMS.KMD', 13, 10
                 db 'DOS=HIGH', 13, 10
 c_config:       db 'FILES=30', 13, 10
-                db 'BUFFERS=20', 13, 10, 0
+                db 'BUFFERS=20', 13, 10
+c_mouse:        db 'MODULE=C:\DOS\MOUSE.KMD', 13, 10, 0
 c_auto:         db '@ECHO OFF', 13, 10
                 db 'PROMPT $P$G', 13, 10
                 db 'PATH C:\DOS', 13, 10, 0

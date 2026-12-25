@@ -81,6 +81,7 @@ Back to Claude.
       programs, and `COMMAND.COM` showing and taking them.
     - `MOUSE.KMD`: finds a serial or PS/2 mouse and loads the smallest
       driver for it, 2.3 to 2.7 KB, in place of `MOUSE.COM`; wheels too.
+      `SETUP` offers it.
   - `FOR` in `COMMAND.COM` as Windows 2000's: `/D /R /L /F` and the `%~`
     modifiers, and `/S` of ours for 8.3 names.
   - `LESS`, a pager.

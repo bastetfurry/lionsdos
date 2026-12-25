@@ -343,6 +343,8 @@ A mouse driver, INT 33h, in place of `MOUSE.COM` or CuteMouse:
     MODULE=C:\DOS\MOUSE.KMD [/n]         in CONFIG.SYS
     LOADMOD MOUSE [/n]                  or later
 
+`SETUP` offers the first when it writes `CONFIG.SYS`.
+
 It looks for a mouse at the PS/2 port, then at COM1 to COM4 (with `/n`
 only at COMn), and loads the driver for it from its own directory:
 

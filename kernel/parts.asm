@@ -347,7 +347,9 @@ lionsfn:
         mov     es, [es:bp + 2]
         mov     si, lfn_tab
         mov     cx, LFN_WORDS
-        cs rep  movsw
+.word:  cs lodsw                        ; (not cs rep movsw: an 8086 forgets one
+        stosw                           ; of two prefixes at an interrupt)
+        loop    .word
         mov     ax, cs
         ret
 .modules:
