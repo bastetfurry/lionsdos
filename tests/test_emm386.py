@@ -96,6 +96,9 @@ def winimp(which, config, args=""):
         if subprocess.run(["mcopy", "-n", "-i", disk, "::IMP.BIN", d], capture_output=True).returncode:
             return lines, None
         d = d.read_bytes()
+    if d[4:6] == b"\0\1":               # 1.00: no upper memory, ends with the
+        return lines, {"frames": {i * 0x400: d[10 + 6 * i] for i in range(64) if d[10 + 6 * i]},    # handles
+                       "umbs": d[0x18B], "end": d[2] + d[3] * 256 == len(d) == 0x18D + 16 * d[0x18C]}
     pos = 0x18B
 
     def table(form):
@@ -228,6 +231,19 @@ class Emm386(unittest.TestCase):
                            TOOLS + [B / "winimp.com"], (), ["-m", "8"])
         self.assertEqual([got[1], got[3], got[4]], ["V86 mode", "EMM386 unloaded", "real mode"])
         self.assertIn("0C trips 0064  00 00 00 8F CAFEF00D", got[2])
+
+    def test_windows30(self):
+        """Windows 3.0 gets the structure's version 1.00. It has no upper
+        memory: refused while a block is in use, not if there is some."""
+        for option in "", "NOEMS":
+            with self.subTest(option=option):
+                lines, imp = winimp("ours", f"{EMM.strip()} {option}\nDOS=HIGH\n", " 3")
+                self.assertEqual((lines["refused"], lines["callback"], lines["import version"], lines["modes"]),
+                                 ("0000", "y", "0001", "1010"))
+                self.assertEqual(imp, {"frames": {} if option else dict.fromkeys((0xD000, 0xD400, 0xD800, 0xDC00), 3),
+                                       "umbs": 0, "end": True})
+        lines, imp = winimp("ours", f"{EMM.strip()} NOEMS\nDOS=UMB\n", " 3")
+        self.assertEqual((lines["refused"], lines["callback"], lines["modes"][0]), ("0001", "n", "1"))
 
     def test_windows_standard(self):
         """Standard mode: neither refused nor a way out of V86 mode, as with

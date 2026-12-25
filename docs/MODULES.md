@@ -256,10 +256,14 @@ again when it ends, and through the device `EMMXXXX0` a table of what lies
 where below 1 MB and of the EMS handles, so that upper memory and EMS stay
 usable. Microsoft never published that table ("Global EMM Import
 Specification"); it is laid out as Taku Okazaki described it in Dr. Dobb's
-Journal, September 1994, and as `EMM386.EXE` 4.48 fills it. Windows 3.0 does
-not start in standard mode with the module loaded, nor does it with MS-DOS
-6.22's `EMM386.EXE`; in 386 enhanced mode it asks for a driver of its own
-for this. `LOADMOD /U EMM386` before it helps.
+Journal, September 1994, and as `EMM386.EXE` 4.48 fills it.
+
+Windows 3.0 gets an older version of the table, 1.00, and runs in 386
+enhanced mode with it as long as DOS does not have the upper memory
+(`DOS=UMB`): it knows nothing of upper memory. `EMM386.EXE` carries a virtual
+device driver for Windows (`LoadHi`) that teaches it; ours has none yet, and
+refuses Windows 3.0 then. Standard mode of 3.0 does not start with the module
+loaded, nor does it with MS-DOS 6.22's `EMM386.EXE`; real mode does.
 
 `LOADMOD /U EMM386` goes back to real mode and gives everything back, for a
 program that wants the processor for itself (`EMM386 OFF`); not while DOS

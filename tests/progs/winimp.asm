@@ -3,7 +3,7 @@
 ; manager as it starts and ends, without Windows: INT 2Fh AX=1605h, the
 ; address of the EMM import structure (IOCTL of EMMXXXX0), V86 mode off and
 ; on again through the callback, AX=1606h. WINIMP file S: as standard mode
-; (DX bit 0). Prints what came back, and writes the structure to the file.
+; (DX bit 0); WINIMP file 3: as Windows 3.0. Prints what came back, and writes the structure to the file.
 ;
 ; modes: CR0's bit 0 before, in between, after. "device": EMMXXXX0 is there
 ; before, while Windows would run, after. "instances", with startup info:
@@ -30,7 +30,11 @@
 .std:   lodsb                           ; (a blank is left before a ">", too)
         dec     si
         or      al, 0x20
-        cmp     al, 's'
+        cmp     al, '3'                 ; (has that bit)
+        jne     .s
+        mov     word [winver], 0x0300
+        jmp     .end
+.s:     cmp     al, 's'
         jne     .end
         mov     byte [flag], 1
 .end:   mov     byte [si - 1], 0
@@ -43,7 +47,7 @@
         xor     si, si
         xor     cx, cx
         mov     dx, [cs:flag]
-        mov     di, 0x030B
+        mov     di, [cs:winver]
         mov     ax, 0x1605
         int     0x2F
         mov     [cs:back], si
@@ -293,6 +297,7 @@ i_sda:  db      0
 m_crlf: db      13, 10, 0
 name:   db      'EMMXXXX0', 0
 flag:   dw      0
+winver: dw      0x030B
 back:   dd      0
 info:   dd      0
 refuse: dw      0

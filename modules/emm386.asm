@@ -106,6 +106,7 @@ w_old67: dd     0                       ; without EMS: what was there
 w_dev:  dw      ndev                    ; the device: EMS's, or ndev
 w_2f:   dd      0                       ; INT 2Fh's vector
 w_name: db      'Q'                     ; the device's letter without Windows
+w_ver:  dw      0                       ; Windows' version, 0300h is 3.0
 w_out:  db      0                       ; 1: Windows has the processor
 
 int15:  cmp     ah, 0x87                ; moves: the monitor's
@@ -163,6 +164,7 @@ rm_real:
 
 w_int2f:
         push    ax
+        mov     [cs:w_ver], di
         pushf
         call    far [cs:w_2f]
         pop     ax
@@ -181,9 +183,23 @@ w_int2f:
         or      ax, si
         mov     cl, 1
         jnz     .iret
-        mov     cl, 0
         push    cs
         pop     ds
+        cmp     word [w_ver], 0x030A    ; Windows 3.0 has no upper memory
+        jae     .give                   ; without a virtual device driver:
+        mov     di, umbt                ; not while a block is in use
+.block: cmp     di, [umbend]
+        jae     .give
+        cmp     byte [di + 4], 0
+        jne     .refuse
+        add     di, 5
+        jmp     .block
+.refuse:
+        xor     si, si
+        mov     ds, si
+        jmp     .iret
+.give:  mov     di, [w_dev]
+        mov     cl, 0
         mov     si, w_switch
         mov     ah, 'X'
 .name:  mov     [cs:di + 10 + 3], ah
@@ -270,7 +286,11 @@ w_strat:
         jne     .bad
         mov     eax, [cs:w_imp]
         mov     [es:di], eax
-        mov     word [es:di + 4], 0x0B01        ; 1.11
+        mov     ax, 0x0B01              ; 1.11
+        cmp     word [cs:w_ver], 0x030A
+        jae     .v
+        mov     ah, 0                   ; 1.00 for Windows 3.0
+.v:     mov     [es:di + 4], ax
         pop     es
         jmp     short .pop
 .bad:   pop     es
@@ -2335,9 +2355,15 @@ win:    cmp     byte [b_chan], 0xFF     ; the buffer free
         mov     es, ax
         mov     ebp, [stublin]
         mov     edi, IMP
+        cmp     word [fs:ebp + w_ver], 0x030A
+        setb    [w_v30]
         mov     eax, 4                  ; flags, 0, the size (below)
-        stosd
-        mov     ax, 0x010B              ; version 1.11
+        mov     cx, 0x010B              ; version 1.11
+        jae     .v
+        mov     al, 0                   ; or 1.00
+        mov     cl, 0
+.v:     stosd
+        mov     eax, ecx
         stosw
         xor     eax, eax
         stosd
@@ -2361,6 +2387,9 @@ win:    cmp     byte [b_chan], 0xFF     ; the buffer free
         jmp     .next
 .noems: xor     esi, esi                ; which of its 4 pages are upper
         mov     ax, 0xAA00              ; memory: AL = the type, AH the flags
+        cmp     byte [w_v30], 0
+        je      .page
+        mov     ah, 0
 .page:  lea     ecx, [ebx + esi]
         call    isumb
         jc      .no
@@ -2401,6 +2430,8 @@ win:    cmp     byte [b_chan], 0xFF     ; the buffer free
         stosb
         or      al, al
         jnz     .some
+        cmp     byte [w_v30], 0
+        jne     .some
         or      byte [es:IMP], 0x10
 .some:  xor     ebx, ebx
 .uframe:
@@ -2488,6 +2519,8 @@ win:    cmp     byte [b_chan], 0xFF     ; the buffer free
         cmp     dx, [fs:ebp + nhand]
         jb      .handle
 .nohandles:
+        cmp     byte [w_v30], 0         ; 1.00 ends here
+        jne     .size
         mov     eax, [fs:ebp + w_67]
         stosd
         xor     eax, eax                ; the HMA is where it is
@@ -2535,7 +2568,7 @@ win:    cmp     byte [b_chan], 0xFF     ; the buffer free
 .names: mov     esi, w_names
         mov     ecx, 40
         rep     movsb
-        lea     eax, [edi - IMP]
+.size:  lea     eax, [edi - IMP]
         mov     [es:IMP + 2], ax
         pop     ebp
         mov     ax, S_DATA
@@ -2543,6 +2576,7 @@ win:    cmp     byte [b_chan], 0xFF     ; the buffer free
         mov     ebx, [stublin]
         jmp     leave_
 
+w_v30:  db      0                       ; 1: as Windows 3.0 wants it
 w_map:  dd      0                       ; where the next page table goes
 w_names: db     'LIONSDOS            EMM386.KMD          '
 
@@ -2562,7 +2596,9 @@ window_of:
         ret
 
 ; ECX = a page below 1 MB: carry unless it is upper memory. Keeps all
-isumb:  push    eax
+isumb:  cmp     byte [w_v30], 1         ; (Windows 3.0's table has none)
+        je      .no
+        push    eax
         mov     eax, [T_PT + ecx * 4]
         and     eax, ~4095
         cmp     eax, [umbphys]
@@ -2570,6 +2606,8 @@ isumb:  push    eax
         cmp     eax, [ems_phys]
         cmc
 .out:   pop     eax
+        ret
+.no:    stc
         ret
 
 ; ---- VCPI 1.0 ---------------------------------------------------------------------

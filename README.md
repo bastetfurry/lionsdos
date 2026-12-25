@@ -71,7 +71,7 @@ Back to Claude.
     - `XMS.KMD`: extended memory and `DOS=HIGH`, in place of `HIMEM.SYS`.
     - `LTEMS.KMD`: EMS 4.0 on a Lo-tech EMS board.
     - `EMM386.KMD`: upper memory, EMS and VCPI (for DOS extenders) on a
-      386, in place of `EMM386.EXE`; Windows for Workgroups 3.11 runs with it.
+      386, in place of `EMM386.EXE`; Windows 3.x runs with it.
     - `DOSMGRTB.KMD`: what Windows 3.x in 386 enhanced mode asks DOS about
       itself.
     - `ATAPI.KMD` (`ATA8086.KMD` on an 8086): an IDE CD-ROM drive, in place
