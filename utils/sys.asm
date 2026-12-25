@@ -9,7 +9,10 @@
         cpu     8086
         org     0x100
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'SYS', ' d:'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

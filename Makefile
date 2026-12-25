@@ -87,12 +87,16 @@ $(B)/emm386.kmd: modules/emm386.asm modules/xmscore.inc modules/emscore.inc util
 	$(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -w-reloc-abs-dword -w-reloc-rel-dword -o $@ $<
 $(B)/umb30.386: modules/umb30.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -w-reloc-abs-dword -o $@ $<
+$(B)/help.dat: help/help.txt tools/mkhelp.py | $(B)
+	python3 tools/mkhelp.py $< $@
 $(B)/keyboard.sys: tools/keyboard.py | $(B)
 	python3 tools/keyboard.py > $@
 $(B)/debug.com: utils/debug.asm utils/debugtab.inc
 utils/debugtab.inc: tools/debugtab.py
 	python3 tools/debugtab.py > $@
 $(B)/sys.com: utils/sys.asm utils/lib.inc utils/system.inc $(B)/boot.bin
+# every tool answers /? (behind their own rules: $< is the first source)
+$(filter-out $(B)/command.com,$(filter %.com,$(BINS))): utils/help.inc
 $(BINS): | $(B)
 	$(NASM) -f bin -I kernel/ -I command/ -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 
@@ -113,8 +117,8 @@ $(B)/pam.sys: tests/progs/pam.asm | $(B)
 $(B)/t.com $(B)/mouse.com $(B)/mousetst.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/winimp.com $(B)/lfntest.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/lionsdos.img: $(BINS) $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) tools/mkimage.py
-	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/cmdlite.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/setup.com $(B)/keyboard.sys
+$(B)/lionsdos.img: $(BINS) $(B)/help.dat $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) tools/mkimage.py
+	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/cmdlite.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/setup.com $(B)/keyboard.sys $(B)/help.dat
 
 # LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
 # for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;
@@ -204,6 +208,7 @@ SUITES := tests/test_boot.py \
 	tests/test_lfn.py \
 	tests/test_ems.py \
 	tests/test_setup.py \
+	tests/test_help.py \
 	tests/test_lua.py
 
 test test-web: export TMPDIR = $(TESTTMP)
@@ -308,7 +313,7 @@ doom: all $(V86)/libv86.js $(DOOM) $(CTMOUSE) $(B)/keyboard.sys
 emstest-disk: $(BINS) $(B)/emstest.com $(B)/ltems.kmd
 	python3 tools/mkemstest.py -o $(B)/emstest.img $(if $(FORMAT),-f $(FORMAT)) $(if $(EMM),--emm "$(EMM)")
 
-dist: $(BINS) $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE)
+dist: $(BINS) $(B)/help.dat $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE)
 	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
 
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)

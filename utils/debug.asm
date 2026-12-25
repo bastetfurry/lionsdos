@@ -3494,7 +3494,10 @@ special:
 
 ; ---- the start, the command loop, the end ------------------------------
 
-main:   cld
+        %include "help.inc"
+main:
+        helpopt 'DEBUG', ' [[drive:][path]filename [arguments]]', 1
+        cld
         mov     di, regsave             ; all variables start at 0
         mov     cx, stacktop
         sub     cx, di
@@ -3508,16 +3511,8 @@ main:   cld
         shr     bx, cl
         mov     ah, 0x4A
         int     0x21
-        mov     si, 0x81                ; /?
+        mov     si, 0x81
         call    skipws
-        cmp     word [si], '/?'
-        jne     .vectors
-        mov     si, usage
-        call    text
-        call    flush
-        mov     ax, 0x4C00
-        int     0x21
-.vectors:
         push    si
         mov     ax, 0x3501
         int     0x21
@@ -3712,13 +3707,6 @@ membases:
 ; registers seen to mod/rm: FFh for none that works
 rmtab:  db      6, 7, 6 | 0x40, 0xFF, 4, 0, 2, 0xFF
         db      5, 1, 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
-
-usage:  db      'Looks at and changes memory, disks and programs, and runs', 10
-        db      'programs step by step.', 10, 10
-        db      'DEBUG [[drive:][path]filename [arguments]]', 10, 10
-        db      '  filename   the program or file to load', 10
-        db      '  arguments  what the program gets on its command line', 10, 10
-        db      'At the - prompt, ? lists the commands.', 10, 0
 
 helptext:
         db      'A [address]                          assemble', 10

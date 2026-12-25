@@ -173,6 +173,14 @@ int main (int argc, char **argv) {
   unsigned seg;
   main_argc = argc;
   main_argv = argv;
+  if (argc > 1 && argv[1][0] == '/' && argv[1][1] == '?') {
+    puts("LUA [options] [script [arguments]]\n\n"
+         "  -e text  runs this text\n"
+         "  -i       goes on at a prompt after the script\n"
+         "  -v       the version\n\n"
+         "Alone it takes Lua line by line; os.exit() leaves.");
+    return 0;
+  }
   if (_dos_allocmem(0x1000, &seg) != 0) {
     fputs("lua: not enough memory\n", stderr);
     return 1;

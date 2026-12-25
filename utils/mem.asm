@@ -10,7 +10,10 @@
         cpu     8086
         org     0x100
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'MEM', ' [/V]'
+        cld
         mov     si, 0x81
 .option:
         lodsb

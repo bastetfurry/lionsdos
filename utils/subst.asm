@@ -24,7 +24,14 @@ CDS_ATTR        equ 0x43                ; 4000h a disk, 2000h JOINed, 1000h SUBS
 CDS_DPB         equ 0x45
 CDS_ROOT        equ 0x4F
 
-start:  cld
+        %include "help.inc"
+start:
+%ifdef JOIN
+        helpopt 'JOIN', ' [d: [d:]path] | [d: /D]'
+%else
+        helpopt 'SUBST', ' [d: [d:]path] | [d: /D]'
+%endif
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al
@@ -70,8 +77,6 @@ start:  cld
         jne     .badsw
         mov     bx, dx
         mov     al, [bx + 1]
-        cmp     al, '?'
-        je      help
         and     al, 0xDF
         cmp     al, 'D'
         jne     .badsw
@@ -407,11 +412,6 @@ issep:  mov     al, [si]                ; ZF if [SI] ends a parameter
         cmp     al, '"'
 .ret:   ret
 
-help:   mov     si, m_help
-        mov     bx, 1
-        call    putsz
-        jmp     quit
-
 arg2bad:
 %ifdef JOIN
 pathbad:
@@ -469,25 +469,10 @@ KIND equ 0x10
 m_many:         db 'Incorrect number of parameters - ', 0
 m_path:         db 'Path not found - ', 0
 m_already:      db 'Drive already SUBSTed', 13, 10, 0
-m_help:         db 'Shows a directory as a drive of its own.', 13, 10, 13, 10
-                db 'SUBST [d: [d:]path]', 13, 10
-                db 'SUBST d: /D', 13, 10, 13, 10
-                db '  d:    the new drive', 13, 10
-                db '  path  the directory it shows', 13, 10
-                db '  /D    takes the drive away again', 13, 10, 13, 10
-                db 'SUBST alone lists them.', 13, 10, 0
 %else
 KIND equ 0x20
 m_many:         db 'Too many parameters - ', 0
 m_full:         db 'Directory not empty - ', 0
-m_help:         db 'Shows a drive as a directory on another one.', 13, 10, 13, 10
-                db 'JOIN [d: [d:]path]', 13, 10
-                db 'JOIN d: /D', 13, 10, 13, 10
-                db '  d:    the drive, which then is no drive of its own', 13, 10
-                db '  path  an empty directory to see it in, made if needed;', 13, 10
-                db '        not a root', 13, 10
-                db '  /D    makes it a drive again', 13, 10, 13, 10
-                db 'JOIN alone lists them.', 13, 10, 0
 %endif
 
         section .bss

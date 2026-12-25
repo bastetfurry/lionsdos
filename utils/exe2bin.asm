@@ -20,7 +20,10 @@
         cpu     8086
         org     0x100
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'EXE2BIN', ' [drive:][path]input [[drive:][path]output]'
+        cld
         mov     sp, stack_top
         mov     di, tokat               ; the variables: 0
         mov     cx, hdr - tokat
@@ -277,8 +280,8 @@ cannot: mov     dx, m_cannot
 
 ; ---- names --------------------------------------------------------------
 
-; the next word of the command line at SI: CF none. A switch: /? help,
-; another an error. [tokat]: where its text starts, for the messages.
+; the next word of the command line at SI: CF none. A switch:
+; an error. [tokat]: where its text starts, for the messages.
 token:  mov     [tokat], si
 .blank: lodsb
         cmp     al, ' '
@@ -290,8 +293,6 @@ token:  mov     [tokat], si
         je      .none
         cmp     al, '/'
         jne     .word
-        cmp     word [si], '/?'
-        je      help
         call    .word
         mov     dx, m_switch
         jmp     argerr
@@ -487,11 +488,6 @@ argerr: mov     bx, 2
         mov     ax, 0x4C01
         int     0x21
 
-help:   mov     dx, m_help
-        call    print
-        mov     ax, 0x4C00
-        int     0x21
-
 m_noparm:       db      'Required parameter missing', 0
 m_many:         db      'Too many parameters', 0
 m_switch:       db      'Invalid switch', 0
@@ -507,14 +503,6 @@ errs:           db      1, 'Invalid function', 0
                 db      3, 'Path not found', 0
                 db      4, 'Too many open files', 0
                 db      5, 'Access denied ', 0
-m_help: db      'Makes a memory image of an .EXE file: a .COM file, or a binary', 13, 10
-        db      'image for a fixed segment.', 13, 10, 13, 10
-        db      'EXE2BIN [drive:][path]input [[drive:][path]output]', 13, 10, 13, 10
-        db      '  input   the .EXE file (.EXE when no extension is given)', 13, 10
-        db      '  output  the file to write; its name: the input', 39, 's, .BIN', 13, 10, 13, 10
-        db      'A program that starts at 0000:0100 becomes a .COM file; one that', 13, 10
-        db      'starts at 0000:0000 an image, its relocations made for the segment', 13, 10
-        db      'asked for. Neither may have a stack segment of its own.', 13, 10, 0
 kbuf:   db      5, 0
         times 6 db 0
 

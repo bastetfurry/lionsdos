@@ -19,7 +19,7 @@ FILES = ["lionsdos.sys", "command.com", "cmdlite.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "xms.kmd", "emm386.kmd", "umb30.386", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "lfn.kmd", "mouse.kmd", "msmseser.kmd", "lgmseser.kmd", "msmseps2.kmd", "lgmseps2.kmd", "whmseser.kmd", "whmseps2.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
+         "xms.kmd", "emm386.kmd", "umb30.386", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "lfn.kmd", "mouse.kmd", "msmseser.kmd", "lgmseser.kmd", "msmseps2.kmd", "lgmseps2.kmd", "whmseser.kmd", "whmseps2.kmd", "emsdisk.sys", "loadmod.com", "setup.com", "help.dat"]
 TOOLS = ["less.com", "lsblk.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
@@ -81,6 +81,7 @@ On this disk
                 free for programs: DEVICE=EMSDISK.SYS 512 (KB; ours)
   LOADMOD.COM   load, list and unload kernel modules (ours)
   SETUP.COM     put LionsDOS on the hard disk
+  HELP.DAT      what /? prints: DIR /?, XCOPY /? and so on, for all commands
 
 To put LionsDOS on a hard disk, start from this disk and type SETUP. It
 partitions and formats the disk if it has to (asking first), puts the system

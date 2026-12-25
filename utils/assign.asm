@@ -15,7 +15,10 @@ CDS_SIZE        equ 0x58
 CDS_ATTR        equ 0x43
 CDS_ASSIGN      equ 0x4B
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'ASSIGN', ' [x=y [...]] | [/STATUS]'
+        cld
         mov     ah, 0x52                ; the drive table
         int     0x21
         mov     al, [es:bx + 0x21]
@@ -107,11 +110,7 @@ start:  cld
         sub     cx, dx
         mov     bx, dx
         mov     al, [bx + 1]
-        cmp     al, '?'
-        jne     .notq
-        cmp     cx, 2
-        je      help
-.notq:  push    si
+        push    si
         mov     si, m_status
         dec     cx
         cmp     cx, 1
@@ -219,9 +218,6 @@ list:   xor     dx, dx
 .other: inc     dx
         jmp     .drive
 
-help:   mov     si, m_help
-        mov     bx, 1
-        call    putsz
 quit:   mov     ax, 0x4C00
         int     0x21
 
@@ -309,12 +305,6 @@ m_orig:         db 'Original'
 m_from:         db ' ?: set to'
 m_to:           db ' ?:'
 m_crlf:         db 13, 10, 0
-m_help:         db 'Lets one drive letter mean another.', 13, 10, 13, 10
-                db 'ASSIGN [x=y [...]]', 13, 10
-                db 'ASSIGN /STATUS', 13, 10, 13, 10
-                db '  x=y      x: means y: from now on; x=x undoes it', 13, 10
-                db '  /STATUS  lists what is assigned', 13, 10, 13, 10
-                db 'ASSIGN alone undoes them all.', 13, 10, 0
 
         section .bss
 cds:    resd 1

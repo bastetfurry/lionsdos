@@ -632,7 +632,10 @@ RESEND:                                 ; then the queue, the buffer, a stack
 ; ---- the rest goes away -------------------------------------------------
         section tool follows=res
 
-main:   cld
+        %include "help.inc"
+main:
+        helpopt 'PRINT', ' [/D:device] [/B:size] [/Q:qsize] [/T] [file ...] [/C] [/P]'
+        cld
         mov     di, bss_start
         mov     cx, bss_end - bss_start
         xor     al, al
@@ -697,8 +700,6 @@ check:  mov     bx, tlist
         jne     .next
         mov     al, [si + 1]
         call    upper
-        cmp     al, '?'
-        je      help
         mov     di, plain
         call    .in
         je      .plain
@@ -820,11 +821,6 @@ tokfail:
         mov     si, m_crlf
         call    eputs
         mov     ax, 0x4C01
-        int     0x21
-
-help:   mov     si, m_help
-        call    puts
-        mov     ax, 0x4C00
         int     0x21
 
 ; ---- installing -----------------------------------------------------------------
@@ -1285,16 +1281,6 @@ m_indent:       db      '  ', 0
 m_now:          db      ' is currently being printed', 13, 10, 0
 m_queued:       db      ' is in queue', 13, 10, 0
 m_crlf:         db      13, 10, 0
-m_help: db      'Prints text files while other work goes on.', 13, 10, 13, 10
-        db      'PRINT [/D:device] [/B:size] [/U:ticks1] [/M:ticks2] [/S:ticks3]', 13, 10
-        db      '      [/Q:qsize] [/T] [[drive:][path]filename[ ...]] [/C] [/P]', 13, 10, 13, 10
-        db      '  /D:device  where to (PRN)       /B:size  the buffer, 512-16384 bytes', 13, 10
-        db      '  /Q:qsize   files in the queue, 4-32 (10)', 13, 10
-        db      '  /S:ticks3  a turn every so many ticks (8), /M:ticks2 at most so long (2)', 13, 10
-        db      '  /T  empties the queue', 13, 10
-        db      '  /C  takes the name before it and those after out of the queue,', 13, 10
-        db      '  /P  puts them in.', 13, 10, 13, 10
-        db      'PRINT alone shows the queue.', 13, 10, 0
 
         section .bss follows=tool nobits
 bss_start:

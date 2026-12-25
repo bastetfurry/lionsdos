@@ -178,7 +178,10 @@ bauds:  dw      1047
         db      '115200', 0
         dw      0
 
-main:   cld
+        %include "help.inc"
+main:
+        helpopt 'MODE', ' COMn | LPTn | CON | 40 | 80 | BW40 | BW80 | CO40 | CO80 | MONO [...]'
+        cld
         mov     di, bss_start
         mov     cx, bss_end - bss_start
         xor     ax, ax
@@ -329,15 +332,7 @@ switch: mov     di, si
         je      .bad
         or      byte [status], 1
         ret
-.bad:   cmp     al, '?'
-        jne     .no
-        lea     ax, [di + 2]
-        cmp     si, ax
-        jne     .no
-        mov     al, [si]
-        call    isend
-        je      help
-.no:    mov     si, di
+.bad:   mov     si, di
         mov     dx, m_badswitch
         jmp     failtok
 
@@ -1559,11 +1554,6 @@ stay:   push    cs
         int     0x21
         ret
 
-help:   mov     si, m_help
-        call    puts
-        mov     ax, 0x4C00
-        int     0x21
-
 ; ---- texts -----------------------------------------------------------------
 
 m_status:       db      'STATUS', 0
@@ -1589,16 +1579,6 @@ m_retry:        db      'Infinite retry on parallel printer time-out', 13, 10, 0
 m_noretry:      db      'No retry on parallel printer time-out', 13, 10, 0
 m_seeleft:      db      'Do you see the leftmost 0? (Y/N) ', 0
 m_seeright:     db      'Do you see the rightmost 9? (Y/N) ', 0
-m_help: db 'Sets up the ports, the screen and the keyboard.', 13, 10, 13, 10
-        db 'MODE COMn[:] baud[,parity[,data[,stop[,retry]]]]', 13, 10
-        db 'MODE COMn[:] BAUD=b [PARITY=p] [DATA=d] [STOP=s] [RETRY=r]', 13, 10
-        db 'MODE LPTn[:] [cols][,lines][,retry]  or COLS=c LINES=l RETRY=r', 13, 10
-        db 'MODE LPTn[:]=COMm[:]', 13, 10
-        db 'MODE 40|80|BW40|BW80|CO40|CO80|MONO[,R|L|lines][,T]', 13, 10
-        db 'MODE CON[:] [COLS=c] [LINES=l] [RATE=r DELAY=d]', 13, 10
-        db 'MODE [device] [/STATUS]', 13, 10, 13, 10
-        db '  baud 110 to 115200, parity N O E M S, data 5-8, stop 1 1.5 2', 13, 10
-        db '  retry N none, B or P wait, E error, R ready', 13, 10, 0
 
         section .bss follows=tool nobits
 bss_start:

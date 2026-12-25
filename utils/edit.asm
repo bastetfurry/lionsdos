@@ -26,7 +26,10 @@ D_ALL   equ     6
 A_TEXT  equ     0x07
 A_BAR   equ     0x70
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'EDIT', ' [file]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

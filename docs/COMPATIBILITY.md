@@ -377,7 +377,7 @@ MS-DOS.
 `CMDLITE.COM`, built from the same files, is the same but for what the table
 marks as Windows 2000's (`FOR /D /R /L /F`, `%~`) and the long names, which
 it does without as MS-DOS 5's does: with `LFN.KMD` loaded it sees the short
-names. It keeps our other extensions. 12636 bytes, against 17104; it starts
+names. It keeps our other extensions. 12932 bytes, against 17982; it starts
 in 1000 paragraphs (16 KB) where `COMMAND.COM` needs 1600. Its tests are
 `COMMAND.COM`'s side by side with MS-DOS 5 (`test_command`, the batch files).
 
@@ -396,7 +396,8 @@ in 1000 paragraphs (16 KB) where `COMMAND.COM` needs 1600. Its tests are
 | `LH`, `LOADHIGH` | **same** as MS-DOS 5's, tested side by side: the program runs with upper memory linked in and strategy 80h, so it and its environment go up there if they fit; both set back afterwards |
 | `EXECUTEWITH` | an **extension** of ours: `SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE;BAS,C:\QBASIC\QBASIC.EXE /RUN` runs `NAME` or `NAME.LUA` as `C:\DOS\LUA.EXE A:\FULL\PATH\NAME.LUA` and its arguments. The extensions are looked for after `.COM .EXE .BAT`, in each directory of `PATH` too, in any case; empty entries are skipped. A program found so is not itself run that way, so no entry can loop. A name with another extension, such as `X.BAS` without an entry, is no command, as in MS-DOS 5 (tested side by side) |
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X`. Lines are read through `DOSKEY` when it is there. **Different:** in `a | b`, when a's redirection fails, b and the deletion of the pipe file still run (two `File not found` more) |
-| `CHCP`, `TRUENAME`, `/?` on commands | missing |
+| `/?` | on every command and tool, as MS-DOS 5; the words are our own. The page comes from `HELP.DAT` (17 KB, an **extension**): for the shell's commands in the current directory or along `PATH`, for a tool next to it. Without it one line of what the command takes (`CMDLITE.COM`: that the file is missing). Where `/?` counts, tested side by side: anywhere on the line, for `ECHO FOR IF PATH PROMPT REM SET` only as the first word; for tools not between quotes, for `DEBUG DOSKEY LOADFIX` only as the first word. **Different:** a tool gives help even after a wrong argument, where MS-DOS 5's often stops at that first; `TREE /?` gives errorlevel 0 (MS-DOS 5: 1) |
+| `CHCP`, `TRUENAME` | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. Planned, an **extension** of ours: false for a drive without a usable file system, without asking |
 | A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |
 | Critical errors | **same** answers: `Abort, Retry, Ignore, Fail?`, Ignore only when DOS allows it. Worded more shortly: `Write protected`, `Not ready`, else `Disk error, drive B` (MS-DOS: `Data error reading drive B` and the like) |

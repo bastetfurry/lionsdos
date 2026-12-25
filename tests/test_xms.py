@@ -2,7 +2,7 @@
 """XMS.KMD, our extended memory module, against MS-DOS 5's HIMEM.SYS on the
 same machine. XMSTEST.COM (tests/progs/xmstest.asm) calls each function and
 prints what it returns."""
-import concurrent.futures, pathlib, sys, tempfile, unittest
+import concurrent.futures, pathlib, re, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_umb import B, HAVE, config_disk, run
 from vm import QEMU, VM, XT, XT_BIN
@@ -59,8 +59,10 @@ class Xms(unittest.TestCase):
         self.assertEqual(got[6].count("FC: no differences encountered"), 1, got[6])
         self.assertEqual(got[7].count("FC: no differences encountered"), 1, got[7])
         self.assertIn("    4096 bytes in 4 directories\n", got[9])
-        self.assertIn("    544768 bytes in 37 user files\n", got[9])
-        self.assertIn("       177 available allocation units on disk\n", got[9])
+        self.assertNotIn("lost", got[9])
+        used = int(re.search(r"(\d+) bytes in 37 user files\n", got[9])[1])
+        free = int(re.search(r"(\d+) bytes available on disk\n", got[9])[1])
+        self.assertEqual(4096 + used + free, 730112)
         return got[0]
 
     def test_buffers_hma(self):

@@ -15,7 +15,10 @@
         cpu     8086
         org     0x100
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'FORMAT', ' d: [/S] [/Q] [/V:label] [/F:size] [/U]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

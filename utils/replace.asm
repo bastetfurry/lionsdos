@@ -28,7 +28,10 @@ E_ATTR  equ     13                      ;   attributes,
 E_TIME  equ     14                      ;   time and date
 LISTEND equ     0xE000
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'REPLACE', ' source [target] [/A] [/P] [/R] [/S] [/W] [/U]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

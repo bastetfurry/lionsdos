@@ -18,7 +18,10 @@ A_A     equ     0x20
 MAXDEPTH equ    32
 DTA_size equ    43
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'ATTRIB', ' [+R|-R] [+A|-A] [+S|-S] [+H|-H] [[d:][path]name] [/S]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

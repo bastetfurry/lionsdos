@@ -14,12 +14,15 @@
 
 MAXL    equ     26
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'LSBLK', ''
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al
         rep     stosb
-        mov     si, 0x81                ; /? only
+        mov     si, 0x81                ; nothing (but /?)
 .arg:   lodsb
         cmp     al, ' '
         je      .arg
@@ -27,15 +30,7 @@ start:  cld
         je      .arg
         cmp     al, 13
         je      .mem
-        cmp     al, '/'
-        jne     .usage
-        cmp     byte [si], '?'
-        jne     .usage
-        mov     si, m_help
-        call    puts
-        mov     ax, 0x4C00
-        int     0x21
-.usage: mov     si, m_usage
+        mov     si, m_usage
         call    puts
         mov     ax, 0x4C01
         int     0x21
@@ -417,11 +412,6 @@ m_usage:
         db      'LSBLK takes no parameters', 13, 10, 0
 m_memory:
         db      'Insufficient memory', 13, 10, 0
-m_help: db      'Lists the disks: diskette drives, hard disks and their partitions,', 13, 10
-        db      'CD-ROM drives, with their drive letters.', 13, 10, 13, 10
-        db      'LSBLK', 13, 10, 13, 10
-        db      'DISKCOPY takes the numbers: #2 the whole disk #2, #2:1 its', 13, 10
-        db      'partition 1 (5 on: the logical drives in its extended partition).', 13, 10, 0
 
         section .bss
 bss:

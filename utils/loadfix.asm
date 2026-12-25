@@ -11,7 +11,10 @@
         cpu     8086
         org     0x100
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'LOADFIX', ' [drive:][path]program [arguments]', 1
+        cld
         mov     sp, stack_top
         mov     si, 0x81
 .blank: lodsb
@@ -29,15 +32,7 @@ start:  cld
         int     0x21
         mov     ax, 0x4C01
         int     0x21
-.some:  cmp     word [si], '/?'
-        jne     .keep
-        mov     al, [si + 2]
-        cmp     al, ' '
-        je      help
-        cmp     al, 13
-        je      help
-
-.keep:  push    si
+.some:  push    si
         mov     bx, cs                  ; our block ends at 64 KB
         mov     ax, 0x1000
         sub     ax, bx
@@ -144,14 +139,6 @@ start:  cld
         mov     ax, 0x4C01
         int     0x21
 
-help:   mov     dx, m_help
-        mov     cx, m_help_len
-        mov     bx, 1
-        mov     ah, 0x40
-        int     0x21
-        mov     ax, 0x4C00
-        int     0x21
-
 block:  dw      0                       ; our environment
         dw      tail, 0
         dw      0x5C, 0
@@ -162,10 +149,6 @@ m_noname:       db      'Error: No program name given', 13, 10
 m_noname_len    equ     $ - m_noname
 m_noshell:      db      'Cannot start COMMAND.COM', 13, 10
 m_noshell_len   equ     $ - m_noshell
-m_help: db      'Runs a program above the first 64 KB of memory.', 13, 10, 13, 10
-        db      'LOADFIX [drive:][path]program [arguments]', 13, 10, 13, 10
-        db      'For programs that say "Packed file corrupt" when loaded lower.', 13, 10
-m_help_len      equ     $ - m_help
 
         absolute $
 prog:   resw    1

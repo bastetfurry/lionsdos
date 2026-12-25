@@ -11,7 +11,10 @@
 
 %define LINEMAX 12                      ; 11 characters and the Enter
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'LABEL', ' [d:][name]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

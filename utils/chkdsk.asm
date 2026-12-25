@@ -35,7 +35,10 @@ T_PATHLEN equ   68
 T_need  equ     T_path + T_PATHLEN      ; and the clusters its size needs
 T_size  equ     T_need + 2
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'CHKDSK', ' [d:] [/F] [/V]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

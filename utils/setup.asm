@@ -17,7 +17,10 @@
 
 BUFSIZE equ     0x4000                  ; for copying
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'SETUP', ''
+        cld
         mov     sp, stack_top
         mov     di, bss                 ; (DOS leaves it as it is)
         mov     cx, bss_end - bss

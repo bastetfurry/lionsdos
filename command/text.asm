@@ -1,6 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; Words, messages and the table of commands.
 w_for:          db 'FOR', 0
+w_command:      db 'COMMAND', 0
 w_in:           db 'IN', 0
 w_do:           db 'DO', 0
 %ifndef LITE
@@ -115,19 +116,11 @@ commands:
         command 'RD', cmd_rd
         command 'RMDIR', cmd_rd
 files_end:                              ; those before take file names
-        command 'IF', cmd_if
         command 'GOTO', cmd_goto
         command 'CALL', cmd_call
-        command 'FOR', cmd_for
         command 'SHIFT', cmd_shift
-w_echo:                                 ; (its name, for the dispatcher)
-        command 'ECHO', cmd_echo
         command 'PAUSE', cmd_pause
-        command 'REM', cmd_rem
         command 'CLS', cmd_cls
-        command 'SET', cmd_set
-        command 'PATH', cmd_path
-        command 'PROMPT', cmd_prompt
         command 'VER', cmd_ver
         command 'VOL', cmd_vol
         command 'DATE', cmd_date
@@ -138,4 +131,13 @@ w_echo:                                 ; (its name, for the dispatcher)
         command 'LH', cmd_lh
         command 'LOADHIGH', cmd_lh
         command 'EXIT', cmd_exit
+own_args:                               ; those behind it: /? only as the first word
+        command 'IF', cmd_if
+        command 'FOR', cmd_for
+        command 'REM', cmd_rem
+        command 'SET', cmd_set
+        command 'PATH', cmd_path
+        command 'PROMPT', cmd_prompt
+w_echo:                                 ; (its name, for the dispatcher)
+        command 'ECHO', cmd_echo
         db 0

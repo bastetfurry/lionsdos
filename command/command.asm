@@ -413,6 +413,7 @@ t_begin:
 %endif
         %include "files.asm"
         %include "util.asm"
+        %include "help.asm"
         %include "text.asm"
         align   2, db 0
 t_end:

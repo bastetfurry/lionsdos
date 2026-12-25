@@ -14,7 +14,10 @@
 MAXDEPTH equ    32
 DTASIZE  equ    43
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'TREE', ' [d:][path] [/F] [/A]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

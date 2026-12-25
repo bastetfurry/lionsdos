@@ -16,7 +16,10 @@ NORMAL  equ     0x07
 REVERSE equ     0x70
 MAXPAT  equ     40
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'LESS', ' [file]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

@@ -30,7 +30,10 @@ D_WILD  equ     2                       ;   names like *.BAK
 DEPTH   equ     32
 OUTSIZE equ     256
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'XCOPY', ' source [target] [/A | /M] [/D:date] [/P] [/S [/E]] [/V] [/W]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

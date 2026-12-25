@@ -1000,7 +1000,10 @@ BUF:                                    ; the buffer: /BUFSIZE bytes
 ; ---- the rest goes away -------------------------------------------------
         section tool follows=res
 
-main:   cld
+        %include "help.inc"
+main:
+        helpopt 'DOSKEY', ' [/BUFSIZE=n] [/MACROS] [/HISTORY] [/INSERT | /OVERSTRIKE] [name=text]', 1
+        cld
         mov     di, bss_start
         mov     cx, bss_end - bss_start
         xor     al, al
@@ -1124,8 +1127,6 @@ parse:  mov     si, 0x81
 .ret:   ret
 .switch:
         inc     si
-        cmp     byte [si], '?'
-        je      help
         mov     bx, switches
 .try:   cmp     byte [bx], 0
         je      .bad
@@ -1430,28 +1431,12 @@ t_dropline:                             ; (DS = ES = the resident part)
         pop     cx
         ret
 
-help:   mov     si, m_help
-        call    t_puts
-        mov     ax, 0x4C00
-        int     0x21
-
 m_crlf:         db      13, 10, 0
 m_installed:    db      'DOSKey installed.', 13, 10, 0
 m_nobufsize:    db      'Cannot change BUFSIZE.', 13, 10, 0
 m_badmacro:     db      'Invalid macro definition.', 13, 10, 0
 m_nomacro:      db      'Insufficient memory to store macro.', 13, 10, 0
 m_nomem:        db      'Not enough memory.', 13, 10, 0
-m_help: db      'Edits command lines, keeps them and runs macros.', 13, 10, 13, 10
-        db      'DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS] [/HISTORY]', 13, 10
-        db      '       [/INSERT | /OVERSTRIKE] [name=[text]]', 13, 10, 13, 10
-        db      '  /BUFSIZE=size  for history and macros (512 bytes)', 13, 10
-        db      '  name=text      a macro: $1-$9 its words, $* all, $T the next', 13, 10
-        db      '                 command, $G > $L < $B | $$ $; name= removes it', 13, 10, 13, 10
-        db      'Up, Down, PgUp, PgDn: the lines before; F7 shows them, Alt+F7 clears', 13, 10
-        db      'them; F8 searches; F9 picks one by number; Esc clears the line;', 13, 10
-        db      'Ins: insert or overstrike; Alt+F10 clears the macros;', 13, 10
-        db      'Tab completes a file name, again for the next one.', 13, 10, 0
-
 
         section .bss follows=tool nobits
 bss_start:

@@ -63,7 +63,14 @@ D_SIZE  equ     6
 %define SWITCH2 'V'
 %endif
 
-start:  cld
+        %include "help.inc"
+start:
+%ifdef COMP
+        helpopt 'DISKCOMP', ' [drive1: | file [drive2: | file]] [/1] [/8]'
+%else
+        helpopt 'DISKCOPY', ' [drive1: | file [drive2: | file]] [/1] [/V]'
+%endif
+        cld
         mov     sp, stack_top
         mov     di, bss
         mov     cx, bss_end - bss

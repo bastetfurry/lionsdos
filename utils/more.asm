@@ -13,7 +13,10 @@
 INSIZE  equ     4096
 OUTSIZE equ     512
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'MORE', ' < file'
+        cld
         mov     di, bss
         mov     cx, outbuf - bss
         xor     al, al

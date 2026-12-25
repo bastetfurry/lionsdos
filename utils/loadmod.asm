@@ -19,7 +19,10 @@
 
 IMAGE   equ     (stack_top - $$ + 0x100 + 15) / 16      ; paragraphs
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'LOADMOD', ' [file[.KMD] [arguments] | /U name]'
+        cld
         mov     sp, stack_top
         mov     bx, IMAGE
         mov     ah, 0x4A                ; give back what we do not need

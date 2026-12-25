@@ -25,7 +25,7 @@ system keeps its own defaults (DR DOS has 15 buffers).
 | 528 | COMMAND's environment | 512 bytes, `/E:` changes it |
 | 336 | COMMAND's batch data | only while a batch file runs, such as `AUTOEXEC.BAT` |
 | the rest | free for programs | |
-| 13120 | COMMAND, transient part | at the very top, not owned: a program may use this memory. A checksum notices that, and COMMAND loads it again from `COMSPEC` |
+| 23440 | COMMAND, transient part | at the very top, not owned: a program may use this memory. A checksum notices that, and COMMAND loads it again from `COMSPEC` |
 
 ## How much a program gets
 

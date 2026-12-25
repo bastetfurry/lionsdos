@@ -22,7 +22,10 @@ L_start equ     4                       ;   first sector
 L_size  equ     8                       ;   sectors
 L_type  equ     12
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'FDISK', ' [n] [/ALL]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

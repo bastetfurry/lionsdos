@@ -240,7 +240,17 @@ startup:
         cmp     al, 'P'
         jne     .notp
         or      byte [es:r_flags], F_PERM
-.notp:  cmp     al, 'C'
+.notp:  cmp     al, '?'
+        jne     .notq
+        or      byte [es:r_flags], F_ONCE
+        push    cs
+        pop     es
+        mov     si, w_command
+        mov     di, word11
+        call    strcpy
+        mov     ax, startup
+        jmp     helpfor
+.notq:  cmp     al, 'C'
         jne     .next
         or      byte [es:r_flags], F_ONCE
         push    cs
@@ -460,6 +470,9 @@ execute:
         mov     di, w_for               ; takes the rest of the line as it is
         call    isword
         jne     .notfor
+        call    skipblank
+        cmp     word [si], '/?'         ; (that one is for the dispatcher)
+        je      .notfor
         jmp     cmd_for
 .notfor:
         mov     si, bx
@@ -566,6 +579,11 @@ dispatch:
 .found: cmp     byte [di], 0
         lea     di, [di + 1]
         jne     .found
+        call    wantshelp               ; "/?"
+        jne     .run
+        mov     ax, [di]
+        jmp     helpfor
+.run:
         cmp     di, files_end           ; the drives they name must exist,
         jb      .files                  ; as MS-DOS checks first
         cmp     word [di], cmd_vol
@@ -722,25 +740,9 @@ resolve:
         mov     di, e_path
         call    getenv                  ; ES:DI = value of PATH
         jc      .fail
-.dir:   mov     si, path1               ; next directory to path1
-.char:  mov     al, [es:di]
-        or      al, al
-        jz      .dirend
-        inc     di
-        cmp     al, ';'
-        je      .dirend
-        mov     [si], al
-        inc     si
-        cmp     si, path1 + 70
-        jb      .char
-.dirend:
-        mov     byte [si], 0
-        cmp     si, path1
-        je      .nodir
-        cmp     byte [si - 1], '\'
-        je      .slash
-        mov     word [si], '\'
-.slash: push    es
+.dir:   call    nextdir
+        jz      .nodir
+        push    es
         push    di
         push    cs
         pop     es
@@ -864,6 +866,29 @@ resolve:
         pop     di
         jc      .wnext
         ret
+
+; The next directory of the list at ES:DI (PATH's) to path1, with its
+; backslash. ZF if it is an empty one.
+nextdir:
+        mov     si, path1
+.char:  mov     al, [es:di]
+        or      al, al
+        jz      .end
+        inc     di
+        cmp     al, ';'
+        je      .end
+        mov     [si], al
+        inc     si
+        cmp     si, path1 + 70
+        jb      .char
+.end:   mov     byte [si], 0
+        cmp     si, path1
+        je      .ret
+        cmp     byte [si - 1], '\'
+        je      .some
+        mov     word [si], '\'
+.some:  or      si, si
+.ret:   ret
 
 ; EXECUTEWITH=EXT,PROGRAM [ARGS];EXT,... (an extension of ours): the next
 ; entry from [withpos], 0 for the first. Its extension to withext, where

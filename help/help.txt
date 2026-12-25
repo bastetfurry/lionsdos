@@ -1,0 +1,579 @@
+# The quick help: what /? prints, HELP.DAT (tools/mkhelp.py).
+# "@NAME ..." begins the page of these commands; at most 23 lines of 79
+# characters each. Our own words, not Microsoft's. Lines with # are left out.
+@APPEND
+Looks for files also in other directories.
+
+APPEND [d:]path[;...] [/X[:ON|:OFF]] [/PATH:ON|/PATH:OFF] [/E]
+APPEND ;
+
+  path       where to look when a file is not found
+  /X:ON      also when looking for files and running programs
+  /PATH:OFF  only for names without a drive or directory
+  /E         the list in the environment variable APPEND; only the first time
+
+APPEND ; empties the list, APPEND alone shows it.
+@ASSIGN
+Lets one drive letter mean another.
+
+ASSIGN [x=y [...]]
+ASSIGN /STATUS
+
+  x=y      x: means y: from now on; x=x undoes it
+  /STATUS  lists what is assigned
+
+ASSIGN alone undoes them all.
+@ATTRIB
+Shows or changes the attributes of files.
+
+ATTRIB [+R|-R] [+A|-A] [+S|-S] [+H|-H] [[d:][path]name] [/S]
+
+  +  sets an attribute, -  clears it
+  R  read-only    A  archive: changed since the last backup
+  S  system       H  hidden
+  /S the files in the directories below, too
+
+A hidden or system file is only changed if that attribute is changed as well:
+ATTRIB -H -R FILE.
+@BREAK
+Shows or sets whether DOS looks for Ctrl+C more often.
+
+BREAK [ON | OFF]
+
+LionsDOS keeps the setting, but it changes nothing.
+@CALL
+Runs a batch file from another one, and comes back.
+
+CALL [d:][path]name [arguments]
+
+Without CALL the first batch file would end there.
+@CD CHDIR
+Shows or changes the current directory.
+
+CD [d:][path]
+CD ..
+
+  ..  the directory above this one
+  d:  alone: shows the current directory of that drive
+
+Each drive has one of its own. CD does not change the drive: type D: for that.
+@CHKDSK
+Checks the file system of a disk, and repairs it.
+
+CHKDSK [d:] [/F] [/V]
+
+  /F  repairs what is wrong; without it nothing is written
+  /V  names every file on the disk
+
+Lost clusters become files FILEnnnn.CHK in the root directory, or are freed.
+Do not use /F while other programs have files open.
+@CLS
+Clears the screen.
+
+CLS
+@COMMAND
+Starts another command interpreter; EXIT leaves it.
+
+COMMAND [/E:bytes] [/P] [/C command]
+
+  /E:bytes    room for the environment
+  /P          stays for good, and runs AUTOEXEC.BAT (for SHELL= in CONFIG.SYS)
+  /C command  runs that one command and ends, with its errorlevel
+@COMP
+Compares files byte by byte.
+
+COMP [file1] [file2] [/D] [/A] [/L] [/N=n] [/C]
+
+  /D    shows differences in decimal, not hexadecimal
+  /A    shows them as characters
+  /L    line numbers in place of offsets
+  /N=n  only the first n lines
+  /C    capital and small letters are alike
+
+COMP asks for what is missing. file1 may have wildcards, file2 may be a
+directory. It stops after 10 differences.
+@COPY
+Copies files, or joins several into one.
+
+COPY [/A | /B] source [+ source ...] [target] [/A | /B] [/V]
+
+  source  what to copy; wildcards are allowed
+  target  a file or a directory; the current one if there is none
+  /A      text: up to the first Ctrl+Z
+  /B      binary: all of it
+  /V      accepted, and does nothing
+
+COPY A.TXT+B.TXT C.TXT puts one behind the other. Devices work too:
+COPY FILE.TXT PRN prints, COPY CON FILE.TXT takes what you type up to Ctrl+Z.
+A file that is there already is replaced without a question.
+@CTTY
+Makes another device the console.
+
+CTTY device
+
+  device  COM1 or AUX, for instance; CON is the PC's own screen and keyboard
+
+Set the port up first: MODE COM1:9600,N,8,1.
+@DATE
+Shows the date and sets it.
+
+DATE [mm-dd-yy]
+
+Without a date it asks for one; Enter keeps what it is.
+@DEBUG
+Looks at and changes memory, disks and programs, and runs programs step by
+step.
+
+DEBUG [[drive:][path]filename [arguments]]
+
+  filename   the program or file to load
+  arguments  what the program gets on its command line
+
+At the - prompt, ? lists the commands.
+@DEL ERASE
+Deletes files.
+
+DEL [d:][path]name
+
+  name  a file; wildcards are allowed. A directory: all files in it
+
+Asks only before all files of a directory go. Read-only files stay. RD removes
+a directory.
+@DIR
+Lists the files and directories in a directory.
+
+DIR [d:][path][name] [/P] [/W] [/B] [/S] [/A[[:]attributes]]
+
+  /P  waits after each screen
+  /W  names only, five in a row
+  /B  bare: names only, nothing else
+  /S  the directories below, too
+  /A  hidden and system files, too; or only those with these attributes:
+      D  directories    R  read-only    H  hidden
+      S  system         A  archive      -  without the next one (/A-D)
+@DISKCOMP
+Compares two diskettes, or a diskette with an image file.
+
+DISKCOMP [drive1: | file [drive2: | file]] [/1] [/8]
+
+  /1  only the first side
+  /8  only 8 sectors of each track
+
+With one drive it asks for the diskettes in turn.
+Errorlevel 0: the same, 1: they differ, 3: could not compare.
+@DISKCOPY
+Copies a whole diskette, a hard disk, a partition or a CD.
+
+DISKCOPY [drive1: | file [drive2: | file]] [/1] [/V]
+DISKCOPY #n | #n:p | d: file
+DISKCOPY file #n | #n:p | d:
+
+  /1    only the first side of a diskette
+  /V    checks what was written
+  file  an image file in place of a disk, to it or from it
+  #n    a disk by its number, #n:p its partition p; LSBLK lists them
+
+Everything on the target is lost. DISKCOPY A: GAME.IMG keeps a diskette as a
+file, DISKCOPY GAME.IMG A: writes it back.
+@DOSKEY
+Edits command lines, keeps them and runs macros.
+
+DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS] [/HISTORY]
+       [/INSERT | /OVERSTRIKE] [name=[text]]
+
+  /REINSTALL     loads it once more
+  /BUFSIZE=size  for history and macros (512 bytes)
+  /MACROS        lists the macros, /HISTORY the lines kept
+  name=text      a macro: $1-$9 its words, $* all, $T the next command,
+                 $G > $L < $B | $$ $; name= removes it
+
+Up, Down, PgUp, PgDn: the lines before; F7 shows them, Alt+F7 clears them;
+F8 searches; F9 picks one by number; Esc clears the line; Ins: insert or
+overstrike; Alt+F10 clears the macros; Tab completes a file name, again for
+the next one.
+@ECHO
+Prints a line, or turns on or off that commands are shown.
+
+ECHO [ON | OFF]
+ECHO text
+ECHO.
+
+  ON OFF  whether the lines of a batch file are shown as they run
+  ECHO.   prints an empty line
+
+A line of a batch file that begins with @ is not shown in any case.
+@EDIT
+A small text editor, in the manner of nano.
+
+EDIT [file]
+
+  ^G  F1  help                 ^O  F3   write the file
+  ^X  F2  leave                ^W  F6   search
+  ^K  F9  cut the line         ^U  F10  paste it
+
+^G is Ctrl+G. Files of up to 64 KB.
+@EXE2BIN
+Makes a memory image of an .EXE file: a .COM file, or a binary image for a
+fixed segment.
+
+EXE2BIN [drive:][path]input [[drive:][path]output]
+
+  input   the .EXE file (.EXE when no extension is given)
+  output  the file to write; its name: the input's, .BIN
+
+A program that starts at 0000:0100 becomes a .COM file; one that starts at
+0000:0000 an image, its relocations made for the segment asked for. Neither
+may have a stack segment of its own.
+@EXIT
+Leaves a command interpreter that was started with COMMAND.
+
+EXIT
+@FC
+Compares two files and shows the lines that differ.
+
+FC [/A] [/C] [/L] [/LBn] [/N] [/T] [/W] [/nnnn] file1 file2
+FC /B file1 file2
+
+  /A     only the first and last line of each difference
+  /B     binary, byte by byte (.EXE .COM .SYS .OBJ .LIB .BIN always)
+  /C     capital and small letters are alike
+  /L     as text
+  /LBn   gives up when the files are more than n lines apart (100)
+  /N     line numbers
+  /T     leaves tabs as they are
+  /W     any number of blanks and tabs is alike
+  /nnnn  lines that must match again after a difference (2)
+@FDISK
+Shows and changes the partitions of a hard disk.
+
+FDISK [n] [/ALL]
+
+  n     the hard disk, 1 = the first
+  /ALL  makes all of an empty disk one partition, without questions
+
+At its prompt: p shows them, n makes one, d deletes one, t changes its type,
+a the one to start from, o an empty table, m the list of commands, q leaves.
+Nothing is written before w. Then FORMAT the new drive.
+@FIND
+Shows the lines of files that contain a text.
+
+FIND [/V] [/C] [/N] [/I] "text" [[d:][path]file ...]
+
+  /V  the lines without it
+  /C  only how many there are
+  /N  with line numbers
+  /I  capital and small letters are alike
+
+Without a file it reads what is piped into it: DIR | FIND "<DIR>".
+@FOR
+Runs a command for each of several files or words.
+
+FOR %x IN (set) DO command
+FOR /D %x IN (set) DO command           directories
+FOR /R [path] %x IN (set) DO command    in all directories below path
+FOR /L %x IN (start,step,end) DO ...    numbers
+FOR /F ["options"] %x IN (file) DO ...  the lines of a file, of a "text" or
+                                        of what a 'command' prints
+  %x       any letter; in a batch file %%x
+  options  eol=c skip=n delims=xxx tokens=1,2-4,* usebackq
+  /S       short names where there are long ones
+
+%~x takes quotes away; with letters before the x: f full path, d drive, p path,
+n name, x extension, s short, a attributes, t date and time, z size.
+CMDLITE.COM has only the first form. FOR %x IN (*.TXT) DO TYPE %x
+@FORMAT
+Makes a disk ready for use. Everything on it is lost.
+
+FORMAT d: [/S] [/Q] [/V:label] [/F:size] [/U]
+
+  /S        puts LionsDOS on it, to start from
+  /Q        quick: does not check the disk for bad places
+  /V:label  its name, without asking
+  /F:size   diskettes: 160 180 320 360 720 1200 1440 (KB)
+  /U        accepted; there is no UNFORMAT
+@GOTO
+Goes on at another line of a batch file.
+
+GOTO label
+
+  label  a line that begins with a colon and this word, :END for instance
+@IF
+Runs a command only if something is so.
+
+IF [NOT] EXIST file command
+IF [NOT] DIREXIST directory command
+IF [NOT] ERRORLEVEL n command
+IF [NOT] text1==text2 command
+
+  NOT           if it is not so
+  ERRORLEVEL n  the last program ended with n or more
+  ==            capital and small letters differ
+@JOIN
+Shows a drive as a directory on another one.
+
+JOIN [d: [d:]path]
+JOIN d: /D
+
+  d:    the drive, which then is no drive of its own
+  path  an empty directory to see it in, made if needed; not a root
+  /D    makes it a drive again
+
+JOIN alone lists them.
+@KEYB
+Sets the keyboard layout.
+
+KEYB [xx[,[yyy][,[drive:][path]filename]]] [/E] [/ID:nnn]
+
+  xx        the layout: US, UK, GR (German) or FR (French)
+  yyy       the code page: 437 or 850
+  filename  the layouts, KEYBOARD.SYS (next to KEYB.COM)
+  /E /ID    taken, not needed
+
+Alone, KEYB tells the layout in use. AltGr (or Ctrl+Alt) gives the third
+character of a key; Ctrl+Alt+F1 switches to US, Ctrl+Alt+F2 back.
+@LABEL
+Sets, changes or deletes the name of a disk.
+
+LABEL [d:][name]
+
+  name  up to 11 characters
+
+Without a name it shows the old one and asks; an empty answer deletes it.
+@LESS
+Looks through a text, up and down.
+
+LESS file
+command | LESS
+
+  arrows, PgUp, PgDn, Home, End  move
+  /  ?                           search forward, back; n and N again
+  h                              help
+  q                              leave
+@LH LOADHIGH
+Runs a program in upper memory, if there is room.
+
+LH [d:][path]program [arguments]
+
+For programs that stay in memory. It needs DOS=UMB in CONFIG.SYS and a driver
+that has upper memory, such as EMM386.KMD; without it the program is run as
+always.
+@LOADFIX
+Runs a program above the first 64 KB of memory.
+
+LOADFIX [drive:][path]program [arguments]
+
+For programs that say "Packed file corrupt" when loaded lower.
+@LOADMOD
+Loads, lists and unloads kernel modules.
+
+LOADMOD file[.KMD] [arguments]
+LOADMOD
+LOADMOD /U name
+
+  /U  takes a module out again, if it can go
+
+Alone it lists the modules. In CONFIG.SYS it is MODULE=file.
+@LSBLK
+Lists the disks: diskette drives, hard disks and their partitions, CD-ROM
+drives, with their drive letters.
+
+LSBLK
+
+DISKCOPY takes the numbers: #2 the whole disk #2, #2:1 its partition 1 (5 on:
+the logical drives in its extended partition).
+@LUA
+Runs scripts in the Lua language.
+
+LUA [options] [script [arguments]]
+
+  -e text  runs this text
+  -i       goes on at a prompt after the script
+  -v       the version
+
+Alone it takes Lua line by line; os.exit() leaves.
+@MD MKDIR
+Makes a directory.
+
+MD [d:]path
+@MEM
+Shows how much memory there is, and what is in it.
+
+MEM [/V]
+
+  /V  every program and driver, and what the settings of CONFIG.SYS cost
+@MODE
+Sets up the ports, the screen and the keyboard.
+
+MODE COMn[:] baud[,parity[,data[,stop[,retry]]]]
+MODE COMn[:] BAUD=b [PARITY=p] [DATA=d] [STOP=s] [RETRY=r]
+MODE LPTn[:] [cols][,lines][,retry]  or COLS=c LINES=l RETRY=r
+MODE LPTn[:]=COMm[:]
+MODE 40|80|BW40|BW80|CO40|CO80|MONO[,R|L|lines][,T]
+MODE CON[:] [COLS=c] [LINES=l] [RATE=r DELAY=d]
+MODE [device] [/STATUS]
+
+  baud 110 to 115200, parity N O E M S, data 5-8, stop 1 1.5 2
+  retry N none, B or P wait, E error, R ready
+@MORE
+Shows a text a screen at a time; any key goes on.
+
+MORE < file
+command | MORE
+@PATH
+Shows or sets where programs are looked for.
+
+PATH [[d:]directory[;...]]
+PATH ;
+
+  ;  alone: only in the current directory
+@PAUSE
+Waits for a key in a batch file.
+
+PAUSE
+@PRINT
+Prints text files while other work goes on.
+
+PRINT [/D:device] [/B:size] [/U:ticks1] [/M:ticks2] [/S:ticks3]
+      [/Q:qsize] [/T] [[drive:][path]filename[ ...]] [/C] [/P]
+
+  /D:device  where to (PRN)
+  /B:size    the buffer, 512-16384 bytes
+  /Q:qsize   files in the queue, 4-32 (10)
+  /S:ticks3  a turn every so many ticks (8), /M:ticks2 at most so long (2)
+  /U:ticks1  accepted, and does nothing
+  /T         empties the queue
+  /C         takes the name before it and those after out of the queue,
+  /P         puts them in
+
+PRINT alone shows the queue. The switches /D to /Q only the first time.
+@PROMPT
+Changes the prompt.
+
+PROMPT [text]
+
+  $P  drive and directory    $G  >    $N  the drive
+  $D  the date               $L  <    $T  the time
+  $V  the version            $B  |    $_  a new line
+  $H  deletes a character    $Q  =    $E  Esc, for ANSI.SYS
+  $$  $
+
+PROMPT alone goes back to the first one. $P$G is the usual one.
+@RD RMDIR
+Removes an empty directory.
+
+RD [d:]path
+@REM
+A remark in a batch file or CONFIG.SYS; it does nothing.
+
+REM [text]
+@REN RENAME
+Gives files another name.
+
+REN [d:][path]old new
+
+  new  without drive and path; REN *.TXT *.BAK renames them all
+@REPLACE
+Replaces files in a directory with newer or other ones of the same name.
+
+REPLACE source [target] [/A] [/P] [/R] [/W]
+REPLACE source [target] [/P] [/R] [/S] [/W] [/U]
+
+  /A  adds the files the target lacks, and replaces none
+  /P  asks for each file
+  /R  read-only files, too
+  /S  in the directories below the target, too
+  /U  only files that are older than the source
+  /W  waits for a key first, to change diskettes
+@SET
+Shows, sets or removes variables of the environment.
+
+SET [name=[text]]
+
+  name=  alone removes it
+
+SET alone shows them all. A batch file reads one as %NAME%.
+SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE runs .LUA files by their name.
+@SETUP
+Puts LionsDOS on the first hard disk.
+
+SETUP
+
+Start it from the LionsDOS diskette. It asks before it changes anything.
+@SHIFT
+Moves the arguments of a batch file: %1 becomes %0, %2 becomes %1.
+
+SHIFT
+
+So a batch file can take more than nine.
+@SORT
+Sorts lines.
+
+SORT [/R] [/+n] < file
+command | SORT [/R] [/+n]
+
+  /R   the other way round
+  /+n  by what begins at column n
+@SUBST
+Shows a directory as a drive of its own.
+
+SUBST [d: [d:]path]
+SUBST d: /D
+
+  d:    the new drive
+  path  the directory it shows
+  /D    takes the drive away again
+
+SUBST alone lists them.
+@SYS
+Makes a formatted disk start LionsDOS.
+
+SYS d:
+
+The files on the disk stay.
+@TIME
+Shows the time and sets it.
+
+TIME [hh:mm[:ss]]
+
+Without a time it asks for one; Enter keeps what it is.
+@TREE
+Shows the directories of a disk as a tree.
+
+TREE [d:][path] [/F] [/A]
+
+  /F  the files, too
+  /A  draws with plain characters, for printers
+@TYPE
+Shows a text file.
+
+TYPE [d:][path]name
+
+TYPE NAME | MORE stops after each screen.
+@VER
+Shows the version of LionsDOS.
+
+VER
+@VERIFY
+Shows or sets whether DOS checks what it writes.
+
+VERIFY [ON | OFF]
+
+LionsDOS keeps the setting, but it changes nothing.
+@VOL
+Shows the name and serial number of a disk.
+
+VOL [d:]
+@XCOPY
+Copies files and directory trees.
+
+XCOPY source [target] [/A | /M] [/D:date] [/P] [/S [/E]] [/V] [/W]
+
+  /A       only files with the archive attribute
+  /M       the same, and takes the attribute away
+  /D:date  only files changed on that day or later
+  /P       asks for each file
+  /S       the directories below, too; /E empty ones as well
+  /V       checks what was written
+  /W       waits for a key first
+
+Hidden and system files are left out.

@@ -20,7 +20,10 @@ O_L     equ     8
 CHUNK   equ     16384
 OUTSIZE equ     128
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'COMP', ' [file1] [file2] [/D] [/A] [/L] [/N=n] [/C]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

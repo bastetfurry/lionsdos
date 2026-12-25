@@ -22,7 +22,10 @@ OPT_C   equ     2
 OPT_N   equ     4
 OPT_I   equ     8
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'FIND', ' [/V] [/C] [/N] [/I] "text" [[d:][path]file ...]'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

@@ -17,7 +17,10 @@ OUTSIZE equ     4096
 MAXLINE equ     65520
 MAXLINES equ    32767
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'SORT', ' [/R] [/+n] < file'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

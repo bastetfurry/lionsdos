@@ -22,7 +22,9 @@ TABLE_MAX       equ     400             ; (tools/keyboard.py)
 KEYS            equ     53
 
 ; ---- the rest ---------------------------------------------------------------
+        %include "help.inc"
 install:
+        helpopt 'KEYB', ' [xx[,[yyy][,[drive:][path]filename]]] [/E] [/ID:nnn]'
         cld
         mov     di, code                ; the variables: 0
         mov     cx, fbuf - code
@@ -33,10 +35,7 @@ install:
         cmp     al, 13
         jne     .args
         jmp     status
-.args:  cmp     word [si], '/?'
-        jne     .code
-        jmp     help
-.code:  cmp     al, '/'
+.args:  cmp     al, '/'
         je      .switch
         mov     di, code                ; xx
         mov     bx, code + 78
@@ -206,9 +205,6 @@ status: mov     ax, 0xAD80
         xor     al, al
         jmp     quit
 
-help:   mov     dx, m_help
-        call    print
-        xor     al, al
 quit:   mov     ah, 0x4C
         int     0x21
 
@@ -387,14 +383,6 @@ m_none:         db      'KEYB has not been installed', 13, 10, 0
 m_current:      db      'Current keyboard code: ', 0
 m_page2:        db      '  code page: ', 0
 m_con:          db      'Active code page not available from CON device', 13, 10, 0
-m_help: db      'Sets the keyboard layout.', 13, 10, 13, 10
-        db      'KEYB [xx[,[yyy][,[drive:][path]filename]]] [/E] [/ID:nnn]', 13, 10, 13, 10
-        db      '  xx        the layout: US, UK, GR (German) or FR (French)', 13, 10
-        db      '  yyy       the code page: 437 or 850', 13, 10
-        db      '  filename  the layouts, KEYBOARD.SYS (next to KEYB.COM)', 13, 10
-        db      '  /E /ID    taken, not needed', 13, 10, 13, 10
-        db      'Alone, KEYB tells the layout in use. AltGr (or Ctrl+Alt) gives the', 13, 10
-        db      'third character of a key; Ctrl+Alt+F1 switches to US, Ctrl+Alt+F2 back.', 13, 10, 0
 
 ; ours, resident: the code down into the PSP, the table, the vectors.
 ; (Last: the code from here on is above where all of it goes.)

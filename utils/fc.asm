@@ -49,7 +49,10 @@ F_BUF   equ     18
 F_EOF   equ     20
 F_SIZE  equ     22
 
-start:  cld
+        %include "help.inc"
+start:
+        helpopt 'FC', ' [/A] [/B] [/C] [/L] [/LBn] [/N] [/T] [/W] [/nnnn] file1 file2'
+        cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al

@@ -256,31 +256,22 @@ TODO, tests: `DIR /S /P` is not compared with MS-DOS 5 (where its pages
 break); PRINT's tests fail now and then when the whole suite loads the
 machine (timing), never alone.
 
-TODO: `/?`, in three steps (MS-DOS 5 has `/?` on all its commands; ours
-have none):
+`/?`, on every command, as in MS-DOS 5:
 
-- Without anything else, `/?` on a built-in command prints one line of what
-  it takes, from COMMAND.COM itself, as a reminder: `DIR [path] /W /P /B
-  /A:attr`. Only commands with arguments get one (not `CLS` or `VER`); some 30
-  such lines, perhaps 400 to 500 bytes of the transient part, which costs
-  programs no memory (see below). The external tools do the same with their
-  own line.
-- With the help file (`HELP.DAT`, say) somewhere along `PATH`, `/?` prints the
-  command's quick help from it instead, as long as MS-DOS 5's. COMMAND.COM
-  keeps the path where it found the file, so that the next `/?` opens it
-  without searching `PATH`; if that open fails (deleted, moved, another
-  diskette), it searches again. Where a page is in the file is not kept: the
-  file begins with an index (names and offsets, one sector), read each time,
-  so a newer file copied over the old one cannot give a wrong page. No
-  position on the disk is kept either: a changed diskette writes nothing, and
-  nothing would notice. The external tools read the same file, so their own
-  quick help moves out of them too. Only help moves out: the messages stay in
-  the programs, as in MS-DOS, since they must work when the file cannot be
-  read (another diskette, the disk that failed). They are about 14% of all
-  binaries (9% of COMMAND.COM, at most 29% of a tool); MS-DOS 5's quick help
-  built in would add 0.5 to 1 KB to each tool.
-- `MAN command`, as on Linux: a full page with examples, from a separate
-  manual file kept small with light compression, shown with `LESS`. Both go
+- Done: with `HELP.DAT` it prints the command's page, about as long as MS-DOS
+  5's. The pages are in [help/help.txt](../help/help.txt);
+  [tools/mkhelp.py](../tools/mkhelp.py) makes the file: an index (names,
+  offsets, lengths), then the text. The shell looks in the current directory
+  and along `PATH`, each time: nothing is remembered, so a newer file or
+  another diskette cannot give a wrong page. A tool looks only next to itself
+  (`utils/help.inc`, some 230 bytes in each), so it is always its own version.
+  Tools that had a help text of their own became smaller. Only help moves out:
+  the messages stay in the programs, as they must work when the file cannot be
+  read.
+- Done: without the file one line of what the command takes, from
+  `COMMAND.COM` or the tool itself; `CMDLITE.COM` says that the file is missing.
+- TODO: `MAN command`, as on Linux: a full page with examples, from a separate
+  manual file kept small with light compression, shown with `LESS`. It goes
   onto the 360 KB set's tools disk, next to `LESS.COM` and `LUA.EXE`.
 
 The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
@@ -298,8 +289,8 @@ Later:
   history, completion, aliases): only its transient part grows, and that is
   not resident while a program runs.
 - Done: `CMDLITE.COM`, a small shell for machines short of memory and for
-  those who want no more than MS-DOS 5's and DR-DOS 6's. COMMAND.COM is 17104
-  bytes and needs 1600 paragraphs (25.6 KB) to start; CMDLITE.COM is 12636
+  those who want no more than MS-DOS 5's and DR-DOS 6's. COMMAND.COM is 17982
+  bytes and needs 1600 paragraphs (25.6 KB) to start; CMDLITE.COM is 12932
   and needs 1000, as COMMAND.COM did before long names (12606). Of the
   difference Windows 2000's `FOR` is 3.7 KB and long names 0.8 KB, both code;
   its texts are only 1.6 KB.
@@ -312,7 +303,7 @@ Later:
     /C /P /E:`, INT 2Eh, and our small extensions: `FOR` inside `FOR`,
     `EXECUTEWITH`, `IF DIREXIST`, the errorlevel in BX after INT 2Eh. Without
     `FOR /D /R /L /F`, `/S` and `%~`; with `LFN.KMD` loaded it sees the short
-    names, as MS-DOS 5 would. Later it reads `HELP.DAT` for `/?`, but has no
+    names, as MS-DOS 5 would. It reads `HELP.DAT` for `/?`, but has no
     one-line reminders of its own.
   - `SETUP` asks which shell, suggesting `CMDLITE.COM` on an 8088 or 8086,
     and copies the one chosen as `C:\COMMAND.COM`. Both stay in `C:\DOS`, so

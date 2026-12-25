@@ -44,7 +44,7 @@ Back to Claude.
 ## What it is
 
 - **The system:** `LIONSDOS.SYS` and `COMMAND.COM`. These two files are a
-  whole working DOS, 45 KB together. `CMDLITE.COM` is a smaller shell, as
+  whole working DOS, 46 KB together. `CMDLITE.COM` is a smaller shell, as
   MS-DOS 5's: without long names and Windows 2000's `FOR`, 12 KB, and it
   needs 16 KB to start where `COMMAND.COM` needs 25 KB. `SETUP` offers it,
   and suggests it on an 8088 or 8086.
@@ -64,8 +64,9 @@ Back to Claude.
   APPEND, MODE, LOADFIX, DOSKEY, PRINT, DEBUG, EXE2BIN, KEYB, ANSI.SYS
   ```
 
-  Each was compared with MS-DOS 5's own where possible. `SETUP` puts the
-  system on a hard disk.
+  Each was compared with MS-DOS 5's own where possible. `/?` explains every
+  command, in our own words, from `HELP.DAT`. `SETUP` puts the system on a
+  hard disk.
 - **Things MS-DOS does not have:**
   - Kernel modules, loaded only when wanted ([docs/MODULES.md](docs/MODULES.md)):
     - `XMS.KMD`: extended memory and `DOS=HIGH`, in place of `HIMEM.SYS`.

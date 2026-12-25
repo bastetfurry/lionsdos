@@ -347,7 +347,9 @@ curdir     equ     buf + 80                ; "X:\" + 64, + 3, and the drive
 RESEND  equ     curdir + 72
 
 ; ---- the program -------------------------------------------------------------
+        %include "help.inc"
 install:
+        helpopt 'APPEND', ' [[d:]path[;...]] [/X[:ON|:OFF]] [/PATH:ON|/PATH:OFF] [/E]'
         cld
         mov     di, bss
         mov     cx, bss_end - bss
@@ -389,11 +391,7 @@ install:
         cmp     al, '/'
         jne     .sw
 .swend: mov     byte [di], 0
-        cmp     word [swbuf], '/?'
-        jne     .which
-        cmp     byte [swbuf + 2], 0
-        je      help
-.which: mov     bx, switches            ; one of these?
+        mov     bx, switches            ; one of these?
 .try:   mov     di, swbuf
 .cmp:   mov     al, [bx]
         inc     bx
@@ -684,11 +682,6 @@ same:   mov     al, [bx]
         loop    same
 .ret:   ret
 
-help:   mov     si, m_help
-        mov     bx, 1
-        call    putsz
-        jmp     quit
-
 ; Message AX, then what the command line has from [prev] up to SI
 bad:    push    si
         mov     si, ax
@@ -761,15 +754,6 @@ m_param:        db 'Invalid parameter - ', 0
 m_full:         db 'Out of environment space'
 m_crlf:         db 13, 10, 0
 m_none:         db 'No Append', 0
-m_help:         db 'Looks for files also in other directories.', 13, 10, 13, 10
-                db 'APPEND [d:]path[;...] [/X[:ON|:OFF]] [/PATH:ON|/PATH:OFF] [/E]', 13, 10
-                db 'APPEND ;', 13, 10, 13, 10
-                db '  path       where to look when a file is not found', 13, 10
-                db '  /X:ON      also when looking for files and running programs', 13, 10
-                db '  /PATH:OFF  only for names without a drive or directory', 13, 10
-                db '  /E         the list in the environment variable APPEND;', 13, 10
-                db '             only the first time', 13, 10, 13, 10
-                db 'APPEND ; empties the list, APPEND alone shows it.', 13, 10, 0
 
         section .bss
 bss:
