@@ -40,10 +40,14 @@
 ; where V86 mode sees it (upper memory, EMS) gets its physical address, and
 ; where that is not one piece, or crosses 64 KB, the transfer goes through a
 ; buffer of 16 KB in the pool, copied back when the transfer is done.
+;
+; VCPI 1.0 gives DOS extenders (DOS/4GW) protected mode and memory of their
+; own, see there.
         cpu     386
         org     0
 
 %include "kmd.inc"
+%include "xmscore.inc"
 
         kmd     'EMM386', init, exit, dev
 
@@ -202,6 +206,11 @@ exit:   mov     ax, 0x3515              ; nothing changes until all is right
         mov     bx, cs
         cmp     ax, bx
         jne     .no
+        mov     ax, 0xDEFF              ; a DOS extender at work
+        int     0x67
+        mov     dx, m_vcpi
+        or      bx, bx
+        jnz     .no
         test    byte [flags], F_UMB
         jz      .ems
         mov     dx, m_umbuse            ; DOS has its upper memory
@@ -266,6 +275,7 @@ xfree:  push    dx
 m_hook15:       db 'EMM386: another program took INT 15h', 0
 m_hookx:        db 'EMM386: another program hooked XMS', 0
 m_umbuse:       db 'EMM386: its upper memory is in use', 0
+m_vcpi:         db 'EMM386: a DOS extender uses it', 0
 stub_end:                               ; NOEMS keeps this
 
 ; ---- EMS, kept only with it ---------------------------------------------------
@@ -352,6 +362,7 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         mov     [rmseg], cs
         call    a20test
         mov     [a20v], al
+        call    xmscore
         call    tables_
         jc      .free
         mov     ah, 5                   ; A20 on for the monitor (and off
@@ -421,6 +432,24 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         jmp     dword S_CODE:pm_enter
 .v86:   mov     ah, 6                   ; V86 mode: A20 back as it was
         call    far [xms]
+        mov     di, buf                 ; VCPI's reserve: its first block,
+        mov     cx, [keep]              ; which stays that large
+        jcxz    .banner
+.keep:  mov     ax, 0xDE04
+        int     0x67
+        or      ah, ah
+        jnz     .kept
+        mov     [di], edx
+        add     di, 4
+        loop    .keep
+.kept:  cmp     di, buf
+        je      .banner
+        sub     di, 4
+        mov     edx, [di]
+        mov     ax, 0xDE05
+        int     0x67
+        jmp     .kept
+.banner:
         call    banner
         test    byte [flags], F_EMS
         jz      .noems
@@ -463,6 +492,54 @@ xalloc: mov     ah, 9
         call    far [xms]
 .no:    mov     dx, m_mem
         stc
+        ret
+
+; XMS.KMD's table of blocks, which VCPI's pages come from: [x_phys] = its
+; core, 0 if the XMS driver is another one. And what else VCPI wants to know.
+xmscore:
+        mov     eax, [phys]
+        add     eax, R_PD
+        mov     [v_cr3], eax
+        mov     ah, 5                   ; A20: the core may be in the HMA
+        call    far [xms]
+        push    es
+        les     bx, [xms]
+        cmp     dword [es:bx], 0x909003EB       ; its entry
+        jne     .out
+        les     bx, [es:bx - 7]         ; the core, see xms.asm
+        cmp     byte [es:bx], 0xE9
+        jne     .out
+        mov     ax, [es:bx + CORE.hend]
+        mov     cx, [es:bx + CORE.handles]
+        sub     ax, cx
+        cmp     ax, HANDLES * H_size
+        jne     .out
+        sub     cx, bx                  ; from the core's start
+        movzx   ecx, cx
+        mov     [x_first], ecx
+        movzx   eax, word [es:bx + CORE.poolkb]
+        mov     [x_poolkb], eax
+        movzx   ecx, word [es:bx + CORE.pool]
+        mov     [x_pool], ecx
+        add     eax, ecx                ; the highest page
+        shr     eax, 2
+        dec     eax
+        shl     eax, 12
+        mov     [v_max], eax
+        shr     ecx, 12                 ; its reserve: 8 pages, and one for
+        add     ecx, 8                  ; each 4 MB
+        mov     [keep], cx
+        shl     ecx, 2
+        mov     [v_keep], cx
+        xor     eax, eax
+        mov     ax, es
+        shl     eax, 4
+        movzx   ebx, bx
+        add     eax, ebx
+        mov     [x_phys], eax
+.out:   pop     es
+        mov     ah, 6
+        call    far [xms]
         ret
 
 ; ---- the arguments -------------------------------------------------------------
@@ -1050,8 +1127,19 @@ tables_:
         add     di, 4
         add     eax, 4096
         loop    .own
+        mov     eax, [x_phys]           ; behind it XMS.KMD's core, two
+        and     eax, ~4095              ; pages
+        or      al, 3
+        mov     [di], eax
+        add     eax, 4096
+        mov     [di + 4], eax
         mov     ecx, 4096
         mov     ebx, R_PT
+        call    putbuf
+        jc      .ret
+        call    clear                   ; VCPI has no pages yet
+        mov     ecx, 4096
+        mov     ebx, R_BITS
         call    putbuf
 .ret:   ret
 
@@ -1125,6 +1213,7 @@ trapped: dw     0x60, 0x64, 0x92
 %assign p p + 1
 %endrep
         dw      0xFFFF
+keep:   dw      0                       ; pages of VCPI's reserve
 phys:   dd      0                       ; where the monitor is
 off0:   dd      0                       ; and there in the block
 umbphys: dd     0                       ; upper memory in the pool
@@ -1182,6 +1271,32 @@ b_dir:  db      0                       ; its mode's transfer bits
 b_lin:  dd      0                       ; the program's memory
 b_len:  dd      0
 pageports: db   0x87, 0x83, 0x81, 0x82, 0x8F, 0x8B, 0x89, 0x8A
+; VCPI
+        align   4, db 0
+v_cr3:  dd      0                       ; the monitor's page directory
+v_max:  dd      0                       ; the highest page there is
+v_holes: dd     0                       ; free pages within VCPI's blocks
+v_given: dd     0                       ; pages given out
+v_res:  dd      0                       ; the reserve: its block, 0 none yet,
+v_keep: dw      0                       ; and KB
+v_pic1: dw      0x08                    ; the interrupt controllers' vectors
+v_pic2: dw      0x70
+v_gdtr: dw      7 * 8 - 1
+        dd      MON + R_GDT
+v_idtr: dw      256 * 8 - 1
+        dd      MON + R_IDT
+v_eip:  dd      0                       ; where a switch goes on
+v_cs:   dd      0
+v_esp:  dd      0
+v_ss:   dd      0
+v_es:   dd      0
+v_ds:   dd      0
+v_fs:   dd      0
+v_gs:   dd      0
+x_phys: dd      0                       ; XMS.KMD's core; 0: not there
+x_first: dd     0                       ; its handles, from there
+x_pool: dd      0                       ; KB of the pool, and where it starts
+x_poolkb: dd    0
 
 pm_enter:
         mov     ax, S_DATA
@@ -1253,6 +1368,10 @@ trap:   cmp     esp, TOS - 44           ; an error code: an exception
         pushad
         mov     ebp, esp
         call    segs
+        cmp     byte [ebp + F_INT], 0x67
+        jne     reflect
+        cmp     byte [ebp + F_EAX + 1], 0xDE
+        je      vcpi
         jmp     reflect
 .error: push    eax                     ; the vector over the error code
         mov     eax, [esp + 4]
@@ -1958,7 +2077,16 @@ window: mov     al, [fs:ebx + 7]
         ret
 
 ; Back to real mode, where bp_off was called (EMM386 OFF)
-off:    mov     ebx, [stublin]
+off:    cmp     dword [x_phys], 0       ; VCPI's reserve
+        je      .stub
+        call    xfirst
+.block: cmp     byte [esi + H.used], V_BLOCK
+        jne     .next
+        mov     byte [esi + H.used], 0
+.next:  add     esi, H_size
+        cmp     esi, edi
+        jb      .block
+.stub:  mov     ebx, [stublin]
         mov     ax, [ebp + F_EIP]
         inc     ax
         mov     [fs:ebx + sv_ip], ax
@@ -1982,6 +2110,475 @@ off:    mov     ebx, [stublin]
         xor     al, 1
         mov     [fs:ebx + a20off], al
         jmp     S_CODE16:rm16
+
+; ---- VCPI 1.0 ---------------------------------------------------------------------
+;
+; For DOS extenders: they get protected mode with page tables, GDT, IDT and
+; task of their own, through INT 67h AH=DEh from V86 mode (answered here,
+; whoever has INT 67h) and a far call to vcpi_pm from protected mode. What
+; both sides see at the same place is the first megabyte, the HMA and the
+; monitor's block: DE01h copies that much of the page table (V_PAGES).
+;
+; Its memory is what is free of XMS, in pages of 4 KB: the monitor enters
+; them in XMS.KMD's table of handles as blocks of its own (H.used = 2,
+; locked), which grow with each page, and a bitmap (T_BITS, a bit a page from
+; 1 MB on) says which of their pages are given out. A block shrinks when its
+; last pages are free, and goes with the last one, so a program that gives
+; all back leaves nothing behind. Only the first block, made at the start,
+; keeps v_keep KB: DOS/4GW takes all of XMS and then wants pages from here
+; for its page tables.
+
+V_BLOCK equ     2                       ; H.used
+
+vcpi:   movzx   eax, byte [ebp + F_EAX]
+        cmp     al, 0x0C
+        ja      .own
+        mov     byte [ebp + F_EAX + 1], 0
+        call    [vfuncs + eax * 4]
+        jmp     resume
+.own:   cmp     al, 0xFF                ; exit's: BX = pages given out
+        jne     .none
+        mov     eax, [v_given]
+        mov     [ebp + F_EBX], ax
+        jmp     resume
+.none:  mov     byte [ebp + F_EAX + 1], 0x8F
+        jmp     resume
+
+vfuncs: dd      v_there, v_iface, v_top, v_count, v_get, v_put, v_page
+        dd      v_cr0, v_rdr, v_wdr, v_rpic, v_wpic, v_enter
+
+v_there:                                ; 00: version 1.0
+        mov     word [ebp + F_EBX], 0x0100
+        ret
+
+; 01: the client's page table at ES:DI, DI behind what is filled; three
+; descriptors at DS:SI; EBX = the entry
+v_iface:
+        movzx   edi, word [ebp + F_ES]
+        shl     edi, 4
+        movzx   eax, word [ebp + F_EDI]
+        add     edi, eax
+        mov     esi, T_PT
+        mov     ecx, V_PAGES
+.page:  lodsd
+        and     ah, ~0x0E               ; bits 9 to 11: ours to clear
+        mov     [fs:edi], eax
+        add     edi, 4
+        loop    .page
+        add     word [ebp + F_EDI], V_PAGES * 4
+        movzx   edi, word [ebp + F_DS]
+        shl     edi, 4
+        movzx   eax, word [ebp + F_ESI]
+        add     edi, eax
+        mov     esi, pm_start + R_GDT + S_CODE  ; code, data, all memory
+        mov     cl, 6
+.desc:  lodsd
+        mov     [fs:edi], eax
+        add     edi, 4
+        loop    .desc
+        mov     dword [ebp + F_EBX], vcpi_pm
+        ret
+
+v_top:  mov     eax, [v_max]            ; 02
+        mov     [ebp + F_EDX], eax
+        ret
+
+v_count:                                ; 03
+        call    pages
+        mov     [ebp + F_EDX], edx
+        ret
+
+v_get:  call    pageget                 ; 04
+        jc      v_err
+        mov     [ebp + F_EDX], edx
+        ret
+
+v_put:  mov     edx, [ebp + F_EDX]      ; 05
+        call    pageput
+        jc      v_err
+        ret
+
+v_err:  mov     [ebp + F_EAX + 1], ah
+        ret
+
+v_page: movzx   ecx, word [ebp + F_ECX] ; 06: where page CX of the first
+        mov     ah, 0x8B                ; megabyte is
+        cmp     ecx, 0x100
+        jae     v_err
+        mov     eax, [T_PT + ecx * 4]
+        and     eax, ~4095
+        mov     [ebp + F_EDX], eax
+        ret
+
+v_cr0:  mov     eax, cr0                ; 07
+        mov     [ebp + F_EBX], eax
+        ret
+
+v_rdr:  call    v_array                 ; 08: DR0 to DR7 to ES:DI
+        mov     eax, dr0
+        mov     [fs:edi], eax
+        mov     eax, dr1
+        mov     [fs:edi + 4], eax
+        mov     eax, dr2
+        mov     [fs:edi + 8], eax
+        mov     eax, dr3
+        mov     [fs:edi + 12], eax
+        mov     eax, dr6
+        mov     [fs:edi + 24], eax
+        mov     eax, dr7
+        mov     [fs:edi + 28], eax
+        ret
+
+v_wdr:  call    v_array                 ; 09: from there
+        mov     eax, [fs:edi]
+        mov     dr0, eax
+        mov     eax, [fs:edi + 4]
+        mov     dr1, eax
+        mov     eax, [fs:edi + 8]
+        mov     dr2, eax
+        mov     eax, [fs:edi + 12]
+        mov     dr3, eax
+        mov     eax, [fs:edi + 24]
+        mov     dr6, eax
+        mov     eax, [fs:edi + 28]
+        mov     dr7, eax
+        ret
+
+v_array:
+        movzx   edi, word [ebp + F_ES]
+        shl     edi, 4
+        movzx   eax, word [ebp + F_EDI]
+        add     edi, eax
+        ret
+
+v_rpic: mov     ax, [v_pic1]            ; 0A
+        mov     [ebp + F_EBX], ax
+        mov     ax, [v_pic2]
+        mov     [ebp + F_ECX], ax
+        ret
+
+v_wpic: mov     ax, [ebp + F_EBX]       ; 0B
+        mov     [v_pic1], ax
+        mov     ax, [ebp + F_ECX]
+        mov     [v_pic2], ax
+        ret
+
+; 0C: into the client's protected mode. ESI = the linear address of CR3, of
+; the addresses of GDTR and IDTR, of LDTR, TR and where to go on
+v_enter:
+        mov     esi, [ebp + F_ESI]
+        mov     eax, [fs:esi + 0x10]
+        mov     [v_eip], eax
+        mov     ax, [fs:esi + 0x14]
+        mov     [v_cs], ax
+        mov     dx, [fs:esi + 0x0C]
+        movzx   ecx, word [fs:esi + 0x0E]
+        mov     edi, [fs:esi + 4]
+        mov     ebx, [fs:edi + 2]       ; the GDT
+        lgdt    [fs:edi]
+        mov     edi, [fs:esi + 8]
+        lidt    [fs:edi]
+        mov     eax, [fs:esi]
+        mov     cr3, eax
+        mov     eax, ecx                ; its task is not busy
+        and     eax, 0xFFF8
+        and     byte [fs:ebx + eax + 5], ~2
+        lldt    dx
+        ltr     cx
+        mov     esp, ebp
+        popad
+        jmp     far dword [v_eip]
+
+; The client's far call from protected mode. CS + 8 is the monitor's data,
+; CS + 16 all memory
+vcpi_pm:
+        cmp     ax, 0xDE0C
+        je      .back
+        pushfd
+        cli
+        push    ds
+        push    ebx
+        push    ecx
+        push    esi
+        push    edi
+        mov     bx, cs
+        add     ebx, 8
+        mov     ds, bx
+        cld
+        cmp     ah, 0xDE
+        jne     .none
+        cmp     al, 3
+        je      .count
+        cmp     al, 4
+        je      .get
+        cmp     al, 5
+        je      .put
+.none:  mov     ah, 0x8F
+        jmp     .out
+.count: push    eax
+        call    pages
+        pop     eax
+        jmp     .good
+.get:   push    eax
+        call    pageget
+        jmp     .done
+.put:   push    eax
+        call    pageput
+.done:  mov     ebx, eax
+        pop     eax
+        mov     ah, bh
+        jc      .out
+.good:  mov     ah, 0
+.out:   pop     edi
+        pop     esi
+        pop     ecx
+        pop     ebx
+        pop     ds
+        popfd
+        retf
+
+; back to V86 mode: the stack has the return address, EIP, CS, room for the
+; flags, ESP, SS, ES, DS, FS, GS
+.back:  cli
+        mov     ax, cs
+        add     eax, 8
+        mov     ds, ax
+        pop     eax
+        pop     eax
+        pop     dword [v_eip]
+        pop     dword [v_cs]
+        pop     eax
+        pop     dword [v_esp]
+        pop     dword [v_ss]
+        pop     dword [v_es]
+        pop     dword [v_ds]
+        pop     dword [v_fs]
+        pop     dword [v_gs]
+        mov     eax, [v_cr3]
+        mov     cr3, eax
+        lgdt    [v_gdtr]
+        lidt    [v_idtr]
+        mov     ax, S_DATA
+        mov     ds, ax
+        mov     ss, ax
+        mov     esp, TOS
+        clts
+        xor     eax, eax
+        lldt    ax
+        and     byte [pm_start + R_GDT + S_TSS + 5], ~2
+        mov     al, S_TSS
+        ltr     ax
+        push    dword [v_gs]
+        push    dword [v_fs]
+        push    dword [v_ds]
+        push    dword [v_es]
+        push    dword [v_ss]
+        push    dword [v_esp]
+        push    dword VM | IOPL3 | 2
+        push    dword [v_cs]
+        push    dword [v_eip]
+        iretd
+
+; The memory, DS = the monitor's data. All take EAX, EBX, ECX, ESI and EDI
+; for themselves.
+
+; EDX = pages free: between XMS's blocks and within VCPI's
+pages:  mov     edx, [v_holes]
+        cmp     dword [x_phys], 0
+        je      .ret
+        xor     eax, eax                ; from the pool's start, and from
+        call    .gap                    ; behind each block
+        call    xfirst
+.each:  cmp     byte [esi + H.used], 0
+        je      .next
+        movzx   eax, word [esi + H.base]
+        movzx   ecx, word [esi + H.size]
+        jecxz   .next
+        add     eax, ecx
+        call    .gap
+.next:  add     esi, H_size
+        cmp     esi, edi
+        jb      .each
+.ret:   ret
+.gap:   call    xgap
+        jnc     .ret
+        sub     ecx, eax
+        shr     ecx, 2
+        add     edx, ecx
+        ret
+
+; ESI = XMS.KMD's handles, EDI = their end
+xfirst: mov     esi, [x_phys]
+        and     esi, 4095
+        add     esi, XCORE
+        add     esi, [x_first]
+        lea     edi, [esi + HANDLES * H_size]
+        ret
+
+; EAX = KB in the pool, the end of a block: the free room from there: EAX =
+; its first whole page, ECX = its end, both in KB; carry if there is one.
+; Keeps the rest.
+xgap:   push    esi
+        push    edi
+        push    ebx
+        mov     ecx, [x_pool]
+        call    xfirst
+.each:  cmp     byte [esi + H.used], 0
+        je      .next
+        cmp     word [esi + H.size], 0
+        je      .next
+        movzx   ebx, word [esi + H.base]
+        cmp     ebx, eax
+        jb      .next
+        cmp     ebx, ecx
+        jae     .next
+        mov     ecx, ebx
+.next:  add     esi, H_size
+        cmp     esi, edi
+        jb      .each
+        mov     ebx, [x_poolkb]         ; pages are 4 KB of memory, not of
+        add     eax, ebx                ; the pool
+        add     eax, 3
+        and     al, ~3
+        sub     eax, ebx
+        lea     ebx, [eax + 3]
+        cmp     ebx, ecx                ; carry: 4 KB at least
+        pop     ebx
+        pop     edi
+        pop     esi
+        ret
+
+; A page: EDX = where it is; carry and AH = 88h if there is none
+pageget:
+        cmp     dword [x_phys], 0
+        je      .none
+        call    xfirst
+        cmp     dword [v_holes], 0
+        je      .grow
+.hole:  cmp     byte [esi + H.used], V_BLOCK    ; one given back within a
+        jne     .hnext                          ; block
+        call    xspan
+.bit:   bt      [T_BITS], eax
+        jnc     .take
+        inc     eax
+        cmp     eax, ecx
+        jb      .bit
+.hnext: add     esi, H_size
+        cmp     esi, edi
+        jb      .hole
+        call    xfirst
+.grow:  cmp     byte [esi + H.used], V_BLOCK    ; room behind one of ours?
+        jne     .gnext
+        movzx   eax, word [esi + H.base]
+        movzx   ecx, word [esi + H.size]
+        add     eax, ecx
+        call    xgap                    ; (a whole page: it stays there)
+        jc      .add
+.gnext: add     esi, H_size
+        cmp     esi, edi
+        jb      .grow
+        call    xfirst                  ; a new one: a handle first
+.free:  cmp     byte [esi + H.used], 0
+        je      .handle
+        add     esi, H_size
+        cmp     esi, edi
+        jb      .free
+.none:  mov     ah, 0x88
+        stc
+        ret
+.handle:
+        mov     ebx, esi
+        xor     eax, eax
+        call    xgap
+        jc      .new
+        call    xfirst
+.try:   cmp     byte [esi + H.used], 0
+        je      .tnext
+        movzx   eax, word [esi + H.base]
+        movzx   ecx, word [esi + H.size]
+        add     eax, ecx
+        call    xgap
+        jc      .new
+.tnext: add     esi, H_size
+        cmp     esi, edi
+        jb      .try
+        jmp     .none
+.new:   mov     esi, ebx
+        cmp     dword [v_res], 0
+        jne     .block
+        mov     [v_res], esi
+.block:
+        mov     byte [esi + H.used], V_BLOCK
+        mov     byte [esi + H.locks], 1
+        mov     [esi + H.base], ax
+        mov     word [esi + H.size], 0
+.add:   add     word [esi + H.size], 4
+        add     eax, [x_poolkb]
+        shr     eax, 2
+        sub     eax, 256
+        inc     dword [v_holes]
+.take:  bts     [T_BITS], eax
+        dec     dword [v_holes]
+        inc     dword [v_given]
+        lea     edx, [eax + 256]
+        shl     edx, 12
+        clc
+        ret
+
+; ESI = a block of VCPI's: its pages, as the bitmap has them: EAX = the
+; first, ECX = behind the last
+xspan:  movzx   eax, word [esi + H.base]
+        add     eax, [x_poolkb]
+        movzx   ecx, word [esi + H.size]
+        add     ecx, eax
+        shr     eax, 2
+        shr     ecx, 2
+        sub     eax, 256
+        sub     ecx, 256
+        ret
+
+; The page at EDX back; carry and AH = 8Ah if it was not given out
+pageput:
+        mov     ebx, edx
+        shr     ebx, 12
+        sub     ebx, 256
+        jb      .bad
+        cmp     ebx, 4096 * 8
+        jae     .bad
+        btr     [T_BITS], ebx
+        jnc     .bad
+        inc     dword [v_holes]
+        dec     dword [v_given]
+        call    xfirst
+.look:  cmp     byte [esi + H.used], V_BLOCK
+        jne     .next
+        call    xspan
+        cmp     ebx, eax
+        jb      .next
+        cmp     ebx, ecx
+        jb      .shrink
+.next:  add     esi, H_size
+        cmp     esi, edi
+        jb      .look
+        jmp     .bad                    ; (cannot be)
+.shrink:
+        cmp     esi, [v_res]            ; the reserve stays
+        jne     .last
+        mov     ax, [v_keep]
+        cmp     [esi + H.size], ax
+        jbe     .ok
+.last:  dec     ecx                     ; free pages at its end: XMS's again
+        bt      [T_BITS], ecx
+        jc      .ok
+        dec     dword [v_holes]
+        sub     word [esi + H.size], 4
+        jnz     .shrink
+        mov     byte [esi + H.used], 0
+.ok:    clc
+        ret
+.bad:   mov     ah, 0x8A
+        stc
+        ret
 
 ; An exception in the monitor itself
 inside: push    eax
@@ -2078,9 +2675,13 @@ R_STACK equ     (R_IOPM + 8192 + 16 + 15) & ~15
 R_TOS   equ     R_STACK + 4096
 R_PD    equ     (R_TOS + 4095) & ~4095
 R_PT    equ     R_PD + 4096
-R_SIZE  equ     R_PT + 4096
+R_BITS  equ     R_PT + 4096             ; VCPI's pages
+R_SIZE  equ     R_BITS + 4096
 TOS     equ     pm_start + R_TOS        ; offsets for the monitor's selectors
 T_PT    equ     pm_start + R_PT
+T_BITS  equ     pm_start + R_BITS
+XCORE   equ     pm_start + R_SIZE       ; XMS.KMD's core, two pages
+V_PAGES equ     (MON + R_SIZE) / 4096 + 2       ; what a VCPI client gets
 
 ; behind it, only while it starts: tables are made here, and an XMS move
 buf     equ     pm_end

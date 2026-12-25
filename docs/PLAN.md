@@ -400,7 +400,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    4. Done: EMS 4.0: LTEMS's INT 67h, split into a core
       (`modules/emscore.inc`) and a back end, with page tables as this one.
       Later perhaps: more than 255 pages, mappable conventional memory.
-   5. VCPI, for DOS extenders: DOS/4GW, so Doom, tests it.
+   5. Done: VCPI, for DOS extenders: Doom (DOS/4GW) runs, with its pages
+      from XMS, and VCPITEST answers as under `EMM386.EXE`.
    6. Windows in 386 enhanced mode with the monitor running (the handover on
       INT 2Fh AX=1605h). Until then `EMM386 OFF` or no module.
    References: MS-DOS 5's `EMM386.EXE` first, JEMM386 (v5.87) second; also

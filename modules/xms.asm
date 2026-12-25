@@ -362,7 +362,8 @@ init:   pushf                           ; a 286 at least: on an 8086 the
         lds     si, [core]
         add     si, CORE.stub
         add     di, CORE.stub
-        mov     cx, CORE_size - CORE.stub
+        mov     cx, CORE.handles - CORE.stub    ; (where its handles are
+                                                ; it knows itself)
         rep     movsb
         pop     ds
         mov     di, dx

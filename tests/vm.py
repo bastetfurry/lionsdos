@@ -258,6 +258,8 @@ class BoxVM(Box86):
                 else:                           # unix:path,server=on
                     ports[port + "_device"] = "automation"
                     self.line = value[5:].split(",")[0]
+            elif (name, value) == ("-device", "sb16"):
+                devices["Sound"] = {"sndcard": "sb16"}
             elif name != "-m":
                 raise NotImplementedError(f"{name} on 86Box")
 

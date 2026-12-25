@@ -4,18 +4,22 @@ mode, XMS moves and A20 go through it, it goes again with LOADMOD /U.
 V86.COM (tests/progs/v86.asm) says which mode DOS is in; EMSCHK.COM checks
 all of EMS 4.0 (the same core as LTEMS.KMD's); DMATEST.COM
 (tests/progs/dmatest.asm) has the BIOS's DMA read a diskette into upper
-memory and the page frame, and write from there. Upper memory and DMA as
-MS-DOS 5's EMM386.EXE does them, side by side."""
+memory and the page frame, and write from there. VCPITEST.COM
+(tests/progs/vcpitest.asm) is a VCPI client; Doom, with DOS/4GW, is another
+(from .emu/doom19s.zip, "make doom" fetches it). Upper memory, DMA and VCPI
+as MS-DOS 5's EMM386.EXE does them, side by side."""
 import concurrent.futures, pathlib, re, sys, tempfile, time, unittest
+from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference, test_ems, test_umb
+import mkdoom
 from test_umb import B, HAVE, config_disk, run
 from test_xms import FILEWORK
 from vm import MORE, QEMU, VM, XT, keynames
 
 EMM = "MODULE=A:\\XMS.KMD\nMODULE=A:\\EMM386.KMD\n"
 TOOLS = [B / "xms.kmd", B / "emm386.kmd", B / "xmstest.com", B / "mem.com", B / "loadmod.com",
-         B / "v86.com", B / "dmatest.com", B / "emschk.com"]
+         B / "v86.com", B / "dmatest.com", B / "emschk.com", B / "vcpitest.com"]
 
 
 def xms_free(mem):
@@ -32,6 +36,48 @@ def xmstest(out):
             line = " ".join(line.split()[:8] + line.split()[9:])
         lines.append(line)
     return lines
+
+
+def vcpitest(which, config):
+    """VCPITEST's lines, but for how much XMS all pages are."""
+    test = [B / "vcpitest.com"]
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = pathlib.Path(tmp) / "work.img"
+        test_ems.work(disk)
+        img = test_umb.boot(which, tmp, config, TOOLS if which == "ours" else (), test if which == "ms" else ())
+        reference.run(img, disk, ["a:vcpitest > log.txt"], extra=["-m", "8"])
+        lines = [line.rstrip() for line in test_ems.mt_text(disk, "LOG.TXT").splitlines()]
+    all = lines.index("04 all pages 88 y") if "04 all pages 88 y" in lines else -2
+    lines[all + 1] = "XMS less by all"
+    return lines
+
+
+VCPI = """XMS less by 0000
+00 version 00 0100
+01 interface 00 y00050007
+02 highest page 00 y
+03 free pages 00
+04 eight pages 00 y
+03 fewer: 00 0008
+XMS less by 0000
+06 page 50 00 00050000
+06 page 100 8B
+07 CR0 00 80000001
+08 debug registers 00
+09 DR0 00 12345678
+0A vectors 00 08 70
+0B 00
+0D 8F
+05 not given out 8A
+0C trips 0064  00 00 00 8F CAFEF00D
+05 eight pages 00
+05 twice 8A
+03 as before: 00 0000
+XMS less by 0000
+04 all pages 88 y
+XMS less by all
+03 as before: 00 0000
+XMS less by 0000""".splitlines()
 
 
 def screen(config):
@@ -116,6 +162,63 @@ class Emm386(unittest.TestCase):
         self.assertIn("\n    520192 bytes total disk space\n", got[5])
         self.assertNotRegex(got[5], r"lost|error|Error|invalid|cross")
 
+    def test_vcpi(self):
+        """Every function, a hundred times into protected mode and back, all
+        pages there are and all of XMS free again after it, with NOEMS too."""
+        for option in "", "RAM", "NOEMS":
+            with self.subTest(option=option):
+                self.assertEqual(vcpitest("ours", f"{EMM.strip()} {option}\nDOS=HIGH\n"), VCPI)
+
+    def test_vcpi_unload(self):
+        """Not while a program has pages."""
+        got = run("ours", EMM, ["a:vcpitest x", "a:loadmod /u emm386", "a:v86"], TOOLS)
+        self.assertEqual([line.strip() for line in got], ["04 kept 00", "EMM386: a DOS extender uses it", "V86 mode"])
+
+    @unittest.skipUnless(mkdoom.DOOM.exists() and mkdoom.MOUSE.exists(), 'no Doom, "make doom" fetches it')
+    def test_doom(self):
+        """Doom, twice, with sound and a mouse: its demo runs, it can be
+        left, and all memory is free again."""
+        for option in "RAM", "NOEMS":
+            with self.subTest(option=option):
+                self.doom(option)
+
+    def doom(self, option):
+        config = (f"MODULE=C:\\DOS\\XMS.KMD\nMODULE=C:\\DOS\\EMM386.KMD {option}\nDOS=HIGH,UMB\n"
+                  "FILES=30\nMODULE=C:\\DOS\\MOUSE.KMD\n")
+        auto = "@ECHO OFF\nPROMPT $P$G\nPATH C:\\DOS\nCD \\DOOM\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            img = pathlib.Path(tmp) / "hd.img"
+            with mock.patch.multiple(mkdoom, CONFIG=config, AUTOEXEC=auto):
+                img.write_bytes(mkdoom.disk(pathlib.Path(tmp)))
+            with VM(str(img), hd=True, keep=True, extra=("-m", "16", "-device", "sb16")) as vm:
+                def mem():
+                    vm.type(keynames("cls\nmem\n"))
+                    vm.wait_for("DOS is in the high memory area", 20)
+                    time.sleep(1)
+                    return vm.screen()
+                vm.wait_for("C:\\DOOM>", 60)
+                before = mem()
+                for _ in range(2):
+                    vm.type(keynames("cls\ndoom\n"))
+                    for _ in range(60):         # until it is in graphics mode
+                        time.sleep(1)
+                        if self.mode(vm) == 0x13:
+                            break
+                    self.assertEqual(self.mode(vm), 0x13, vm.screen())
+                    time.sleep(12)              # the title, then the demo
+                    vm.key("f10")
+                    time.sleep(1)
+                    vm.key("y")
+                    vm.wait_for("DOOM, Knee-Deep in the Dead", 30)
+                    vm.wait_for("C:\\DOOM>", 30)
+                self.assertEqual(mem(), before)
+
+    @staticmethod
+    def mode(vm):
+        if VM is QEMU:
+            return int(vm.cmd("human-monitor-command", **{"command-line": "xp /1bx 0x449"}).split(":")[1], 16)
+        return int(vm.box("memr 0x449 1")["data"], 16)
+
     def test_refused(self):
         """Without XMS.KMD before it: a message, DOS stays in real mode."""
         got = run("ours", "MODULE=A:\\EMM386.KMD\n", ["a:v86"], TOOLS)
@@ -185,6 +288,15 @@ class AsMs(unittest.TestCase):
                 self.assertEqual(got[:9] + got[10:], want[:9] + want[10:])
                 self.assertEqual(got[-1], "other 0000 80 0000 80 0000 80" if option == ""
                                  else "other 0000 B0 0000 B2 0000 80")
+
+    def test_vcpi(self):
+        """VCPITEST the same. Only that the HMA is in the client's page table,
+        too, and that the pages are XMS's, where EMM386.EXE has its own."""
+        with concurrent.futures.ThreadPoolExecutor(2) as both:
+            want = both.submit(vcpitest, "ms", "DEVICE=B:\\HIMEM.SYS\nDEVICE=B:\\EMM386.EXE RAM\n")
+            got = both.submit(vcpitest, "ours", f"{EMM.strip()} RAM\n")
+            want, got = want.result(), got.result()
+        self.assertEqual([line.replace(" 00 n", " 00 y") for line in want], got)
 
     def test_noems(self):
         """Upper memory from C000h to DFFFh, but for the VGA BIOS: the same

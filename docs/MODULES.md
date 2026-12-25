@@ -153,7 +153,8 @@ before it, `XMS.KMD`. The same options, as far as there are any:
   4080 (`EMM386.EXE` goes to 32768; ours has at most 255 pages, the EMS
   core's limit).
 - `RAM`: EMS and upper memory. `NOEMS`: upper memory, no EMS: no INT 67h
-  and no `EMMXXXX0` then, so programs find none.
+  and no `EMMXXXX0` then, so programs find none (VCPI answers all the same,
+  see below).
 - `FRAME`: the page frame's segment, A000 to E000 in steps of 400; else the
   first free 64 KB from C000h, D000h, E000h, else any 64 KB that are.
 - `I` and `X`: segments that are free (I) or not (X) where it would see
@@ -177,13 +178,14 @@ all of EMS 4.0, functions 40h to 5Dh, EMSCHK's checks the same; `EMSDISK.SYS`
 works on it. What a window shows is in the page tables: the monitor writes
 them when the core maps a page.
 
-What it costs: 656 bytes below 1 MB with `NOEMS`, with EMS 3968 (the EMS
-core and its tables, 64 handles); in extended memory the monitor's 32 KB,
+What it costs: 704 bytes below 1 MB with `NOEMS`, with EMS 4016 (the EMS
+core and its tables, 64 handles); in extended memory the monitor's 36 KB,
 16 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
-aligning them, in two blocks of XMS.
+aligning them, in two blocks of XMS, and VCPI's reserve, 32 KB and 4 KB for
+each 4 MB of memory.
 
 DOS and its programs run in V86 mode of the 386, as under `EMM386.EXE`.
-There is no VCPI yet and no VDS (INT 4Bh, for SCSI and other controllers
+There is no VDS (INT 4Bh, for SCSI and other controllers
 that do their own DMA). The protected-mode part (descriptor tables, the
 task with its I/O bitmap, the page tables, the handlers) lives in
 extended memory. In the monitor:
@@ -221,12 +223,25 @@ extended memory. In the monitor:
   it. In the BIOS (segment F000h) they restart it at once, for a BIOS
   that restarts that way on Ctrl+Alt+Del.
 
+VCPI 1.0 is for DOS extenders, programs that bring a protected mode of
+their own: DOS/4GW, so Doom, which plays under `EMM386.KMD` with sound and
+mouse. Functions DE00h to DE0Ch of INT 67h, and DE03h to DE05h and DE0Ch
+through the far call from protected mode. The monitor answers them itself,
+before INT 67h's vector, so nothing of it lies below 1 MB. A client's pages
+come from what is free of XMS, not from the EMS pool, so 256 KB of EMS are
+no limit: the monitor enters them in `XMS.KMD`'s table as blocks of its own
+(another XMS driver: no pages), and the last page given back frees the
+block. Only the reserve stays: DOS/4GW takes all of XMS and then asks VCPI
+for its page tables. Tested side by side with `EMM386.EXE RAM`
+(VCPITEST.COM): the same answers. **Different:** with `NOEMS`, `EMM386.EXE`
+has VCPI without a page to give, ours gives them as ever, and Doom runs. A
+LionsDOS extension is INT 67h AX=DEFFh, BX = the pages given out, for
+`LOADMOD /U`.
+
 `LOADMOD /U EMM386` goes back to real mode and gives everything back, for a
 program that wants the processor for itself (`EMM386 OFF`); not while DOS
-has its upper memory (`DOS=UMB`) or a program its EMS. A DOS extender that
-finds V86 mode without VCPI says so and stops: Doom's DOS/4GW with "system
-software does not follow VCPI or DPMI specifications". Windows 3.x needs
-the monitor gone too (step 6 of [PLAN.md](PLAN.md)). On a 286 or an XT the
+has its upper memory (`DOS=UMB`), a program its EMS or a DOS extender its
+pages. Windows 3.x needs the monitor gone (step 6 of [PLAN.md](PLAN.md)). On a 286 or an XT the
 module says it needs a 386 and loads nothing; the same without `XMS.KMD`
 before it, or in protected mode already.
 
