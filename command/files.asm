@@ -597,6 +597,7 @@ cmd_copy:
 .token: call    skipdelim
         call    .switch
         je      .token
+        push    di
 %ifndef LITE
         xor     ah, ah                  ; AH = 1 between quotes
 %endif
@@ -632,6 +633,15 @@ cmd_copy:
 .case:  stosb
         jmp     .char
 .tokend:
+        pop     ax                      ; "CON:" is CON, as MS-DOS's COPY
+        inc     ax                      ; has it, but "A:" a drive
+        inc     ax
+        cmp     di, ax
+        jbe     .tokout
+        cmp     byte [di - 1], ':'
+        jne     .tokout
+        dec     di
+.tokout:
         mov     byte [di], 0
         ret
 
@@ -1395,7 +1405,13 @@ cmd_dir:
         mov     cl, 0x16
 .normal:
         mov     dx, path1
-        jmp     dirfind
+        call    dirfind
+        jc      .nodir
+        test    byte [dta + 21], 0x40   ; NUL is no file
+        jz      .nodir
+        mov     al, 18
+        stc
+.nodir: ret
 
 .entry: mov     al, [dta + 21]          ; /A with attributes
         and     al, [amask]

@@ -315,7 +315,10 @@ isslash:
 ; [cdsdrv] = the drive whose current directory was used, [cur_cds] its CDS.
 ; On a redirector's drive ([netdrv]) the root is the CDS's own, such as
 ; "\\D.\A." for MSCDEX's: "\\D.\A.\DIR\NAME". Carry and AX on failure.
+; A device with nothing but a drive or \DEV before it, as MS-DOS knows them:
+; [baredev] = 1, [found_dev] and DX set, "X:\NAME" whatever the directory.
 canon:  mov     byte [pathbuf], 0
+        mov     byte [baredev], 0
         mov     al, [curdrive]
         cmp     byte [es:si], 0
         je      .nofile
@@ -339,6 +342,68 @@ canon:  mov     byte [pathbuf], 0
         mov     [cdsdrv], ah            ; rootofs ("C:\" or "C:\SUBST")
         mov     [cur_cds], bx
         mov     [cur_cds + 2], ds
+        push    dx
+        push    si
+        push    bx
+        mov     di, .dev
+.prefix:
+        mov     al, [es:si]             ; "/dev/" goes, too
+        call    isslash
+        jne     .letter
+        mov     al, '\'
+.letter:
+        call    toupper
+        cmp     al, [cs:di]
+        jne     .nodev
+        inc     si
+        inc     di
+        cmp     di, .dev_end
+        jb      .prefix
+        jmp     short .single
+.nodev: pop     bx
+        pop     si
+        push    si
+        push    bx
+.single:
+        push    si                      ; only one part? Its name to name11
+        mov     bx, name11 + 11
+.blank: dec     bx
+        mov     byte [bx], ' '
+        cmp     bx, name11
+        jne     .blank
+        mov     cx, 8
+.char:  mov     al, [es:si]
+        inc     si
+        call    .isend
+        je      .last
+        cmp     al, '.'
+        jne     .store
+        xor     cx, cx
+.store: jcxz    .char
+        call    toupper
+        mov     [bx], al
+        inc     bx
+        dec     cx
+        jmp     .char
+.last:  or      al, al
+        jnz     .path                   ; a slash
+        call    finddev
+        jc      .path
+        inc     byte [baredev]
+        cmp     byte [netdrv], 0        ; (a redirector gets its own name)
+        jne     .path
+        pop     si
+        pop     bx
+        pop     dx
+        pop     dx
+        mov     cx, 3
+        mov     di, pathbuf
+        mov     word [pathroot], pathbuf + 3
+        jmp     short .copy
+.path:  pop     bx
+        pop     bx
+        pop     si
+        pop     dx
         mov     cx, [bx + CDS.rootofs]
         cmp     byte [netdrv], 0        ; a redirector's: as it says
         jne     .long
@@ -420,8 +485,8 @@ canon:  mov     byte [pathbuf], 0
         jne     .ext
         dec     di
 .ext:   mov     al, [es:si]
-        cmp     al, '.'
-        je      .nopath
+        cmp     al, '.'                 ; "A.B.C"
+        je      .badname
 .next:  call    .isend
         jne     .badname
         or      al, al
@@ -512,6 +577,8 @@ canon:  mov     byte [pathbuf], 0
 .illegal:
         db      '"+,;=[]|<>:'
 .illegal_end:
+.dev:   db      '\DEV\'
+.dev_end:
 
 cdsptr: push    ax                      ; AL = drive, returns BX = its CDS
         mov     ah, CDS_size
@@ -637,26 +704,15 @@ joined: mov     si, pathbuf + 3
 ; drive, with pathbuf ready for it (net.asm).
 lookup: mov     word [found_dev], 0
         mov     byte [canbenew], 0
-        push    es
-        push    si
         call    canon
-        pop     di
-        pop     es
         jc      .ret
-        cmp     byte [netdrv], 0
-        je      .local
-.path:  mov     al, [es:di]             ; a redirector's drive: a device only
-        inc     di                      ; in a name without a path ("D:NUL",
-        cmp     al, '\'                 ; as MS-DOS), else the name is the
-        je      .net                    ; redirector's ("D:\NUL" too)
-        cmp     al, '/'
-        je      .net
-        or      al, al
-        jnz     .path
-        call    lastpart
-        call    finddev
-        jnc     .ret
-.net:   mov     ax, E_NET
+        cmp     byte [baredev], 0
+        je      .file
+        mov     dx, [found_dev]
+        ret                             ; (no carry)
+.file:  cmp     byte [netdrv], 0        ; any other name is the redirector's
+        je      .local                  ; ("D:\NUL" too, as MS-DOS)
+        mov     ax, E_NET
         stc
         ret
 .local: mov     si, pathbuf + 3         ; a device in the root needs no disk:

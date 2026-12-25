@@ -114,7 +114,7 @@ $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 $(B)/pam.sys: tests/progs/pam.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com $(B)/mouse.com $(B)/mousetst.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/winimp.com $(B)/lfntest.com: $(B)/%.com: tests/progs/%.asm | $(B)
+$(B)/t.com $(B)/mouse.com $(B)/mousetst.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/winimp.com $(B)/lfntest.com $(B)/doserr.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) $(B)/help.dat $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) tools/mkimage.py
@@ -173,6 +173,8 @@ TESTTMP ?= $(HOME)/.tmp
 JOBS ?= 8
 SUITES := tests/test_boot.py \
 	tests/test_dos.py \
+	tests/test_command.py \
+	tests/test_others.py \
 	tests/test_tools.py \
 	tests/test_chkdsk.py \
 	tests/test_edit.py \
@@ -223,7 +225,7 @@ endif
 test: export PC := $(PC)
 test: export FLOPPY := $(FLOPPY)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/winimp.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/lfntest.com $(B)/dcchs.com $(B)/mousetst.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/winimp.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/lfntest.com $(B)/doserr.com $(B)/dcchs.com $(B)/mousetst.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 

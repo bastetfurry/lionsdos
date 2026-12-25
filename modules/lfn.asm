@@ -1492,6 +1492,21 @@ glob:   push    si
 
 ; ---- the calls -------------------------------------------------------------
 
+; DS:SI a device, "NUL" or "\DEV\NUL": the call AX of the kernel instead,
+; which ends this one
+isdev:  push    ax
+        mov     es, [usr_ds]
+        mov     si, [usr_si]
+        K       canon
+        pop     ax
+        jc      .no
+        KV      bx, netdrv
+        cmp     byte [ss:bx + 1], 0     ; baredev
+        je      .no
+        pop     bx
+        jmp     kfunc
+.no:    ret
+
 pathdx: mov     es, [usr_ds]
         mov     si, [usr_dx]
         jmp     resolve
@@ -2364,7 +2379,9 @@ f56:    xor     al, al
 
 ; 7160h: the full path of DS:SI to ES:DI; CL = 0: as it is, 1: short, 2:
 ; long. With 0 the last part need not be there.
-f60:    mov     al, RF_NEW | RF_WILD
+f60:    mov     ax, 0x6000
+        call    isdev
+        mov     al, RF_NEW | RF_WILD
         call    pathsi
         cmp     byte [r_net], 0
         je      .local
@@ -2414,7 +2431,9 @@ f60:    mov     al, RF_NEW | RF_WILD
 
 ; 716Ch (and 71A9h): open or create DS:SI, as AH=6Ch (BX mode, CX
 ; attributes, DX action; AX = the handle, CX = what was done)
-f6c:    mov     al, RF_NEW
+f6c:    mov     ax, 0x6C00
+        call    isdev
+        mov     al, RF_NEW
         call    pathsi
         mov     ax, 0x6C00
         cmp     byte [r_net], 0

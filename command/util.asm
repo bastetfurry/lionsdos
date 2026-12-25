@@ -162,12 +162,10 @@ drives: push    si
         cmp     al, '+'
         je      .word
         call    isdelim
-        xchg    al, ah
         jne     .next
-        jmp     short .word2
-.word:  xchg    al, ah
-.word2: cmp     byte [si], ':'
+.word:  cmp     byte [si], ':'
         jne     .next
+        mov     al, ah
         call    upper
         sub     al, 'A'
         cmp     al, 'Z' - 'A'
@@ -519,7 +517,7 @@ isdir:  push    di
         mov     al, '\'
         stosb
 .name:  mov     si, m_nul
-        call    strcpy
+        call    strcpy                  ; (.\: \DEV\NUL is always there)
         pop     si
         mov     dx, temp
         mov     ax, 0x3D00

@@ -195,6 +195,17 @@ class Shell(unittest.TestCase):
             fsck(self, disk)
             self.assertEqual(len(mdir(disk)), 3)
 
+    def test_devices(self):
+        """NUL and \\DEV\\NUL are devices with long names, too."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            out = run(boot(tmp), diskette(tmp), [
+                "truename nul", "truename \\dev\\con.txt", "echo x > \\dev\\nul", "type \\dev\\nul",
+                "echo hello> long.name", "copy long.name con:", "cd \\dev"])
+        self.assertEqual([o.strip() for o in out[:4]], ["B:/NUL", "B:/CON.TXT", "", ""])
+        self.assertTrue(out[5].startswith("hello\n"), out[5])
+        self.assertEqual(out[6], "Invalid directory")
+
     def test_deep(self):
         """A current directory of 230 characters, longer than the 127 of a
         short path: CD, CD B: and the prompt show it whole. The prompt has it

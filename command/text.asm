@@ -31,7 +31,7 @@ e_temp:         db 'TEMP', 0
 m_autoexec:     db '\AUTOEXEC.BAT'
 m_nothing:      db 0
 m_ctrlz:        db 0x1A
-m_nul:          db 'NUL', 0
+m_nul:          db '.\NUL', 0
 %ifndef LITE
 m_lfnx:         db 'x', 0
 %endif

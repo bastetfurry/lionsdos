@@ -695,10 +695,16 @@ fn_attr:                                ; 43
         pop     bx
         jnc     .local
         cmp     ax, E_NET
-        jne     .fail
+        jne     .none
         mov     al, bl
         mov     cx, [bp + R.cx]
         jmp     netattrib
+.none:  cmp     ax, E_NOFILE            ; a name no file can have, or with
+        jne     .fail                   ; wildcards: as MS-DOS
+        cmp     byte [canbenew], 0
+        jne     .fail
+        inc     ax                      ; E_NOPATH
+        jmp     short .fail
 .local: cmp     word [found_dev], 0
         mov     ax, E_NOFILE
         jne     .fail
@@ -1071,6 +1077,7 @@ fn_first:                               ; 4E
         push    cx
         mov     si, dx
         call    canon
+        mov     ax, E_NOPATH            ; (also a name no file can have)
         jc      .fail1
         cmp     byte [netdrv], 0
         je      .local
@@ -1083,10 +1090,29 @@ fn_first:                               ; 4E
         cmp     byte [isroot], 0
         mov     ax, E_NOMORE
         jne     .fail
-        mov     word [found_dev], 0
         call    finddev
-        mov     bx, [dpb]
-        mov     al, [bx + DPB.drive]
+        jnc     .device
+        call    dir_find
+        jnc     .found
+.fail:  jmp     fail
+.fail1: pop     cx
+        jmp     fail
+.device:                                ; found like a file, once
+        push    ds
+        pop     es
+        mov     si, name11
+        mov     di, dentry
+        mov     cx, 11
+        rep     movsb
+        mov     al, 0x40
+        stosb
+        xor     ax, ax
+        mov     cx, 10
+        rep     stosw
+        mov     word [dircount], 0xFFFF
+.found: mov     bx, [dpb]               ; only now: the DTA stays as it was
+        mov     al, [bx + DPB.drive]    ; when nothing is found, as in
+                                        ; MS-DOS (the name may be in it)
         inc     ax
         les     di, [dta]
         mov     [es:di + DTA.drive], al
@@ -1100,25 +1126,7 @@ fn_first:                               ; 4E
         mov     [es:di + DTA.attr], al
         mov     ax, [dirclus]
         mov     [es:di + DTA.dir], ax
-        cmp     word [found_dev], 0
-        je      search
-        ; a device is found like a file, once
-        mov     word [es:di + DTA.index], 0xFFFF
-        push    ds
-        pop     es
-        mov     si, name11
-        mov     di, dentry
-        mov     cx, 11
-        rep     movsb
-        mov     al, 0x40
-        stosb
-        xor     ax, ax
-        mov     cx, 10
-        rep     stosw
-        mov     word [dircount], 0xFFFF
         jmp     short found
-.fail1: pop     cx
-.fail:  jmp     fail
 
 fn_next:                                ; 4F
         les     di, [dta]
@@ -1328,12 +1336,18 @@ fn_truename:
         mov     es, [bp + R.es]
         mov     di, [bp + R.di]
         mov     si, pathbuf             ; a redirector's: as canon made it
+        or      bx, bx                  ; ("NUL\" is none)
+        jnz     .path
+        cmp     byte [baredev], 0
+        jne     .device
+.path:
         cmp     byte [netdrv], 0
         jne     .copy
         call    joined                  ; what it really is
-        add     al, 'A'
+        mov     cx, ':\'
+.drive: add     al, 'A'
         stosb
-        mov     ax, ':\'
+        xchg    ax, cx
         stosw
 .copy:  lodsb
         stosb
@@ -1346,6 +1360,17 @@ fn_truename:
         mov     word [es:di - 1], '\'
 .ok:    jmp     ok
 .fail:  jmp     fail
+.device:                                ; "X:/NUL": so programs know one
+        lodsb
+        cmp     al, '\'
+        jne     .more
+        mov     dx, si                  ; its last part
+.more:  or      al, al
+        jnz     .device
+        mov     si, dx
+        mov     al, [usrdrv]
+        mov     cx, ':/'
+        jmp     .drive
 
 fn_setdrv:                              ; 0E
         mov     al, dl

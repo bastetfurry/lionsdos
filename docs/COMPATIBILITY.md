@@ -83,7 +83,7 @@ Ordered by how much it seems to matter for games and the programs we want to run
 | 5C | lock | **same** as MS-DOS: with `SHARE` (below) lock and unlock, without it invalid function |
 | 5D | internals | partly: AL=06h done, 0Ah (set extended error) and the rest missing |
 | 5E, 5F | network | 5E00h and 5E01h (machine name) **same** as MS-DOS 5 without a network: 5E00h answers "no name" (15 blanks) until 5E01h sets one; Windows 3.0's Setup takes an error there for a network. The rest: invalid function, as there |
-| 60 | full path name | **same**, except that MS-DOS writes a device as `B:/NUL`, we `B:\NUL`, and takes a name on the network (`\\SRV\SHARE\F`) without one; a `\` at the end kept (`Z\` is `B:\Z\`), which MS-DOS 5's `XCOPY.EXE` relies on. Through `ASSIGN`, `SUBST` and `JOIN`, as MS-DOS 5: the true name. Errors as there (2 for a name that cannot be one) |
+| 60 | full path name | **same**. Through `ASSIGN`, `SUBST` and `JOIN`: the true name. A `\` at the end is kept (`Z\` is `B:\Z\`), which MS-DOS 5's `XCOPY.EXE` relies on. A device without a path, or as `\DEV\NUL`, is `B:/NUL`. Errors as there (2 for a name that cannot be one). **Different:** a device on a `SUBST` drive has that drive's letter (MS-DOS 5: a wrong one, `P:/NUL` for `E:`), `NUL.` loses its dot, and a network name (`\\SRV\SHARE\F`) needs a network |
 | 63 | double-byte characters | **same**: AL=00h the empty lead byte table with carry clear (without it MS-DOS 5's `XCOPY.EXE` reads a table from memory it never wrote), 01h and 02h the interim console flag |
 | 65, 66 | country tables, code page | **same** for the United States and code page 437: the upper case, file name, terminator, collating and DBCS tables are MS-DOS 5's, byte for byte; 6520h-6523h upper case and yes/no. Setting a code page fails, as on MS-DOS without `NLSFUNC`. MS-DOS 5's `SORT.EXE` needs them |
 | 69 | serial number | done: get and set serial number, label and file system name in the boot sector, if it has them |
@@ -163,7 +163,7 @@ MS-DOS 5's, and the data is laid out so (SHARE above): Windows for Workgroups
 JOINed drives in the List of Lists at 34h) are set there, also by other programs.
 **Different:** `ASSIGN` is no program in memory; the drive used instead is in the
 CDS at 4Bh (+1), a byte MS-DOS leaves to networks, and INT 2Fh AX=0600h does not
-answer. The path `\DEV\NUL` does not work, `NUL` does.
+answer. `\DEV\NUL` is `NUL`, whether there is a `\DEV` or not, as in MS-DOS.
 
 A drive whose CDS has flag 8000h belongs to a network redirector, as in MS-DOS
 4 to 6: Microsoft's `MSCDEX` sets one up for each CD-ROM drive. Every call on
@@ -187,7 +187,7 @@ drive, CX says what was done, as `MSCDEX` answers (1: opened); MS-DOS 5 gives
 | | Status |
 |---|---|
 | Conventional memory, all three allocation strategies | done |
-| Free for programs on a 640 KB PC | 604 KB with no `CONFIG.SYS` (MS-DOS 5: 578 KB), see [MEMORYLAYOUT.md](MEMORYLAYOUT.md) |
+| Free for programs on a 640 KB PC | 602 KB with no `CONFIG.SYS` (MS-DOS 5: 578 KB), see [MEMORYLAYOUT.md](MEMORYLAYOUT.md) |
 | XMS, EMS | with a loaded driver |
 | Upper memory | `DOS=UMB` takes the upper memory blocks an XMS driver offers (`EMM386`), as soon as it is loaded, and links them in as MS-DOS 5 does: the same blocks and headers, tested side by side. `DEVICEHIGH`, `LH`, `MODULE=` and `LOADMOD` use them; `MEM` shows them. Without XMS, as on an XT with memory on a card, `UMB=` says where it is |
 | `DOS=HIGH` | the kernel's code, about 19 KB: into the first upper block of `UMB=` that has room for it, so 624 KB stay free on a 640 KB XT. Else it waits at the end of memory while the drivers load, then goes into the HMA if `HIMEM` gives it, else into upper memory, else low after the drivers. With `HIMEM` alone: 622.9 KB free (MS-DOS 5: 622.7 KB), tested side by side, also with `EMM386` and `DOS=HIGH,UMB`. Our interrupt vectors point at jumps in DOS's data (55 bytes), as MS-DOS's do, so the code can move after a driver took one. In the HMA, INT 21h and 2Fh switch A20 back on through XMS (a local enable) when they are called with it off, as MS-DOS 5's do: 64 bytes below the first memory block, there whenever the code waited for the HMA |
@@ -377,7 +377,7 @@ MS-DOS.
 `CMDLITE.COM`, built from the same files, is the same but for what the table
 marks as Windows 2000's (`FOR /D /R /L /F`, `%~`) and the long names, which
 it does without as MS-DOS 5's does: with `LFN.KMD` loaded it sees the short
-names. It keeps our other extensions. 13292 bytes, against 18370; it starts
+names. It keeps our other extensions. 13318 bytes, against 18396; it starts
 in 1000 paragraphs (16 KB) where `COMMAND.COM` needs 1600. Its tests are
 `COMMAND.COM`'s side by side with MS-DOS 5 (`test_command`, the batch files).
 
@@ -397,7 +397,7 @@ in 1000 paragraphs (16 KB) where `COMMAND.COM` needs 1600. Its tests are
 | `EXECUTEWITH` | an **extension** of ours: `SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE;BAS,C:\QBASIC\QBASIC.EXE /RUN` runs `NAME` or `NAME.LUA` as `C:\DOS\LUA.EXE A:\FULL\PATH\NAME.LUA` and its arguments. The extensions are looked for after `.COM .EXE .BAT`, in each directory of `PATH` too, in any case; empty entries are skipped. A program found so is not itself run that way, so no entry can loop. A name with another extension, such as `X.BAS` without an entry, is no command, as in MS-DOS 5 (tested side by side) |
 | `COMMAND /C`, `/P`, `/E:` | done; `/MSG` and others missing. `/C` passes the program's errorlevel on (MS-DOS 5's gives 0). The two FCBs of a started program are filled as by MS-DOS 5's (tested): `,` `;` `=` separate, `/x` gives `X`. Lines are read through `DOSKEY` when it is there. **Different:** in `a | b`, when a's redirection fails, b and the deletion of the pipe file still run (two `File not found` more) |
 | `/?` | on every command and tool, as MS-DOS 5; the words are our own. The page comes from `HELP.DAT` (17 KB, an **extension**): for the shell's commands in the current directory or along `PATH`, for a tool next to it. Without it one line of what the command takes (`CMDLITE.COM`: that the file is missing). Where `/?` counts, tested side by side: anywhere on the line, for `ECHO FOR IF PATH PROMPT REM SET` only as the first word; for tools not between quotes, for `DEBUG DOSKEY LOADFIX` only as the first word. **Different:** a tool gives help even after a wrong argument, where MS-DOS 5's often stops at that first; `TREE /?` gives errorlevel 0 (MS-DOS 5: 1) |
-| `TRUENAME` | **same** as MS-DOS 5's, which has it without telling: the name as INT 21h AH=60h gives it, so behind `SUBST`, `JOIN` and `ASSIGN`; its errors too. **Different:** a device is `B:\NUL`, MS-DOS's `B:/NUL`, and a network name (`\\SRV\SHARE\F`) without a network "Path not found"; both come from AH=60h |
+| `TRUENAME` | **same** as MS-DOS 5's, which has it without telling: the name as INT 21h AH=60h gives it, so behind `SUBST`, `JOIN` and `ASSIGN`; its errors too. A device is `B:/NUL`. **Different:** a network name (`\\SRV\SHARE\F`) without a network: "Path not found", from AH=60h |
 | `CHCP` | missing |
 | `IF DIREXIST` | extra, as in DR-DOS 7.03. **Extension** of ours: false for a drive without a readable disk (none in it, unformatted, broken), and never "Abort, Retry, Fail", so a batch file can try a drive first; `IF EXIST` asks, as in MS-DOS |
 | A drive that does not exist | **same**: `Invalid drive specification` before `DIR TYPE DEL COPY REN MD RD CD VOL` try anything |

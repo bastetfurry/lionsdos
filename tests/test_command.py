@@ -204,6 +204,31 @@ class Command(unittest.TestCase):
             "subst e: b:\\d", "truename e:x", "truename e:", "truename e:\\x\\y"],
             ["SUBST.EXE"], ["subst"], normalize=wording)
 
+    def test_devices(self):
+        """A device's full name is "B:/NUL", but only without a path; \\DEV\\NUL
+        is one, whether there is a \\DEV or not; COPY takes "CON:", others do
+        not."""
+        names = ("nul b:nul \\nul nul.txt con aux prn com1 lpt3 clock$ config$ nul\\x nul\\ \\nul\\ nodir\\nul "
+                 "\\dev\\nul \\dev\\con.x b:\\dev\\nul dev\\con .\\nul nu? nul* a:nul a:\\x\\nul nullx nul: xyz: "
+                 "nul.x.y d.x.y d.x.y\\z").split()
+        reference.compare(self, disk, [
+            *("truename " + n for n in names), "type nul:", "type d.x.y", "copy a.txt nul:", "copy a.txt con:",
+            "copy a.txt prn:", "copy con: q.txt|hello|!<ctrl+z>|", "type q.txt", "copy a.txt+con: r.txt|x|!<ctrl+z>|",
+            "copy z:a.txt x", "copy a.txt z:", "dir z:", "echo x > \\dev\\nul", "type \\dev\\nul",
+            "copy a.txt \\dev\\con", "type \\dev\\a.txt", "if exist \\dev\\nul echo yes", "dir nul", "md dev",
+            "truename \\dev\\nul", "truename \\dev\\dev\\nul", "truename \\dev\\\\nul", "cd dev", "truename nul",
+            "truename .\\nul", "copy a.txt nul", "cd nul", "md nul", "rd nul", "cd \\", "ren a.txt nul", "ren nul a.x",
+            "rd dev", "cd \\dev", "copy a.txt \\dev", "dir \\dev /b", "type \\dev"], [], [], normalize=wording)
+
+    def test_errors(self):
+        """The errors of ten calls for a name (tests/progs/doserr.asm): one no
+        file can have is a missing path for some and a missing file for others."""
+        tool = [reference.B / "doserr.com"]
+        reference.compare(self, disk, ["md sub", *("a:doserr " + n for n in (
+            r"d.x.y sub\d.x.y sub\d.x.y\z d.x.y\z b:d.x.y nodir\d.x.y sub\nul.x.y a..b a. sub\.. d.x. a:b.c:d sub\x:y "
+            r".x sub\.x new x?.y.z sub\ z:x z:x.y.z nul \nul \dev\nul sub\nul nodir\nul a.txt a.txt work b:\ sub nodir\x"
+            ).split()), "a:doserr"], tool, tool)
+
     def test_del(self):
         """/P asks for each file, and what is wrong is said before anything
         goes."""

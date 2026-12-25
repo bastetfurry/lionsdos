@@ -280,6 +280,8 @@ netmode:        resb 1                  ; open mode, for a redirector
 comahead:       resw 4                  ; COM1-4: a byte read ahead, 1 if there is one
 netword:        resw 1                  ; on the stack of a redirector call
 netdrv:         resb 1                  ; canon, logdrv: a redirected drive
+baredev:        resb 1                  ; canon: 1 if a device without a path
+                                        ; (LFN.KMD: right behind netdrv)
 rn_entry:       resb 32                 ; rename: the old entry
         MSDOS 0x59E
 cur_sft:        resd 1                  ; SFT being opened, for SHARE

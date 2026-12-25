@@ -49,7 +49,7 @@ Back to Claude.
   needs 16 KB to start where `COMMAND.COM` needs 25 KB. `SETUP` offers it,
   and suggests it on an 8088 or 8086.
 - **Memory:**
-  - With no `CONFIG.SYS`, a program gets 604 KB of a 640 KB PC (MS-DOS 5:
+  - With no `CONFIG.SYS`, a program gets 602 KB of a 640 KB PC (MS-DOS 5:
     578 KB, DR DOS 6.0: 573 KB).
   - With `DOS=HIGH` on a 286 or later: 623 KB (MS-DOS 5: 622 KB).
   - Details are in [docs/MEMORYLAYOUT.md](docs/MEMORYLAYOUT.md).

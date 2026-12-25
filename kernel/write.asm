@@ -780,13 +780,18 @@ createfile:
         pop     cx
 createat:                               ; with the result of looking for it
         jc      .new
-        cmp     byte [newonly], 0
-        mov     ax, E_EXISTS
-        jne     .fail
         mov     ax, E_ACCESS
         cmp     byte [isroot], 0
         jne     .fail
+        cmp     byte [newonly], 0       ; (a directory: access denied)
+        je      .open
         cmp     word [found_dev], 0
+        jne     .ok
+        test    byte [dentry + 11], 0x10
+        jnz     .fail
+        mov     al, E_EXISTS
+        jmp     short .fail
+.open:  cmp     word [found_dev], 0
         jne     .ok
         test    byte [dentry + 11], 0x19        ; read-only, label, directory
         jnz     .fail
@@ -1040,8 +1045,6 @@ fn_unlink:                              ; 41
         jne     .fail
         cmp     byte [canbenew], 0
         jne     .fail
-        cmp     byte [pathbuf], 0       ; an empty path
-        je      .fail
         mov     ax, E_NOPATH
         jmp     short .fail
 .found: mov     ax, E_ACCESS
@@ -1080,7 +1083,7 @@ fn_mkdir:                               ; 39
         mov     ax, 0x1103
         jmp     netsimple
 .local: or      ax, ax
-        jnz     .fail
+        jnz     .nopath
         call    freeentry
         jc      .fail
         push    word [dentsec]          ; growing the directory moved on
@@ -1109,6 +1112,11 @@ fn_mkdir:                               ; 39
         mov     bx, '..'
         call    .dot
         jmp     okflush
+.nopath:
+        cmp     ax, E_NOFILE            ; a name no directory can have
+        jne     .fail
+        inc     ax                      ; E_NOPATH
+        jmp     short .fail
 .exists:
         mov     ax, E_ACCESS
 .fail:  jmp     fail

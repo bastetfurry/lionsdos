@@ -251,8 +251,8 @@ usable file system (no diskette, unformatted, unreadable), quietly: no
 without tricks. Documented as a LionsDOS extension, not as DR-DOS's.
 
 Done: `TRUENAME`, undocumented in MS-DOS 5 but there (AH=60h on a name), and
-`DEL /P`. TODO: AH=60h gives a device as `B:/NUL` in MS-DOS, which programs may
-know it by; ours `B:\NUL`.
+`DEL /P`. AH=60h gives a device as `B:/NUL`, which programs may know it by, and
+`\DEV\NUL` is one.
 
 TODO, tests: `DIR /S /P` is not compared with MS-DOS 5 (where its pages
 break); PRINT's tests fail now and then when the whole suite loads the
@@ -277,7 +277,7 @@ machine (timing), never alone.
   onto the 360 KB set's tools disk, next to `LESS.COM` and `LUA.EXE`.
 
 The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
-4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 605 KB on an XT
+4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 603 KB on an XT
 ([MEMORYLAYOUT.md](MEMORYLAYOUT.md)). The rest sits
 unowned at the top of memory. Programs may overwrite it; a checksum notices and
 it is loaded again from `COMSPEC`. So commands cost programs no memory.
@@ -291,8 +291,8 @@ Later:
   history, completion, aliases): only its transient part grows, and that is
   not resident while a program runs.
 - Done: `CMDLITE.COM`, a small shell for machines short of memory and for
-  those who want no more than MS-DOS 5's and DR-DOS 6's. COMMAND.COM is 18370
-  bytes and needs 1600 paragraphs (25.6 KB) to start; CMDLITE.COM is 13292
+  those who want no more than MS-DOS 5's and DR-DOS 6's. COMMAND.COM is 18396
+  bytes and needs 1600 paragraphs (25.6 KB) to start; CMDLITE.COM is 13318
   and needs 1000, as COMMAND.COM did before long names (12606). Of the
   difference Windows 2000's `FOR` is 3.7 KB and long names 0.8 KB, both code;
   its texts are only 1.6 KB.
