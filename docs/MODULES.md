@@ -184,7 +184,7 @@ all of EMS 4.0, functions 40h to 5Dh, EMSCHK's checks the same; `EMSDISK.SYS`
 works on it. What a window shows is in the page tables: the monitor writes
 them when the core maps a page.
 
-What it costs: about 1.1 KB below 1 MB with `NOEMS`, with EMS 4.4 KB (the EMS
+What it costs: about 1.3 KB below 1 MB with `NOEMS`, with EMS 4.5 KB (the EMS
 core and its tables, 64 handles); in extended memory the monitor's 36 KB,
 16 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
 aligning them, in two blocks of XMS, and VCPI's reserve, 32 KB and 4 KB for
@@ -259,10 +259,16 @@ Specification"); it is laid out as Taku Okazaki described it in Dr. Dobb's
 Journal, September 1994, and as `EMM386.EXE` 4.48 fills it.
 
 Windows 3.0 gets an older version of the table, 1.00, and runs in 386
-enhanced mode with it as long as DOS does not have the upper memory
-(`DOS=UMB`): it knows nothing of upper memory. `EMM386.EXE` carries a virtual
-device driver for Windows (`LoadHi`) that teaches it; ours has none yet, and
-refuses Windows 3.0 then. Standard mode of 3.0 does not start with the module
+enhanced mode with it on 86Box. It knows nothing of upper memory, so a
+virtual device driver, `UMB30.386`, teaches it: that maps the module's upper
+memory into Windows and each DOS box, one memory for all, as below 640 KB.
+`EMM386.KMD` names the file to Windows 3.0 alone, as it starts, and Windows
+loads it; it takes no memory otherwise. **Different:** `EMM386.EXE` carries
+such a driver in itself (`LoadHi`); ours is a file of its own that has to lie
+next to `EMM386.KMD` (`SETUP` puts it there). Without it the module says
+"EMM386: no UMB30.386" and Windows 3.0 does not start; with `NOEMS` and `RAM`
+only, as there is no upper memory otherwise. It is built with NASM alone, its
+linear executable (LE) laid out by hand. Standard mode of 3.0 does not start with the module
 loaded, nor does it with MS-DOS 6.22's `EMM386.EXE`; real mode does.
 
 `LOADMOD /U EMM386` goes back to real mode and gives everything back, for a

@@ -19,7 +19,7 @@ FILES = ["lionsdos.sys", "command.com", "cmdlite.com", "ansi.sys", "mem.com",
          "attrib.com", "label.com", "more.com", "find.com", "sort.com", "tree.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
-         "xms.kmd", "emm386.kmd", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "lfn.kmd", "mouse.kmd", "msmseser.kmd", "lgmseser.kmd", "msmseps2.kmd", "lgmseps2.kmd", "whmseser.kmd", "whmseps2.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
+         "xms.kmd", "emm386.kmd", "umb30.386", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "lfn.kmd", "mouse.kmd", "msmseser.kmd", "lgmseser.kmd", "msmseps2.kmd", "lgmseps2.kmd", "whmseser.kmd", "whmseps2.kmd", "emsdisk.sys", "loadmod.com", "setup.com"]
 TOOLS = ["less.com", "lsblk.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
@@ -62,6 +62,7 @@ On this disk
                 CONFIG.SYS: MODULE=XMS.KMD (ours, MS-DOS has HIMEM.SYS)
   EMM386.KMD    upper memory and EMS on a 386, after XMS.KMD: MODULE=EMM386.KMD
                 RAM, then DOS=UMB (ours, MS-DOS has EMM386.EXE)
+  UMB30.386     for EMM386.KMD, next to it: upper memory in Windows 3.0
   LTEMS.KMD     EMS 4.0 on a Lo-tech 2 MB EMS board, in place of its
                 LTEMM.EXE: MODULE=LTEMS.KMD (ours)
   DOSMGRTB.KMD  what a DOS 5 tells 32-bit GUIs such as Windows 3.0 in 386

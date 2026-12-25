@@ -18,7 +18,7 @@ from test_xms import FILEWORK
 from vm import MORE, QEMU, VM, XT, keynames
 
 EMM = "MODULE=A:\\XMS.KMD\nMODULE=A:\\EMM386.KMD\n"
-TOOLS = [B / "xms.kmd", B / "emm386.kmd", B / "xmstest.com", B / "mem.com", B / "loadmod.com",
+TOOLS = [B / "xms.kmd", B / "emm386.kmd", B / "umb30.386", B / "xmstest.com", B / "mem.com", B / "loadmod.com",
          B / "v86.com", B / "dmatest.com", B / "emschk.com", B / "vcpitest.com"]
 
 
@@ -90,8 +90,9 @@ def winimp(which, config, args=""):
         test_ems.work(disk)
         img = test_umb.boot(which, tmp, config, TOOLS + test if which == "ours" else (), test if which == "ms" else ())
         reference.run(img, disk, ["a:winimp imp.bin" + args + " > log.txt"], extra=["-m", "8"])
-        lines = dict(line.rstrip().rsplit(" ", 1) for line in test_ems.mt_text(disk, "LOG.TXT").splitlines()
-                     if line.strip() and not line.startswith("vxd"))
+        log = test_ems.mt_text(disk, "LOG.TXT").splitlines()
+        lines = dict(line.rstrip().rsplit(" ", 1) for line in log if line.strip() and not line.startswith("vxd"))
+        lines["vxd"] = [line[8:].strip() for line in log if line.startswith("vxd") and line[8:].strip()]
         d = pathlib.Path(tmp) / "imp.bin"
         if subprocess.run(["mcopy", "-n", "-i", disk, "::IMP.BIN", d], capture_output=True).returncode:
             return lines, None
@@ -221,7 +222,7 @@ class Emm386(unittest.TestCase):
             with self.subTest(option=option):
                 lines, imp = winimp("ours", f"{EMM.strip()} {option}\nDOS=HIGH\n")
                 self.assertEqual(lines, {"refused": "0000", "callback": "y", "startup info": "n",
-                                         "import version": "0B01", "device": device, "modes": "1010"})
+                                         "import version": "0B01", "device": device, "modes": "1010", "vxd": []})
                 self.assertTrue(imp["size"] and imp["end"], imp)
                 self.assertEqual([seg for seg, kind in imp["frames"].items() if kind == 3],
                                  [] if option == "NOEMS" else [0xD000, 0xD400, 0xD800, 0xDC00])
@@ -234,7 +235,8 @@ class Emm386(unittest.TestCase):
 
     def test_windows30(self):
         """Windows 3.0 gets the structure's version 1.00. It has no upper
-        memory: refused while a block is in use, not if there is some."""
+        memory, but is told to load UMB30.386, which lies next to the
+        module; refused if that is not there. 3.1 and later are not told."""
         for option in "", "NOEMS":
             with self.subTest(option=option):
                 lines, imp = winimp("ours", f"{EMM.strip()} {option}\nDOS=HIGH\n", " 3")
@@ -242,8 +244,37 @@ class Emm386(unittest.TestCase):
                                  ("0000", "y", "0001", "1010"))
                 self.assertEqual(imp, {"frames": {} if option else dict.fromkeys((0xD000, 0xD400, 0xD800, 0xDC00), 3),
                                        "umbs": 0, "end": True})
-        lines, imp = winimp("ours", f"{EMM.strip()} NOEMS\nDOS=UMB\n", " 3")
+                self.assertEqual(lines["vxd"], ["A:\\UMB30.386"] if option else [])
+        for module in "A:\\EMM386.KMD", "EMM386.KMD":
+            lines, imp = winimp("ours", f"MODULE=XMS.KMD\nMODULE={module} NOEMS\nDOS=UMB\n", " 3")
+            self.assertEqual((lines["refused"], lines["callback"], lines["modes"], lines["vxd"]),
+                             ("0000", "y", "1010", ["A:\\UMB30.386"]))
+        lines, imp = winimp("ours", f"{EMM.strip()} NOEMS\nDOS=UMB\n")
+        self.assertEqual((lines["refused"], lines["vxd"]), ("0000", []))
+        with unittest.mock.patch(f"{__name__}.TOOLS", [t for t in TOOLS if t.name != "umb30.386"]):
+            lines, imp = winimp("ours", f"{EMM.strip()} NOEMS\nDOS=UMB\n", " 3")
         self.assertEqual((lines["refused"], lines["callback"], lines["modes"][0]), ("0001", "n", "1"))
+
+    def test_umb30(self):
+        """UMB30.386 is a linear executable as Windows' loader wants it: every
+        fixup's place holds the address it is for, and the exported
+        device description block has its control procedure."""
+        d = (B / "umb30.386").read_bytes()
+        le = struct.unpack_from("<I", d, 0x3C)[0]
+        def dword(at):
+            return struct.unpack_from("<I", d, le + at)[0]
+        self.assertEqual((d[:2], d[le:le + 2], dword(0x10), dword(0x14), dword(0x28)), (b"MZ", b"LE", 0x8020, 1, 0x1000))
+        size, page = dword(0x2C), dword(0x80)
+        self.assertEqual((dword(dword(0x40)), page + size), (size, len(d)))
+        start, end = struct.unpack_from("<2I", d, le + dword(0x68))
+        fixes = {}
+        for at in range(le + dword(0x6C) + start, le + dword(0x6C) + end, 7):
+            kind, source, obj, target = struct.unpack_from("<HHBH", d, at)
+            self.assertEqual((kind, obj, struct.unpack_from("<I", d, page + source)[0]), (7, 1, target))
+            fixes[source] = target
+        ddb = struct.unpack_from("<I", d, le + dword(0x5C) + 5)[0]
+        self.assertIn(ddb + 0x18, fixes)
+        self.assertEqual(d[page + ddb + 12:page + ddb + 20], b"UMB30   ")
 
     def test_windows_standard(self):
         """Standard mode: neither refused nor a way out of V86 mode, as with

@@ -404,11 +404,9 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
       from XMS, and VCPITEST answers as under `EMM386.EXE`.
    6. Done: Windows for Workgroups 3.11 with the monitor loaded (the handover
       on INT 2Fh AX=1605h and the EMM import structure). Windows 3.0, too,
-      without `DOS=UMB`. Open: a virtual device driver, a file of its own that
-      only Windows 3.0 loads, to map upper memory into each DOS box, as
-      `LoadHi` in `EMM386.EXE`; `DOSMGRTB.KMD` must lie low then, Windows reads
-      its tables before that. And why 3.0a's enhanced mode does not start in
-      QEMU, with or without the module.
+      with upper memory through `UMB30.386`, a virtual device driver. Open:
+      why 3.0a's enhanced mode does not start in QEMU, with or without the
+      module.
    References: MS-DOS 5's `EMM386.EXE` first, JEMM386 (v5.87) second; also
    Ultima VII, which runs under no V86 monitor, for `OFF`. JEMM's source
    (github.com/Baron-von-Riedesel/Jemm) is read to understand, never copied:

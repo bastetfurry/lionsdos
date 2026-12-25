@@ -92,6 +92,7 @@ sv_fs:  dw      0
 sv_gs:  dw      0
 ivt:    dw      0x3FF                   ; the real-mode interrupt table
         dd      0
+w_phys: dd      0                       ; upper memory's pages, for UMB30.386
 umbt:   times UMBS * 5 db 0             ; upper blocks: segment, paragraphs,
 umbend: dw      umbt                    ; 1 if given; behind the last
 ; Windows
@@ -185,21 +186,32 @@ w_int2f:
         jnz     .iret
         push    cs
         pop     ds
+        test    byte [flags], F_UMB
+        jz      .give
         cmp     word [w_ver], 0x030A    ; Windows 3.0 has no upper memory
-        jae     .give                   ; without a virtual device driver:
-        mov     di, umbt                ; not while a block is in use
-.block: cmp     di, [umbend]
-        jae     .give
-        cmp     byte [di + 4], 0
-        jne     .refuse
-        add     di, 5
-        jmp     .block
-.refuse:
+        jae     .give                   ; without UMB30.386, a virtual device
+        mov     [w_sis + 2], bx         ; driver: it is to load it
+        mov     [w_sis + 4], es
+        push    dx
+        mov     dx, w_file              ; there?
+        mov     ax, 0x3D00
+        int     0x21
+        jnc     .there
+        mov     dx, m_nofile
+        mov     ah, 9
+        int     0x21
+        pop     dx
         xor     si, si
         mov     ds, si
-        jmp     .iret
-.give:  mov     di, [w_dev]
-        mov     cl, 0
+        jmp     .iret                   ; (CL = 1: refused)
+.there: mov     bx, ax
+        mov     ah, 0x3E
+        int     0x21
+        pop     dx
+        push    cs
+        pop     es
+        mov     bx, w_sis
+.give:  mov     cl, 0
         mov     si, w_switch
         mov     ah, 'X'
 .name:  mov     [cs:di + 10 + 3], ah
@@ -457,6 +469,13 @@ m_hookx:        db 'EMM386: another program hooked XMS', 0
 m_umbuse:       db 'EMM386: its upper memory is in use', 0
 m_vcpi:         db 'EMM386: a DOS extender uses it', 0
 
+m_nofile: db    'EMM386: no UMB30.386', 13, 10, '$'
+w_sis:  db      3, 0                    ; Windows 3.0's startup information:
+        dd      0                       ; the next one's, the driver's file,
+        dw      w_file, 0               ; and what it gets
+        dw      umbt, 0
+        dd      0
+
         align   16, db 0
 ndev:   dd      -1                      ; the device without EMS.
         dw      0xC000
@@ -465,7 +484,9 @@ ndev:   dd      -1                      ; the device without EMS.
 .int67: mov     ah, 0x84                ; INT 67h has no functions then, but
         iret                            ; VCPI's; Windows wants it in this
                                         ; segment, for the name
-stub_end:                               ; NOEMS keeps this
+w_file: times   80 db 0                 ; UMB30.386's path
+stub_end:                               ; NOEMS keeps this, up to the path's
+                                        ; end
 
 ; ---- EMS, kept only with it ---------------------------------------------------
 
@@ -496,7 +517,38 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         je      .386
         stc                             ; (a short jump: 8086 code)
         retf
-.386:   call    args
+.386:   push    si
+        push    ds
+        push    es
+        mov     si, di                  ; our file's full path: UMB30.386 is
+        push    es                      ; next to it
+        push    ds
+        pop     es
+        pop     ds
+        mov     di, buf
+        mov     ah, 0x60
+        int     0x21
+        push    es
+        pop     ds
+        mov     si, buf
+        mov     di, w_file
+        mov     bx, di
+.path:  lodsb
+        stosb
+        cmp     al, '\'
+        jne     .pnext
+        mov     bx, di
+.pnext: or      al, al
+        jnz     .path
+        mov     di, bx
+        mov     si, m_umb30
+        mov     cx, 10
+        rep     movsb
+        mov     [fileend], di
+        pop     es
+        pop     ds
+        pop     si
+        call    args
         jc      .fail
         smsw    ax
         mov     dx, m_pm
@@ -623,6 +675,10 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         mov     [w_cr3], eax
         mov     eax, [b_phys]
         mov     [w_imp], eax
+        mov     eax, [umbphys]
+        mov     [w_phys], eax
+        mov     [w_sis + 8], cs
+        mov     [w_sis + 12], cs
         call    enterv86
         mov     ah, 6                   ; V86 mode: A20 back as it was
         call    far [xms]
@@ -649,7 +705,7 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         jz      .noems
         jmp     ems_ready               ; the tables, over this
 .noems: mov     word [KMD.dev], ndev    ; no EMMXXXX0 then
-        mov     ax, stub_end
+        mov     ax, [fileend]
         clc
         retf
 .free:  mov     dx, [hpool]
@@ -1403,6 +1459,7 @@ trapped: dw     0x60, 0x64, 0x92
 %assign p p + 1
 %endrep
         dw      0xFFFF
+fileend: dw     0                       ; behind UMB30.386's path
 keep:   dw      0                       ; pages of VCPI's reserve
 phys:   dd      0                       ; where the monitor is
 off0:   dd      0                       ; and there in the block
@@ -1424,6 +1481,7 @@ k_excl:  db     'X=', 0
 m_cpu:  db      'EMM386: needs a 386 or later', 0
 m_pm:   db      'EMM386: the processor is in protected mode already', 0
 m_xms:  db      'EMM386: needs XMS.KMD before it', 0
+m_umb30:        db 'UMB30.386', 0
 m_mem:  db      'EMM386: not enough extended memory', 0
 m_frame: db     'EMM386: no 64 KB free for the page frame (FRAME=, X=, NOEMS)', 0
 m_usage: db     'EMM386: [KB] [RAM|NOEMS] [FRAME=] [I=] [X=] [H=]', 0
