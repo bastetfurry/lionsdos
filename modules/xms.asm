@@ -75,15 +75,15 @@ int15:  cmp     ah, 0x88                ; no extended memory but ours
         jc      .old                    ; off: the BIOS leaves it so
         pushf
         call    far [cs:old15]
-        call    a20test
+        pushf                           ; the BIOS's flags
+        call    a20test                 ; (Award's leaves A20 off, SeaBIOS on)
         jnc     .ret
-        pushf
         push    ax
         mov     al, 1
         call    a20
         pop     ax
-        popf
-.ret:   retf    2                       ; the BIOS's flags
+.ret:   popf
+        retf    2
 
 int2f:  cmp     ax, 0x4300
         jne     .entry

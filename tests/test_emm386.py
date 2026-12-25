@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference, test_ems, test_umb
 from test_umb import B, HAVE, config_disk, run
 from test_xms import FILEWORK
-from vm import VM, XT, keynames
+from vm import MORE, QEMU, VM, XT, keynames
 
 EMM = "MODULE=A:\\XMS.KMD\nMODULE=A:\\EMM386.KMD\n"
 TOOLS = [B / "xms.kmd", B / "emm386.kmd", B / "xmstest.com", B / "mem.com", B / "loadmod.com",
@@ -56,12 +56,12 @@ class Emm386(unittest.TestCase):
     def test_start(self):
         """What it says, and why it does not start."""
         for args, want in (("", "256 KB EMS, page frame at D000h"),
-                           ("RAM", "256 KB EMS, page frame at D000h, 16 KB upper memory"),
-                           ("noems", "80 KB upper memory"),
+                           ("RAM", f"256 KB EMS, page frame at D000h, {16 + MORE} KB upper memory"),
+                           ("noems", f"{80 + MORE} KB upper memory"),
                            ("1024 frame=cc00 h=10", "1024 KB EMS, page frame at CC00h"),
                            ("RAM X=D000-DFFF", "no 64 KB free for the page frame (FRAME=, X=, NOEMS)"),
-                           ("NOEMS X=D000-D3FF", "64 KB upper memory"),
-                           ("NOEMS I=C900-CBFF", "92 KB upper memory"),
+                           ("NOEMS X=D000-D3FF", f"{64 + MORE} KB upper memory"),
+                           ("NOEMS I=C900-CBFF", f"{96 if MORE else 92} KB upper memory"),
                            ("10", "[KB] [RAM|NOEMS] [FRAME=] [I=] [X=] [H=]"),
                            ("RAMS", "[KB] [RAM|NOEMS] [FRAME=] [I=] [X=] [H=]")):
             with self.subTest(args=args):
@@ -139,7 +139,7 @@ class Emm386(unittest.TestCase):
                         vm.key("ret")
                     else:
                         vm.key("ctrl", "alt", "delete")
-                    vm.wait_for("Booting from", 30)
+                    vm.wait_for("Booting from" if VM is QEMU else "Award", 30)
                     self.assertIn("V86 mode\n", vm.wait_for("A:\\>", 60))
 
     def test_xt(self):
@@ -191,14 +191,14 @@ class AsMs(unittest.TestCase):
         blocks, linked in the same way, LH and LOADHIGH the same. DMA into
         it."""
         got = self.same("NOEMS", test_umb.Upper.COMMANDS + ["a:dmatest emm386.exe"])
-        self.assertIn("\nCC01 M 0000 13ED ..\n", got[0])
+        self.assertIn(f"\n{test_umb.FIRST} M 0000 {0x13ED + MORE * 64:04X} ..\n", got[0])
         self.assertEqual(got[-1], "umb ok\nems none")
 
     def test_ram(self):
         """With EMS: the page frame at D000h, 16 KB upper memory before it.
         DMA into the frame across two windows and out of it."""
         got = self.same("RAM", test_umb.Upper.COMMANDS + ["a:dmatest emm386.exe"])
-        self.assertEqual(got[-1], "umb none\nems ok\nwrite ok")
+        self.assertEqual(got[-1], ("umb ok" if MORE else "umb none") + "\nems ok\nwrite ok")
 
 
 if __name__ == "__main__":

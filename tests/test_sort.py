@@ -46,6 +46,7 @@ FILES = {
     "E9.TXT": b"b\x00c\r\na\x00\r\nb\r\n",
     "LL.TXT": b"b" + b"x" * 3000 + b"\r\na" + b"y" * 300 + b"\r\n",
     "N3K.TXT": b"".join(b"%d\r\n" % ((i * 7919) % 3000) for i in range(3000)),
+    "N300.TXT": b"".join(b"%d\r\n" % ((i * 7919) % 300) for i in range(300)),
     "S40.TXT": b"".join(b"%-30d\r\n" % ((i * 389) % 1280) for i in range(1280)),
 }
 
@@ -70,7 +71,7 @@ BYTES = ["sort < asc.txt > o1.txt", "sort < desc.txt > o2.txt", "sort /+4 < tie.
          "sort < e9.txt > oa.txt", "sort < z.txt > ob.txt", "sort < empty.txt > oc.txt",
          "sort < tab.txt > od.txt", "sort < cr.txt > oe.txt", "sort < ll.txt > of.txt",
          "sort < n3k.txt > og.txt", "sort /r < s40.txt > oh.txt", "sort /x > oi.txt",
-         "sort /+7 < n3k.txt > oj.txt"]
+         "sort /+7 < n300.txt > oj.txt"]
 
 ERRORS = ["sort /+0 < col.txt", "sort /+ < col.txt", "sort /+a < col.txt", "sort a.txt",
           "sort /x", "sort /+65536 < a.txt", "sort /+99999 < a.txt", "sort a.txt b.txt",

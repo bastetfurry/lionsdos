@@ -222,6 +222,9 @@ pass:   mov     ax, [total]             ; the tracks of this pass
         jc      ended
 .other: mov     bx, dst
         call    usedrive
+%ifndef COMP
+        jc      unfit
+%endif
         mov     es, [bigseg]
         mov     ax, [t]
 .wtrack:
@@ -288,8 +291,11 @@ another:
         cmp     al, 'N'
         je      .no
         cmp     al, 'Y'
-        jne     .ask
+        je      .yes
         call    nl
+        call    nl
+        jmp     .ask
+.yes:   call    nl
         jmp     again
 .no:    call    nl
         mov     al, [level]
@@ -520,6 +526,7 @@ insert: cmp     byte [bx + D_DRV], 0xFF
 presskey:                               ; (the line ends before the key,
         call    say                     ; as in MS-DOS)
         db      13, 10, 'Press any key to continue . . .', 13, 10, 0
+presskey_wait:
         mov     ax, 0x0C08
 .key:   int     0x21
         mov     ah, 8                   ; an extended key: its second byte
@@ -606,7 +613,26 @@ readboot:
         mov     cl, 1
         call    bios
         pop     ax
-        ret
+        jnc     .ret
+        cmp     byte [status], 0x80     ; no diskette there: again
+        stc
+        jne     .ret
+        call    say
+        db      'Not ready - ', 0
+        call    putdrive
+        call    say
+        db      13, 10, 'Make sure a diskette is inserted into', 13, 10
+        db      'the drive and the door is closed', 13, 10, 0
+%ifdef COMP
+        call    presskey
+%else
+        call    say
+        db      13, 10, 'Press CTRL+C to abort,', 13, 10
+        db      'or correct this problem and press any other key to continue . . .', 13, 10, 0
+        call    presskey_wait
+%endif
+        jmp     readboot
+.ret:   ret
 .file:  xor     cx, cx
         xor     dx, dx
         mov     ah, 0x3F
@@ -683,6 +709,13 @@ fileio: push    ax
 .ret:   ret
 
 ; "Unrecoverable read error on drive B:", "Side 0, track 7"
+putdrive:                               ; the drive of the desc at BX
+        mov     al, [bx + D_DRV]
+        add     al, 'A'
+        call    putc
+        mov     al, ':'
+        jmp     putc
+
 readerr:
         call    say
         db      13, 10, 'Unrecoverable read error on ', 0
@@ -695,11 +728,7 @@ fault:  push    ax
         je      .file
         call    say
         db      'drive ', 0
-        mov     al, [bx + D_DRV]
-        add     al, 'A'
-        call    putc
-        mov     al, ':'
-        call    putc
+        call    putdrive
         jmp     short .side
 .file:  mov     si, [bx + D_NAME]
         call    puts
@@ -862,6 +891,21 @@ firstdst:
 .done:  clc
         ret
 
+; The drive cannot make this format (a 1.2 MB one 80 tracks of 9 sectors)
+unfit:  mov     sp, stack_top
+        cmp     byte [fmtsaid], 0
+        jne     .said
+        call    sayfmt
+.said:  call    say
+        db      13, 10, 'Drive types or diskette types', 13, 10
+        db      'not compatible', 13, 10, 0
+        mov     byte [level], 4
+        jmp     ended
+
+sayfmt: call    say
+        db      13, 10, 'Formatting while copying', 13, 10, 0
+        ret
+
 ; Write track AX from ES:0: formatted first when it has to be, verified
 ; with /V. Says what went wrong.
 puttrack:
@@ -882,12 +926,12 @@ puttrack:
         jne     .bad
         mov     byte [fmt], 1
         call    usedrive
+        jc      unfit
 .format:
         cmp     byte [fmtsaid], 0
         jne     .fmt
         mov     byte [fmtsaid], 1
-        call    say
-        db      13, 10, 'Formatting while copying', 13, 10, 0
+        call    sayfmt
 .fmt:   push    es
         mov     es, [bufseg]
         call    format

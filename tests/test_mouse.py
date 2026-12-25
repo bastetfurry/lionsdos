@@ -7,7 +7,7 @@ and with -serial msmouse a Logitech at COM1."""
 import pathlib, re, sys, tempfile, time, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
-from vm import BOX, BOX_ROMS, EMU, VM, XT, XT_BIN, Box86, keynames
+from vm import BOX, BOX_ROMS, EMU, QEMU, VM, XT, XT_BIN, Box86, keynames
 
 B = reference.B
 DRIVERS = [B / f"{n}.kmd" for n in ("msmseser", "lgmseser", "msmseps2", "lgmseps2",
@@ -138,6 +138,7 @@ class OnXT(unittest.TestCase):
             self.assertIn("No modules loaded", command(xt, "loadmod", 2))
 
 
+@unittest.skipUnless(VM is QEMU, "QEMU's mice (86Box's: In86Box)")
 class InQEMU(unittest.TestCase):
     def pc(self, files, config=None, extra=()):
         tmp = tempfile.TemporaryDirectory()

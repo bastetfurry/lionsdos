@@ -83,7 +83,7 @@ def lionsdos(tmp, tools):
 
 
 def run(boot, disk, commands, timeout=30, explore=False, snap=False, media=None,
-        ready=None, extra=()):
+        ready=None, extra=(), pc=None):
     """Type each command on drive B:; returns what each printed. In
     "cmd|a|b" the parts after "|" (one without blanks around it: a pipe has
     them) are typed one after the other, each once
@@ -91,12 +91,12 @@ def run(boot, disk, commands, timeout=30, explore=False, snap=False, media=None,
     Enter: "!x" one key, "!<esc>" a key by its name. "@B=name" puts another
     diskette into B: (or A:): one of media (a dict of paths), "boot" the
     one started from, "-" none; "name:ro" write-protected. extra: more
-    arguments for QEMU. ready: a pattern
+    arguments for QEMU; pc: QEMU or BoxVM, not VM. ready: a pattern
     the screen must end with before an answer (and after a key, a screen
     that has changed), for programs that are quiet a while before they ask. With snap, the screen before each
     answer is part of what the command printed."""
     out = []
-    with VM(boot, keep=True, b=disk, extra=extra) as vm:
+    with (pc or VM)(boot, keep=True, b=disk, extra=extra) as vm:
         vm.wait_for(">", max(20, timeout))      # (MSCDEX on two drives: slow)
         vm.type(keynames("b:\n"))
         vm.wait_for("B:\\>")
@@ -132,9 +132,9 @@ def run(boot, disk, commands, timeout=30, explore=False, snap=False, media=None,
                 time.sleep(0.2)
                 screen = vm.screen().rstrip()
                 lines = screen.splitlines()
-                if len(lines) > 1 and PROMPT.match(lines[-1]) and lines[-1].endswith(">"):
-                    stable = stable + 1 if screen == last else 0
-                    if stable >= 3:
+                if lines and PROMPT.match(lines[-1]) and lines[-1].endswith(">"):
+                    stable = stable + 1 if screen == last and not vm.busy() else 0
+                    if stable >= (3 if len(lines) > 1 else 8):  # (it cleared the screen)
                         break
                 last = screen
                 if time.monotonic() > end:
@@ -176,7 +176,7 @@ def settle(vm, quiet=0.6):
     while True:
         time.sleep(0.1)
         screen = vm.screen()
-        if screen != last:
+        if screen != last or vm.busy():
             last, since = screen, time.monotonic()
         elif time.monotonic() - since >= quiet:
             return
@@ -199,11 +199,12 @@ def attributes(disk):
 
 
 def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
-            snap=False, extra=None, normalize=None):
+            snap=False, extra=None, normalize=None, mspc=None):
     """Both systems, the same commands on the same disk: the same output for
     each command, and the same disk afterwards. extra("ms") and extra("ours"):
     more arguments for each one's QEMU. normalize: applied to both outputs
-    before comparing, for wording that need not match."""
+    before comparing, for wording that need not match. mspc: QEMU for
+    MS-DOS's side, where 86Box brings out a quirk of it."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         theirs, ours = tmp / "theirs.img", tmp / "ours.img"
@@ -212,7 +213,7 @@ def compare(test, make_disk, commands, ms_tools, our_tools, state=attributes,
         ms, lions = msdos(tmp, ms_tools), lionsdos(tmp, our_tools)
         with concurrent.futures.ThreadPoolExecutor(2) as both:   # side by side
             want = both.submit(run, ms, theirs, commands, snap=snap,
-                               extra=extra("ms") if extra else ())
+                               extra=extra("ms") if extra else (), pc=mspc)
             got = both.submit(run, lions, ours, commands, snap=snap,
                               extra=extra("ours") if extra else ())
             want, got = want.result(), got.result()

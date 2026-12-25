@@ -206,6 +206,16 @@ SUITES := tests/test_boot.py \
 
 test test-web: export TMPDIR = $(TESTTMP)
 
+# On 86Box (make 86box) and MartyPC (make emu), with real BIOSes. PC=qemu: QEMU
+# in 86Box's place, quicker to set up, but too friendly to be the real test.
+# FLOPPY=real: 86Box's diskettes as slow as real ones
+# (not ?=: make has a PC of its own, the Pascal compiler)
+ifeq ($(origin PC),default)
+PC := 86box
+endif
+test: export PC := $(PC)
+test: export FLOPPY := $(FLOPPY)
+
 test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/lfn.kmd $(MOUSE) $(B)/lfntest.com $(B)/dcchs.com $(B)/mousetst.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
@@ -228,14 +238,14 @@ emu: $(MARTYPC) $(CTMOUSE)
 	cd tests/xt && cargo build --release --locked --target-dir $(CURDIR)/.emu/target
 
 # 86Box for the tests: many PCs with their own BIOS, no window. It has a socket
-# to drive it; ours is only the wheel for it (tests/86box). ROMs are the user's.
+# to drive it; ours is the wheel and the debug port E9h for it (tests/86box). ROMs are the user's.
 BOX86 := .emu/86box
 BOX86_COMMIT := 285ef18eef60d148fdad3caf981a5b0175bf76ad
-$(BOX86)/.patched: tests/86box/wheel.patch
+$(BOX86)/.patched: tests/86box/automation.patch
 	mkdir -p $(BOX86)
 	cd $(BOX86) && { [ -d .git ] || git init -q; } && \
 	  git fetch -q --depth 1 https://github.com/86Box/86Box.git $(BOX86_COMMIT) && \
-	  git checkout -q -f FETCH_HEAD && git apply $(CURDIR)/tests/86box/wheel.patch
+	  git checkout -q -f FETCH_HEAD && git apply $(CURDIR)/tests/86box/automation.patch
 	touch $@
 86box: $(BOX86)/.patched
 	cmake -S $(BOX86) -B $(BOX86)/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAUTOMATION=ON \

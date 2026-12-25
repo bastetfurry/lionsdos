@@ -125,8 +125,8 @@ init:
         mov     [es:0x1E * 4 + 2], ds
 
         call    i_clock
-        mov     ah, 0x88                ; an XT does not know this call
-        stc
+        mov     ah, 0x88                ; an XT does not know this call and says
+        clc                             ; so; Award's leaves carry as it was
         int     0x15
         jc      .noext
         mov     [extmem], ax
@@ -724,7 +724,7 @@ i_defend:
 i_noshell:
         db      'SHELL= not found, using COMMAND.COM', 13, 10, '$'
 i_banner:
-        db      'LionsDOS 0.4', 13, 10, '$'
+        db      'LionsDOS 0.4.1', 13, 10, '$'
 i_drive:        db 0
 i_top:          dw 0
 i_code:         dw 0

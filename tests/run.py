@@ -15,17 +15,23 @@ what goes wrong in a suite's process itself; INFO: the rest. The console
 shows when suites start and end, and WARN and ERROR lines.
 
 The longest tests start first, by their times from the last run (kept in
-build/test-times.json), so that the long ones do not end up running alone at
+build/test-times.json, test-times-86box.json), so that the long ones do not end up running alone at
 the end. Each suite makes its own disk images and VMs in its own temporary
 directories, so they do not get in each other's way; only the screen
 timings (a screen that is quiet for a while is done) need a machine that is
 not overloaded: -j 1 runs them one after the other.
+
+With PC=86box in the environment (make test's default) the PCs are 86Box's instead of QEMU's (see
+tests/vm.py): slower hardware, but real BIOSes. Their clock is the emulated
+one, so a busy machine does no harm.
 """
 import argparse, datetime, importlib, json, os, pathlib, re, subprocess, sys, threading, \
     time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TIMES = ROOT / "build" / "test-times.json"
+PC = os.environ.get("PC") or "qemu"
+BOX = PC == "86box"
+TIMES = ROOT / "build" / ("test-times-86box.json" if BOX else "test-times.json")
 
 
 class Log:
@@ -105,6 +111,10 @@ def main():
     parser.add_argument("--log", default=str(ROOT / "build" / "test.log"))
     parser.add_argument("suites", nargs="*")
     args = parser.parse_args()
+    if PC not in ("86box", "qemu"):
+        sys.exit(f"PC={PC}: 86box or qemu")
+    if BOX and not (ROOT / ".emu/86box/build/src/86Box").exists():
+        sys.exit("No 86Box: \"make 86box\" builds it, PC=qemu tests on QEMU (see README.md)")
     suites = args.suites or sorted(str(p.relative_to(ROOT))
                                    for p in (ROOT / "tests").glob("test_*.py"))
     numbers = {s: i + 1 for i, s in enumerate(suites)}
@@ -117,6 +127,7 @@ def main():
     key = lambda job: job[0] + (" " + job[1] if job[1] else "")
     queue = sorted(jobs, key=lambda j: -times.get(key(j), times.get(j[0], 0)))
     log = Log(args.log)
+    log.line(0, "INFO", f"{len(jobs)} tests on {'86Box' if BOX else 'QEMU'}", console=True)
     results, running = {}, []
     start = time.monotonic()
     while queue or running:

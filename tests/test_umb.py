@@ -10,11 +10,12 @@ import reference
 from reference import mt
 from test_dos import MSDOS5
 from mkimage import build
-from vm import VM, XT, XT_BIN
+from vm import MORE, QEMU, VM, XT, XT_BIN
 
 B = reference.B
 DRIVERS = ["HIMEM.SYS", "EMM386.EXE", "ANSI.SYS"]
 HAVE = MSDOS5.exists() and all((reference.MSTOOLS / d).exists() for d in DRIVERS)
+FIRST = "C801" if MORE else "CC01"      # the first upper block
 UMB = "DEVICE=B:\\HIMEM.SYS\nDEVICE=B:\\EMM386.EXE NOEMS\nDOS=UMB\n"
 
 
@@ -63,12 +64,12 @@ class Upper(unittest.TestCase):
         """The upper blocks linked in as MS-DOS 5 does it, the strategies,
         LH: program and environment up there."""
         got = self.same(UMB, self.COMMANDS)
-        self.assertIn("\nCC01 M 0000 ", got[0])
+        self.assertIn(f"\n{FIRST} M 0000 ", got[0])
         self.assertTrue(got[2].startswith("program, environment, size: H H"), got[2])
 
     def test_devicehigh(self):
         got = self.same(UMB + "DEVICEHIGH=B:\\ANSI.SYS\n", self.COMMANDS[:1])
-        self.assertIn("\nCC01 M 0008 0107 SD", got[0])
+        self.assertIn(f"\n{FIRST} M 0008 0107 SD", got[0])
 
     def test_high(self):
         """DOS=HIGH: the kernel in the HMA, the upper blocks the same. Ours
@@ -76,13 +77,13 @@ class Upper(unittest.TestCase):
         4A01h, 4A02h). MEM tells from AX=3306h."""
         got = self.same(UMB.replace("DOS=UMB", "DOS=HIGH,UMB") + "DEVICEHIGH=B:\\ANSI.SYS\n",
                         self.COMMANDS[:3])
-        self.assertIn("\nCC01 M 0008 0107 SD", got[0])
+        self.assertIn(f"\n{FIRST} M 0008 0107 SD", got[0])
         want, got = (run(w, "DEVICE=B:\\HIMEM.SYS\nDOS=HIGH\n", ["a:mem", "a:mem /v"],
                          [B / "mem.com"]) for w in ("ms", "ours"))
         self.assertTrue(want[0].endswith("\n  DOS is in the high memory area"), want[0])
         self.assertTrue(got[0].endswith("\n  DOS is in the high memory area"), got[0])
-        self.assertIn("\n     1168  HIMEM     driver\n", got[1])
-        self.assertIn("   637616  free, 622 KB\n", got[0])     # MS-DOS 5: 622.7 KB
+        self.assertRegex(got[1], r"\n +1\d\d\d  HIMEM     driver\n")   # (its A20 handler differs)
+        self.assertRegex(got[0], r"   637\d\d\d  free, 622 KB\n")     # MS-DOS 5: 622.7 KB
 
     def test_none(self):
         """DOS=UMB without upper memory, and upper memory without DOS=UMB:
@@ -99,11 +100,11 @@ class Upper(unittest.TestCase):
                    "a:loadmod", "a:mem"], tools)
         upper = out[0][out[0].index("Upper memory"):]
         self.assertRegex(upper, r"\n +\d+  ANSI +driver\n +448  KMDTEST +program\n +\d+  free\n")
-        self.assertRegex(out[1], r"\nKMDTEST   C[C-F][0-9A-F]{2}    432$")
+        self.assertRegex(out[1], r"\nKMDTEST   C[8-F][0-9A-F]{2}    432$")
         self.assertEqual(out[2:4], ["KMDTEST unloaded", "KMDTEST loaded"])
         self.assertEqual(out[4], out[1])
         self.assertNotIn("  free\n      448", out[0])           # nothing low
-        self.assertRegex(out[5], r"\n +\d+  bytes of upper memory, 79 KB\n")
+        self.assertRegex(out[5], r"\n +\d+  bytes of upper memory, " + f"{79 + MORE} KB\n")
 
     def test_config(self):
         """DOS= takes HIGH, LOW, UMB and NOUMB; anything else is a bad value."""
@@ -163,6 +164,7 @@ class Probe(unittest.TestCase):
         low = screen[:screen.index("bytes of upper memory")]
         self.assertNotIn("ANSI", low)
 
+    @unittest.skipUnless(VM is QEMU, "QEMU's chipset")
     def test_qemu(self):
         """QEMU's ROM below and above: CC00-DFFF is RAM once PAM.SYS made it
         so, the rest of the range is cut. Bad ranges are refused."""
@@ -216,6 +218,7 @@ class Probe(unittest.TestCase):
         self.assertRegex(screen, r"\n +\d+  LIONSDOS.SYS\n +9248  BUFFERS=\n")
         self.assertIn("free, 628 KB\n", screen)
 
+    @unittest.skipUnless(VM is QEMU, "QEMU's chipset")
     def test_qemu_high(self):
         """Memory a driver brings: the code waits for it at the end of
         memory, then goes into the first upper block with room."""

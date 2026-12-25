@@ -117,7 +117,7 @@ format: xor     di, di
 ; Diskette parameters for the geometry, for BIOS unit DL, with our sectors
 ; per track and gap. With AL not 0, to format: the BIOS's own for this
 ; media type (AT, AH=18h). Else, and on an XT, the table it had (reading,
-; an AT's BIOS finds the media type itself).
+; an AT's BIOS finds the media type itself). Carry if the drive cannot.
 setdpt: push    es
         push    di
         push    ax
@@ -138,8 +138,14 @@ setdpt: push    es
         dec     ch
         mov     cl, [spt]
         int     0x13
-        jc      .own
-        or      ah, ah
+        jnc     .known
+        cmp     ah, 0x0C                ; not in this drive
+        jne     .own
+        pop     di
+        pop     es
+        stc
+        ret
+.known: or      ah, ah
         jnz     .own
         push    ds                      ; ES:DI = its table
         push    es

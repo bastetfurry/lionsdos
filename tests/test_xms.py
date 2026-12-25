@@ -5,7 +5,9 @@ prints what it returns."""
 import concurrent.futures, pathlib, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_umb import B, HAVE, config_disk, run
-from vm import XT, XT_BIN
+from vm import QEMU, VM, XT, XT_BIN
+
+FREE = 2880 if VM is QEMU else 3008      # KB of 4 MB (QEMU keeps some for ACPI)
 
 XMS = "MODULE=A:\\XMS.KMD\n"
 TOOLS = [B / "xms.kmd", B / "xmstest.com", B / "mem.com", B / "loadmod.com"]
@@ -43,7 +45,7 @@ class Xms(unittest.TestCase):
         """DOS=HIGH with it, as with HIMEM: its functions behind DOS in the
         HMA, 592 bytes left below. It cannot go while it is there."""
         got = run("ours", XMS + "DOS=HIGH\n", ["a:mem", "a:loadmod /u xms", "a:loadmod"], TOOLS)
-        self.assertTrue(got[0].endswith("\n  2949120  of it free (XMS), 2880 KB\n"
+        self.assertTrue(got[0].endswith(f"\n  {FREE * 1024}  of it free (XMS), {FREE} KB\n"
                                         "  DOS is in the high memory area"), got[0])
         self.assertIn("free, 623 KB\n", got[0])
         self.assertEqual(got[1], "XMS is in use")

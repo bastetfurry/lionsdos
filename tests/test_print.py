@@ -12,6 +12,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
 from reference import B, mt
 from test_dos import MSDOS5
+from vm import QEMU, VM
 
 MS = reference.MSTOOLS
 BIG = b"".join(b"line %05d of the big file, some text to fill it up a bit\r\n" % i
@@ -83,6 +84,8 @@ class Print(unittest.TestCase):
     def test_queue(self):
         ms, ours = self.compare(QUEUE)
         self.assertEqual(ours, ms)
+        if VM is not QEMU:                  # 86Box's printer is done before that
+            return
         self.assertIn(b"\r\n\nFile B:\\BIG.TXT canceled by operator\r\x0c\x07", ours)
         self.assertIn(b"\r\n\nAll files canceled by operator\r\x0c\x07", ours)
 

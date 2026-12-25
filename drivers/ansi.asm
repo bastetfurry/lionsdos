@@ -41,7 +41,7 @@ number:         db 0
 filled:         db 0                    ; odd = a number is due, 2 = after a string
 quote:          db 0
 ; keyboard
-xkeys:          db 0                    ; 10h with /X
+xkeys:          db 0                    ; 10h with /X or an enhanced keyboard
 qpos:           dw queue                ; waiting bytes
 qlen:           dw 0
 broken:         db 0                    ; Ctrl-Break
@@ -307,11 +307,9 @@ linefeed:
         mov     ax, 0x0601
         xor     cx, cx
         mov     dh, [lastrow]
-        mov     bh, 7                   ; new lines are always plain
-        jmp     short clear.attr
 ; Scroll or clear the rows CH to DH from column CL on, AX as for INT 10h
 clear:  mov     bh, [attr]
-.attr:  mov     dl, [cols]
+        mov     dl, [cols]
         dec     dl
         cmp     byte [direct], 0
         jne     .go
@@ -820,8 +818,9 @@ display:
         mov     ax, 0x40
         mov     es, ax
         mov     dl, [es:0x49]           ; mode
+        mov     dh, [es:0x65]           ; bit 5: text blinks
         pop     es
-        mov     word [es:di + 4], 1     ; blinking, not bright backgrounds
+        mov     word [es:di + 4], 1     ; bright backgrounds, no blinking
         mov     si, modes
 .find:  cmp     dl, [si]
         je      .found
@@ -833,6 +832,12 @@ display:
         lodsb                           ; 1 = text, 2 = graphics
         mov     ah, 0
         mov     [es:di + 6], ax
+        test    dh, 0x20
+        jz      .size
+        dec     ax
+        jnz     .size
+        mov     [es:di + 4], ax
+.size:
         lodsw
         mov     [es:di + 8], ax
         lodsw
@@ -859,20 +864,18 @@ display:
         jne     c_unknown
 .lines: mov     cx, [es:di + 16]        ; 25, or 43 and 50 with the small font
         push    ax
+        mov     ax, 0x1202              ; a VGA: 400 lines from the next mode on,
+        cmp     cx, 43                  ; 350 for 43
+        jne     .scan
+        dec     ax
+.scan:  mov     bl, 0x30
         call    bios
         pop     ax
+        call    bios
         cmp     cx, 25
         je      .setok
         push    cx
-        cmp     cx, 43
-        jne     .fifty
-        push    ax                      ; 350 lines, then the same mode again:
-        mov     ax, 0x1201              ; 40 columns stay 40
-        mov     bl, 0x30
-        call    bios
-        pop     ax
-        call    bios
-.fifty: mov     ax, 0x1112
+        mov     ax, 0x1112
         mov     bl, 0
         call    bios
         call    look
@@ -961,6 +964,11 @@ c_init: mov     word [es:bx + 14], resident
         jne     .vectors
         mov     byte [xkeys], 0
 .vectors:
+        xor     ax, ax
+        mov     es, ax
+        mov     al, [es:0x496]
+        and     al, 0x10
+        or      [xkeys], al
         mov     ax, 0x352F
         int     0x21
         mov     [old2f], bx

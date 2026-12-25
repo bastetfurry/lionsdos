@@ -8,7 +8,7 @@ import difflib, os, pathlib, re, shutil, struct, subprocess, sys, tempfile, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build, mt
-from vm import VM, XT, XT_BIN, keynames
+from vm import QEMU, VM, XT, XT_BIN, keynames
 B = ROOT / "build"
 MSDOS5 = pathlib.Path(os.environ.get("LIONSDOS_MSDOS5", ROOT / "testprograms/msdos5.img"))
 
@@ -476,6 +476,9 @@ class Dos(unittest.TestCase):
                                      DRIVERS / "ANSI.SYS", options)
                 got = self.run_ansi(self.lionsdos(prog="ansi.com", data=False),
                                     B / "ansi.sys", options)
+                if VM is QEMU:              # MS-DOS lets the BIOS scroll: a new line
+                    want, got = (re.sub(r"(?m)^(  18..) ..20", r"\1 --20", log)     # is plain there,
+                                 for log in (want, got))    # in the colour set on real ones
                 self.same(["log"], [want], [got])
 
     def test_mem(self):
@@ -605,8 +608,8 @@ class Dos(unittest.TestCase):
         self.assertTrue(screen.startswith("over here"), screen)     # leading space stripped
         self.assertIn("1 file(s)", screen)
 
-    def run_write(self, img, check=True):
-        with VM(img, keep=True) as vm:
+    def run_write(self, img, check=True, vm=VM):
+        with vm(img, keep=True) as vm:
             log = vm.wait_log("END\n", 60)
             time.sleep(0.5)
             vm.cmd("quit")
@@ -625,9 +628,10 @@ class Dos(unittest.TestCase):
     def test_hostile(self):
         """Disk errors, critical error handlers and TSRs that call DOS. After
         a failed write MS-DOS 5 forgets the data; we keep it and write it
-        when the disk takes it (the lines starting with ~)."""
+        when the disk takes it (the lines starting with ~). On 86Box MS-DOS
+        then hangs in its buffers, so its side is always QEMU's."""
         kw = dict(prog="hostile.bin", data=False)
-        want = self.run_write(self.msdos(**kw), check=False)[0]
+        want = self.run_write(self.msdos(**kw), check=False, vm=QEMU)[0]
         log, disk = self.run_write(self.lionsdos(**kw))
         ours = [l for l in log.splitlines() if l.startswith("~")]
         self.same(["log"], ["\n".join(l for l in want.splitlines() if not l.startswith("~"))],
@@ -780,6 +784,9 @@ class Dos(unittest.TestCase):
         kw = dict(prog=prog, data=False)
         want = self.run_write(self.msdos(**kw))
         got = self.run_write(self.lionsdos(**kw))
+        # the seconds of a file made meanwhile, 12:34:..: 86Box's diskettes
+        # take their time (1875h 64xxh in an FCB)
+        want, got = ([re.sub(r"(7518)[0-9A-F]{2}(64)", r"\1--\2", t) for t in side] for side in (want, got))
         self.same(("log", "disk"), want, got)
 
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")

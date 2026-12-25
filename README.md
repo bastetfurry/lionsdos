@@ -4,7 +4,7 @@ A DOS for the IBM PC, written from scratch in 8086 assembly. It aims to be
 compatible with MS-DOS 5, starts on an IBM XT with an 8088, and also runs
 Windows 3.x on a 386.
 
-Version 0.4. Free software under the GNU General Public License, version 3.
+Version 0.4.1. Free software under the GNU General Public License, version 3.
 
 **Try it in your browser:** [LionsDOS on an IBM XT](https://bastetfurry.github.io/lionsdos/)
 with all its tools and Paku Paku, or [Doom on a 32-bit PC](https://bastetfurry.github.io/lionsdos/doom/),
@@ -150,9 +150,22 @@ More targets:
 ## How it is tested
 
 The rule is to compare, not guess. `make test` runs the same programs on
-LionsDOS and on MS-DOS 5 in QEMU, and on the emulated XT, and compares what
-they print and what they leave on the disk. Some tests also use FreeDOS 1.4
-and DR DOS 6.0 as references.
+LionsDOS and on MS-DOS 5 and compares what they print and what they leave on
+the disk. Some tests also use FreeDOS 1.4 and DR DOS 6.0 as references.
+
+They run on emulators that rebuild the hardware: 86Box, as a 486 and a
+Pentium board with their own Award BIOS and IBM's VGA BIOS, and MartyPC, a
+cycle-accurate IBM XT. With `FLOPPY=real` 86Box's diskettes take as long as
+real ones. `make test PC=qemu` is the quick test for in between, with QEMU
+in 86Box's place.
+
+> **Warning: QEMU is not the full truth for writing an operating system.**
+> It is made to run systems, not to rebuild the hardware. Its BIOS is friendlier
+> than those of real PCs, and its CPU does not check everything a real one
+> does. LionsDOS passed all its tests on QEMU while, on a real BIOS or CPU,
+> F11 and F12 were missing, `MEM` found no extended memory, copies to and
+> from it reported errors and some programs hung at their start. Whatever
+> passes on QEMU only is not tested yet.
 
 The tests need a few things this repository does not include, and they skip
 without them:
@@ -160,7 +173,7 @@ without them:
 - an MS-DOS 5 boot diskette as `testprograms/msdos5.img`, and MS-DOS 5's
   tools in `testprograms/dos5drv`;
 - `make emu` for the XT tests;
-- `make 86box` and 86Box's ROMs for the mice.
+- `make 86box` and 86Box's ROMs (without them, only `PC=qemu` works).
 
 No third-party programs or disk images are in the repository, and none will
 be.

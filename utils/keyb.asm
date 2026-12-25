@@ -600,7 +600,8 @@ int9:   push    ax
         sub     al, 2
         jb      .bios
         jmp     .row
-.less:  mov     al, KEYS - 1
+.less:  xor     bp, bp                  ; (some BIOSes know it, too)
+        mov     al, KEYS - 1
 .row:   mov     ah, 6
         mul     ah
         add     ax, tbl + 1

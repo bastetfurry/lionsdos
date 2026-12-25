@@ -40,7 +40,7 @@ PAGES = [f"more < long.txt|{SP}|{SP}", f"more < wide.txt|{SP}|{SP}|{SP}|{SP}",
          f"type lf.txt | more|{SP}"]
 TEXTS = ["more < tabs.txt", "more < ctrlz.txt", "more < empty.txt", "more < noend.txt",
          "more < ctrl.txt"]
-KEYS = ["more < long.txt|!<up>|!<f1>", "more < long.txt|!<ret>|!x", "more < long.txt|!ab",
+KEYS = ["more < long.txt|!<up>|!<f1>", "more < long.txt|!<ret>|!x", "more < long.txt|!a|!b",
         "more < long.txt|!<ctrl+c>"]
 
 

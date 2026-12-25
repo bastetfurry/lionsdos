@@ -5,8 +5,10 @@ VM is QEMU: fast, but a modern PC. XT is MartyPC: a cycle-accurate 4.77 MHz
 8088. Box86 is 86Box: many a PC of its time, with its own BIOS, and other
 mice than QEMU's. Nothing inside the guest has to cooperate, so a reference DOS can be
 driven the same way as LionsDOS. Image files are only modified if asked for.
+
+With PC=86box in the environment VM is 86Box, too (make test PC=86box).
 """
-import json, os, pathlib, socket, subprocess, tempfile, time
+import json, os, pathlib, re, shutil, socket, struct, subprocess, tempfile, threading, time
 
 EMU = pathlib.Path(__file__).resolve().parent.parent / ".emu"
 XT_BIN = EMU / "target/release/xt"
@@ -93,32 +95,44 @@ BOX_ROMS = pathlib.Path(os.environ.get("ROMS86", pathlib.Path.home() / ".local/s
 SET1 = {name: code for codes, names in (
     (0x02, "1 2 3 4 5 6 7 8 9 0 minus equal backspace tab q w e r t y u i o p bracket_left bracket_right "
            "ret ctrl a s d f g h j k l semicolon apostrophe grave_accent shift backslash z x c v b n m "
-           "comma dot slash"), (0x38, "alt spc"), (0x01, "esc"), (0x3B, "f1 f2 f3 f4 f5 f6 f7 f8 f9 f10"))
+           "comma dot slash"), (0x38, "alt spc"), (0x01, "esc"), (0x3B, "f1 f2 f3 f4 f5 f6 f7 f8 f9 f10"), (0x57, "f11 f12"),
+    (0x1D, "ctrl"), (0x147, "home up pgup"), (0x14B, "left"), (0x14D, "right"),
+    (0x14F, "end down pgdn insert delete"), (0x56, "less"), (0x138, "alt_r"), (0x11D, "ctrl_r"),
+    (0x36, "shift_r kp_multiply"), (0x3A, "caps_lock"), (0x45, "num_lock scroll_lock kp_7 kp_8 kp_9 "
+     "kp_subtract kp_4 kp_5 kp_6 kp_add kp_1 kp_2 kp_3 kp_0 kp_decimal"), (0x11C, "kp_enter"),
+    (0x135, "kp_divide"), (0x137, "print"),
+    (0x146, "pause"))                   # (with Ctrl: Break)
     for code, name in enumerate(names.split(), codes)}
 
 class Box86:
     """86Box without a window, driven over its automation socket ("make 86box",
     ROMs from where 86Box has them or $ROMS86; see tests/86box). Time is emulated
     time, as with XT."""
-    def __init__(self, image, config, drive="35_2hd"):
-        """config: sections of an 86box.cfg, {"Machine": {"machine": ...}, ...}"""
+    def __init__(self, image, config, drive="35_2hd", cmos=None):
+        """config: sections of an 86box.cfg, {"Machine": {"machine": ...}, ...};
+        cmos: the machine's settings, bytes"""
         self.tmp = tempfile.TemporaryDirectory()
         self.ms = 0
         dir = pathlib.Path(self.tmp.name)
-        disk = dir / "a.img"
-        disk.write_bytes(pathlib.Path(image).read_bytes())
-        config = {"General": {"time_sync": "disabled", "sound_muted": 1},
-                  "Floppy and CD-ROM drives": {"fdd_01_type": drive, "fdd_01_fn": disk}, **config}
+        drives = {"fdd_01_type": drive}
+        if image:
+            shutil.copyfile(image, dir / "a.img")
+            drives["fdd_01_fn"] = dir / "a.img"
+        config = {"General": {"time_sync": "local", "sound_muted": 1},
+                  "Floppy and CD-ROM drives": drives, **config}
+        if cmos:
+            (dir / "nvr").mkdir()
+            (dir / "nvr" / (config["Machine"]["machine"] + ".nvr")).write_bytes(cmos)
         (dir / "86box.cfg").write_text("".join(
             f"[{name}]\n" + "".join(f"{k} = {v}\n" for k, v in keys.items()) + "\n"
             for name, keys in config.items()))
-        self.log = open(dir / "log", "w")
+        self.output = open(dir / "log", "w")
         self.proc = subprocess.Popen(
-            [BOX, "--vmpath", dir, "--rompath", BOX_ROMS, "--global", dir / "global.cfg", "--noconfirm",
-             "--automation", f"unix:{dir}/sock", "--automation-hold", "--automation-seed", "1"],
+            ["setpriv", "--pdeathsig", "KILL", BOX, "--vmpath", dir, "--rompath", BOX_ROMS,
+             "--global", dir / "global.cfg", "--noconfirm", "--automation", f"unix:{dir}/sock", "--automation-hold", "--automation-seed", "1"],
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "SDL_AUDIODRIVER": "dummy",
                  "ALSOFT_DRIVERS": "null", "HOME": self.tmp.name},
-            stdout=self.log, stderr=subprocess.STDOUT)
+            stdout=self.output, stderr=subprocess.STDOUT)
         self.sock = socket.socket(socket.AF_UNIX)
         self.io = None
         try:
@@ -145,7 +159,7 @@ class Box86:
         self.io.flush()
         reply = json.loads(self.io.readline())
         if not reply["ok"]:
-            raise RuntimeError(f"{line}: {reply['error']}")
+            raise RuntimeError(f"{line[:80]}: {reply['error']}")
         return reply
 
     def run(self, ms):
@@ -183,13 +197,251 @@ class Box86:
     def close(self):
         self.proc.kill()
         self.proc.wait()
-        for f in self.io, self.sock, self.log:
+        for f in self.io, self.sock, self.output:
             if f:
                 f.close()
         self.tmp.cleanup()
 
     def __enter__(self): return self
     def __exit__(self, *_): self.close()
+
+# The standard settings of two boards' BIOSes, taken from the BIOSes themselves
+CMOS = {"486sp3g": "08ff54ff00ff07251226" "26027f80800040a500020f8002001c000080" "ffff" + "00" * 16 +
+                   "0412001c20ff7bed0009ff027003f187e818" "fffffeff00ffffc103ffff506a506b5060ffff50"
+                   "f9fffffffff80000fbfb00ffffff180effffff" + "00" * 18 + "f000f0ffffffff",
+        "p55t2p4": "54ff53ff00ff07251226" "26027f80000040e100000f8002001c2f2f30" "ffff" + "00" * 16 +
+                   "045a001c20ffffffffffffffff0ff19bf819" "88fbfdfc8888fffe7e2a2cb1ffffffff90640000"
+                   "fadeffff00002000c0c0fffffffffe74ffffff2f00000000000000002f0000000000000000ff15b3ffffffff"}
+on_box = threading.local()              # .box: the 86Box this thread's test drives
+
+class BoxVM(Box86):
+    """86Box in VM's place, with the arguments and calls of QEMU that the
+    tests use. A 486/33 from a diskette, a Pentium 100 with hard disks or CDs.
+    The diskettes turn without delay, but with FLOPPY=real in the environment.
+    The test's own clock is the PC's: time.sleep() lets it run."""
+    # image size in KB: 86Box's drive, the CMOS's number for it
+    DRIVES = {160: ("525_2hd", 2), 180: ("525_2hd", 2), 320: ("525_2hd", 2), 360: ("525_2hd", 2),
+              1200: ("525_2hd", 2)}
+
+    def __init__(self, image, hd=False, keep=False, b=None, disks=(), extra=()):
+        self.files = tempfile.TemporaryDirectory()
+        files = pathlib.Path(self.files.name)
+        self.keep, self.line, self.debug = keep or bool(disks), None, b""
+        args = list(zip(extra[::2], extra[1::2]))
+        memory = next((int(v) * 1024 for k, v in args if k == "-m"), 4096)
+        ide, cds, readonly, devices, lines, ports = {}, {}, "", {}, {}, {}
+        for i, d in enumerate(disks):
+            ide[i] = d
+        mouse, buttons = "ps2", ("PS/2 Mouse", 4)
+        n = {"-serial": 0, "-parallel": 0}
+        for name, value in args:
+            if name == "-drive":
+                o = dict(x.split("=", 1) for x in value.replace(",,", "\0").split(","))
+                o["file"] = o["file"].replace("\0", ",")
+                if o["if"] == "floppy":
+                    b, readonly = o["file"], "wp://"
+                else:
+                    (cds if o.get("media") == "cdrom" else ide)[int(o["index"])] = o["file"]
+                    self.keep = True
+            elif name in n:
+                n[name] += 1
+                port = {"-serial": "serial", "-parallel": "lpt"}[name] + str(n[name])
+                ports[port + "_enabled"] = 1
+                if value.startswith("file:"):
+                    ports[port + "_device"] = "file"
+                    kind = "COM" if name == "-serial" else "LPT"
+                    devices[f"File ({kind}) #{n[name]}"] = {"path": value[5:], "flush": 1,
+                                                                  "input_path": "/dev/null"}
+                    pathlib.Path(value[5:]).touch()
+                elif value == "msmouse":
+                    mouse, buttons = "ltserial", ("Logitech Serial Mouse", 3)
+                else:                           # unix:path,server=on
+                    ports[port + "_device"] = "automation"
+                    self.line = value[5:].split(",")[0]
+            elif name != "-m":
+                raise NotImplementedError(f"{name} on 86Box")
+
+        def floppy(path):
+            """86Box writes to its file: a copy unless kept"""
+            if keep:
+                return str(path)
+            copy = files / f"{len(list(files.iterdir()))}.img"
+            shutil.copyfile(path, copy)
+            return str(copy)
+        self.floppy = floppy
+        drives, bits = {}, 0
+        for i, path in enumerate([None if hd else image, b]):
+            if path or i == 0:
+                kind, number = self.DRIVES.get(os.path.getsize(path) // 1024 if path else 0, ("35_2hd", 4))
+                drives |= {f"fdd_0{i + 1}_type": kind,
+                           f"fdd_0{i + 1}_turbo": int(os.environ.get("FLOPPY") != "real")}
+                bits |= number << (4 - 4 * i)
+                if path:
+                    drives[f"fdd_0{i + 1}_fn"] = (readonly if i else "") + floppy(path)
+            else:
+                drives["fdd_02_type"] = "none"
+        if hd:
+            ide[0] = image if keep else floppy(image)
+        hard = {}
+        for i, (channel, path) in enumerate(sorted(ide.items()), 1):
+            cylinders = os.path.getsize(path) // (16 * 63 * 512)
+            hard |= {f"hdd_0{i}_parameters": f"63, 16, {cylinders}, 0, ide", f"hdd_0{i}_fn": path,
+                     f"hdd_0{i}_ide_channel": f"{channel // 2}:{channel % 2}",
+                     f"hdd_0{i}_speed": "ramdisk"}
+        for i, (channel, path) in enumerate(sorted(cds.items()), 1):
+            drives |= {f"cdrom_0{i}_parameters": "0, atapi", f"cdrom_0{i}_image_path": path,
+                       f"cdrom_0{i}_ide_channel": f"{channel // 2}:{channel % 2}"}
+        board = "p55t2p4" if ide or cds else "486sp3g"
+        cpu = ("pentium_p54c", 100000000, 1.5) if ide or cds else ("i486dx", 33333333, 1)
+        cmos = bytearray(bytes.fromhex(CMOS[board]))
+        cmos[0x10] = bits
+        if board == "p55t2p4":
+            if not hd:
+                cmos[0x3C] &= ~3                # start from A:, then C:
+            for channel, path in ide.items():   # no translation (NORMAL, not AUTO)
+                if os.path.getsize(path) <= 1024 * 16 * 63 * 512:   # where QEMU's has none
+                    cmos[0x79] &= ~(0x30, 0xC0, 0x03, 0x0C)[channel]
+            cmos[0x7A:0x7C] = (0x15B3 - 0xFF + cmos[0x79]).to_bytes(2, "big")
+        cmos[0x14] = cmos[0x14] & 0x3F | (0x40 if bits & 15 else 0)
+        cmos[0x2E:0x30] = sum(cmos[0x10:0x2E]).to_bytes(2, "big")
+        # (Box86 copies the diskette it starts from; ours are set up already)
+        super().__init__(None, {
+            "Machine": {"machine": board, "cpu_family": cpu[0], "cpu_speed": cpu[1], "cpu_multi": cpu[2],
+                        "mem_size": memory},
+            "Video": {"gfxcard": "vga"},
+            "Input devices": {"mouse_type": mouse, "keyboard_type": "keyboard_at"},
+            buttons[0]: {"buttons": buttons[1]}, "Floppy and CD-ROM drives": drives,
+            "Hard disks": hard, "Ports (COM & LPT)": ports, **devices}, cmos=bytes(cmos))
+        if self.line:
+            self.server = socket.socket(socket.AF_UNIX)
+            self.server.bind(self.line)
+            self.server.listen()
+            self.server.setblocking(False)
+            self.line, self.sent = None, 0
+        else:
+            self.server = None
+        on_box.box = self
+        # Not the test's time: the BIOS, until it has read a boot sector
+        self.box("wait mem 60000 0x7dfe 55aa")
+        for row in range(25):                   # and what it wrote ("Extended")
+            self.box(f"memw {0xB8000 + 160 * row} " + "2007" * 80)
+        self.box("memw 0x450 0000")
+
+    box = Box86.cmd
+
+    def run(self, ms):
+        super().run(ms)
+        if self.server:
+            self.pump()
+
+    def pump(self):
+        """The serial line, between its socket and the PC"""
+        if not self.line:
+            try:
+                self.line = self.server.accept()[0]
+                self.line.setblocking(False)
+            except BlockingIOError:
+                return
+        got = self.box(f"serial read 1 {self.sent}")
+        self.sent = got["next"]
+        try:
+            if got["data"]:
+                self.line.sendall(bytes.fromhex(got["data"]))
+            data = self.line.recv(4096)
+            if data:
+                self.box("serial write 1 " + data.hex())
+        except (BlockingIOError, BrokenPipeError, ConnectionResetError):
+            pass
+
+    def cmd(self, name, **args):
+        """QEMU's commands, those in use here"""
+        if " " in name or name == "status":     # Box86's own
+            return self.box(name)
+        drive = int(args.get("device", "floppy0")[-1])
+        if name == "eject":
+            self.box(f"fdd eject {drive}")
+        elif name == "blockdev-change-medium":
+            ro = "wp://" if args.get("read-only-mode") == "read-only" else ""
+            self.box(f"fdd load {drive} {ro}{self.floppy(args['filename'])}")
+        elif name == "input-send-event":
+            x = y = wheel = 0
+            for e in args["events"]:
+                d = e["data"]
+                if e["type"] == "rel":
+                    x, y = (d["value"], y) if d["axis"] == "x" else (x, d["value"])
+                elif d["button"].startswith("wheel"):
+                    wheel += d["down"] and {"wheel-down": 1, "wheel-up": -1}[d["button"]]
+                else:
+                    bit = {"left": 1, "right": 2, "middle": 4}[d["button"]]
+                    self.buttons = getattr(self, "buttons", 0) & ~bit | (bit if d["down"] else 0)
+            self.mouse(x, y, getattr(self, "buttons", 0), wheel)
+        elif name == "quit":
+            on_box.box = None
+            self.io.write("quit\n")
+            self.io.flush()
+            self.proc.wait(30)
+        else:
+            raise NotImplementedError(f"{name} on 86Box")
+
+    def screen(self):
+        mono = self.box("memr 0x449 1")["data"] == "07"
+        return vram_text(bytes.fromhex(self.box(f"memr {0xB0000 if mono else 0xB8000} 4000")["data"]))
+
+    def busy(self):
+        """A diskette is read or written, or was within half a second: the
+        BIOS sets its motor's countdown (40:40h) to 37 ticks after each time"""
+        motors, count = bytes.fromhex(self.box("memr 0x43f 2")["data"])
+        return bool(motors & 15) and count > 37 - 10
+
+    def log(self):
+        while True:
+            got = self.box(f"debugport {len(self.debug)}")
+            self.debug += bytes.fromhex(got["data"])
+            if not got["data"]:
+                return self.debug.decode("cp437")
+
+    def wait_for(self, text, timeout=20):
+        screen = QEMU.wait_for(self, text, timeout)
+        self.run(50)                            # not in the middle of a line
+        return later if text in (later := self.screen()) else screen
+
+    def wait_log(self, text, timeout=30):
+        return QEMU.wait_log(self, text, timeout)
+
+    def type(self, names):
+        for name in names.split():
+            for _ in range(300):                # a diskette is slow: no more
+                head, tail = struct.unpack("<HH", bytes.fromhex(self.box("memr 0x41a 4")["data"]))
+                if (tail - head) % 32 < 24:     # than the BIOS's buffer takes
+                    break
+                self.run(100)
+            self.key(*name.split("+"))
+            self.run(90)
+
+    def close(self):
+        if getattr(on_box, "box", None) is self:
+            on_box.box = None
+        if self.keep and self.proc.poll() is None and getattr(self, "io", None):
+            try:                                # what it still has to write
+                self.cmd("quit")
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        for f in self.line, getattr(self, "server", None):
+            if hasattr(f, "close"):
+                f.close()
+        super().close()
+        self.files.cleanup()
+
+def box_time():
+    """time.sleep() and time.monotonic() on the emulated clock, for a thread
+    that drives an 86Box: however busy the host is, a second is a second. For
+    time.monotonic() it is three, as the timeouts are for QEMU's fast disks."""
+    sleep, monotonic = time.sleep, time.monotonic
+    def box():
+        b = getattr(on_box, "box", None)
+        return b if b and b.proc.poll() is None else None
+    time.sleep = lambda s: box().run(max(1, round(s * 1000))) if box() else sleep(s)
+    time.monotonic = lambda: box().ms / 3000 if box() else monotonic()
 
 class VM:
     def __init__(self, image, hd=False, keep=False, b=None, disks=(), extra=()):
@@ -236,6 +488,10 @@ class VM:
             if "return" in reply:
                 return reply["return"]
 
+    def busy(self):
+        """Is it at work, though the screen stands still? (Only 86Box takes long)"""
+        return False
+
     def screen(self):
         path = self.dir / "vram"
         self.cmd("pmemsave", val=0xB8000, size=4000, filename=str(path))
@@ -280,3 +536,9 @@ class VM:
 
     def __enter__(self): return self
     def __exit__(self, *_): self.close()
+
+QEMU = VM
+MORE = 0            # KB of upper memory that the VGA BIOS leaves beyond QEMU's
+if os.environ.get("PC") == "86box":
+    VM, MORE = BoxVM, 16
+    box_time()

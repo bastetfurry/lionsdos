@@ -1445,6 +1445,18 @@ adapters:
         mov     bl, bh                  ; EGA, VGA: the one (BH = 1:
         mov     bh, 0                   ; monochrome)
         mov     byte [bx + hasco], 1
+        xor     bx, bx
+        mov     ah, 0x1B                ; a VGA with "all modes on all
+        mov     di, vgainfo             ; displays" and no second adapter:
+        int     0x10                    ; both (MODE MONO, too)
+        cmp     al, 0x1B
+        jne     .ret
+        cmp     byte [vgainfo + 0x26], 0
+        jne     .ret
+        mov     al, [vgainfo + 0x2D]
+        and     al, 1
+        or      [hasco], al
+        or      [hasmono], al
         ret
 .old:   mov     dx, 0x3D4
         call    .probe
@@ -1624,6 +1636,7 @@ pattern:        resb 1
 shift:          resb 1
 hasco:          resb 1
 hasmono:        resb 1
+vgainfo:        resb 64                 ; INT 10h AH=1Bh's
 cga:            resb 1
 packet:         resb 18
 bss_end:

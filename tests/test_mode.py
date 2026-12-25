@@ -14,7 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference
 from reference import mt, keynames
 from test_dos import MSDOS5
-from vm import VM
+from vm import QEMU, VM
 
 B = reference.B
 MS = reference.MSTOOLS
@@ -94,7 +94,7 @@ PLAIN = [f"v{k}" for k in "ABCDEF"] + el([
 @unittest.skipUnless(MSDOS5.exists() and (MS / "MODE.COM").exists() and (MS / "ANSI.SYS").exists(),
                      "no MS-DOS 5 MODE")
 class Mode(unittest.TestCase):
-    def compare(self, commands, ansi=False, extra=None):
+    def compare(self, commands, ansi=False, extra=None, mspc=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             t = tmp / "T.COM"                       # the test helper, on both
@@ -106,11 +106,13 @@ class Mode(unittest.TestCase):
                 ms += [config, MS / "ANSI.SYS"]
                 ours += [config, B / "ansi.sys"]
             reference.compare(self, disk, commands, ms, ours,
-                              extra=extra and extra(tmp))
+                              extra=extra and extra(tmp), mspc=mspc)
             return {f.name: f.read_bytes() for f in tmp.glob("*-*")}
 
     def test_ports(self):
-        out = self.compare(PORTS, extra=ports)
+        # MS-DOS's takes a printer that is ready again at once, as 86Box's is,
+        # for one with an error
+        out = self.compare(PORTS, extra=ports, mspc=QEMU)
         for name in ["serial1", "serial2", "parallel1", "parallel2"]:
             with self.subTest(port=name):
                 self.assertEqual(out[f"ours-{name}"], out[f"ms-{name}"])
@@ -152,7 +154,8 @@ class Ours(unittest.TestCase):
         self.assertEqual(out[11], "LPT1: not rerouted\n\nInfinite retry on parallel "
                                   "printer time-out")       # once is enough
         self.assertEqual(out[12], "COM1: 9600,n,8,1,b")
-        self.assertEqual(out[13], "Function not supported on this computer - MONO")
+        # (a real VGA can; SeaBIOS's says it cannot)
+        self.assertEqual(out[13], "Function not supported on this computer - MONO" if VM is QEMU else "")
         self.assertEqual(out[14], "")                           # standard error
         self.assertIn("MODE COMn", out[15])
 
@@ -191,14 +194,18 @@ class Ours(unittest.TestCase):
 def receive(s, timeout=20):
     """What comes from the line until a prompt, and then quiet"""
     out, end = b"", time.monotonic() + timeout
-    s.settimeout(0.5)
+    s.setblocking(False)
+    quiet = 0
     while time.monotonic() < end:
         try:
             data = s.recv(4096)
-        except socket.timeout:
-            if out.rstrip().endswith(b">"):
+        except BlockingIOError:
+            if quiet >= 10 and out.rstrip().endswith(b">"):
                 return out.rstrip(b" ")
+            quiet += 1
+            time.sleep(0.05)            # (86Box only runs meanwhile)
             continue
+        quiet = 0
         if not data:
             break
         out += data

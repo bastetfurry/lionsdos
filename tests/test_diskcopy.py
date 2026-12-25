@@ -64,6 +64,7 @@ def side(tmp, names, boot, made=None):
 
 
 class DiskCopy(unittest.TestCase):
+    maxDiff = None
     def compare(self, start, commands, names=tuple(MEDIA)):
         """start: the diskette in B: to begin with"""
         with tempfile.TemporaryDirectory() as tmp:

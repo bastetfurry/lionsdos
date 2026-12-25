@@ -103,18 +103,43 @@ drv_con:
         cmp     byte [es:con_havepend], 0
         jne     .have
         mov     ah, 1
-        int     0x16
+        call    con_bios
         jz      drv_busy
 .have:  mov     [bx + REQ_CHAR], al
         jmp     drv_ok
 .flush: mov     word [es:con_pending], 0        ; and con_havepend
         mov     byte [es:break_hit], 0
 .more:  mov     ah, 1
-        int     0x16
+        call    con_bios
         jz      drv_ok
         xor     ah, ah
-        int     0x16
+        call    con_bios
         jmp     .more
+
+; INT 16h, AH = 0 or 1. With an enhanced keyboard (40:96h) its calls 10h and
+; 11h: F11 and others come from no other. E0h with a scan code is one of its
+; keys, 0 as for the old ones.
+con_bios:
+        push    ds
+        push    ax
+        xor     ax, ax
+        mov     ds, ax
+        test    byte [0x496], 0x10
+        pop     ax
+        pop     ds
+        jz      .old
+        or      ah, 0x10
+        int     0x16
+        pushf                           ; ZF: a key waits
+        cmp     al, 0xE0
+        jne     .ok
+        or      ah, ah
+        jz      .ok
+        xor     al, al
+.ok:    popf
+        ret
+.old:   int     0x16
+        ret
 
 ; Wait for a key, return its byte in AL. DS = DOS data.
 con_key:
@@ -129,7 +154,7 @@ con_key:
         mov     al, [con_pending]
         ret
 .bios:  xor     ah, ah
-        int     0x16
+        call    con_bios
         or      al, al
         jnz     .ret
         mov     [con_pending], ah       ; extended key: 0, then scan code

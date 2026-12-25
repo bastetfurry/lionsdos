@@ -728,24 +728,25 @@ ex_start:
 .char:  stosb
         loop    .name
         mov     es, dx
-        ; command tail and FCBs
+        ; command tail and FCBs: bytes, for some programs have them at
+        ; FFFF:FFFF, where a word is a protection fault from the 286 on
         push    ds
         lds     si, [ex_parms + 2]
         mov     di, PSP.tail
-        mov     cx, 64
-        rep     movsw
+        mov     cx, 128
+        rep     movsb
         pop     ds
         push    ds
         lds     si, [ex_parms + 6]
         mov     di, PSP.fcb1
-        mov     cx, 6
-        rep     movsw
+        mov     cx, 12
+        rep     movsb
         pop     ds
         push    ds
         lds     si, [ex_parms + 10]
         mov     di, PSP.fcb2
-        mov     cx, 6
-        rep     movsw
+        mov     cx, 12
+        rep     movsb
         pop     ds
         mov     al, [es:PSP.fcb1]
         call    .drive

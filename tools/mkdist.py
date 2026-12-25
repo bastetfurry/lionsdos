@@ -110,7 +110,7 @@ by their name, as SCRIPT, put into AUTOEXEC.BAT:
 
 
 def version():
-    """The kernel's, as its banner says, and the build: (0.4, 5aa8301)"""
+    """The kernel's, as its banner says, and the build: (0.4.1, 5aa8301)"""
     import re
     number = re.search(r"'LionsDOS ([0-9.]+)'", (ROOT / "kernel/init.asm").read_text())[1]
     try:

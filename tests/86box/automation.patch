@@ -1,0 +1,141 @@
+diff --git a/doc/specifications/automation.md b/doc/specifications/automation.md
+index d61724f..057d768 100644
+--- a/doc/specifications/automation.md
++++ b/doc/specifications/automation.md
+@@ -87,7 +87,7 @@ startup), `frames` (frames rendered) and `held`.
+ | `wait silence <timeout_ms> <dBFS> <for_ms> [quiet_since_ms]` | Run until every stream has stayed below the level for `for_ms`, counting from `quiet_since_ms` (default now), or until the timeout. Adds `quiet_since_ms`, the time of the last sample at the level, also on a timeout, so a client can go on waiting from there. |
+ | `wait serial <timeout_ms> <port> <from> <text>` | Run until `<text>` (rest of line, raw bytes) is in what the guest has sent on COM`<port>` from position `<from>` on, or until the timeout. Adds `next`, and with a match `at`, the position where it starts. See [Serial ports](#serial-ports). |
+ | `key down\|up <scancode>...` | Press or release keys. Scancodes are set-1 make codes; add `0x100` for E0-prefixed keys (e.g. `0x148` = Up). Events are delivered 2 ms of emulated time apart (a burst would overflow the keyboard FIFO); the reply comes after the last event plus its 2 ms, so a request consumes 2 ms per key. Delivered whether or not the window has captured the keyboard. On PC-98 machines the scancodes are the positions of a Japanese 106-key keyboard, which the PC-98 keyboard translates key for key: `0x28` is `:`, `0x1A` is `@`, `0x7D` is `¥`, `0x73` is RO (`_`), `0x79`/`0x7B` are XFER/NFER and `0x70` is KANA. |
+-| `mouse <dx> <dy> <buttons>` | Relative motion; buttons bitmask 1=left, 2=right, 4=middle. |
++| `mouse <dx> <dy> <buttons> [<wheel>]` | Relative motion; buttons bitmask 1=left, 2=right, 4=middle. `<wheel>` turns the wheel, in 86Box's units (`WHEEL_DELTA` to a notch), positive away from the user. |
+ | `tablet <x> <y> <buttons>` / `tablet out` | For the configured tablet, touch screen or light pen: the pen at pixel `x`,`y` of the last frame (the coordinates of `screenshot`), with the buttons pressed (1 = tip or touch); `out` lifts it out of range. With a mouse configured too, `mouse` and `tablet` each switch input to their own device, so both can be used. Fails if no tablet is configured. |
+ | `joystick <x> <y> <buttons>` / `joystick release` | Virtual joystick on gameport 0, slot 0: `x` and `y` are signed 16-bit axes (-32768..32767, 0 centred), `buttons` is a bitmask (1=button 1, 2=button 2, ...). Like `tablet`, a joystick must already be configured for Joystick 1 (`joystick_type` in the configuration file); the command never changes `joystick_type` and fails with `no joystick configured` if it is `none`, or `no two-axis joystick configured` if the configured type has fewer than 2 axes (leaving current state unchanged). For example, on the Mindset keyboard's J1 joystick port, negative X is left, positive X right, negative Y up, positive Y down, and buttons 1/2 are SW1/SW2. The state is held until changed or released, and also releases when the automation client disconnects or automation closes. While active, `joystick_process()` leaves the slot alone, so a host pad cannot overwrite it. |
+ | `paddle <n> <axis> <button>` / `paddle release [<n>]` | Virtual single-axis paddle on gameport 0 (standard PC game port with a `generic_paddle` device; not Mindset's keyboard joystick port). Requires `joystick_type = generic_paddle` in the configuration; fails with `no paddle configured` otherwise (never changes `joystick_type`). `n` is the knob number `0..3` (mapped internally to slots `0, 2, 1, 3` as `generic_paddle` wires them, so knob `n` drives axis bit `n` and fire button bit `4 + n`), `axis` is `-32768..32767` (`0` centred, increasing values lengthen the 555 discharge timer), `button` is `0` (released) or `1` (pressed). State is held until changed or released (`paddle release` releases all four, `paddle release <n>` one); also released on client disconnect or automation close. `paddle` and the virtual `joystick` cannot own gameport 0 slot 0 at the same time. |
+@@ -127,6 +127,7 @@ startup), `frames` (frames rendered) and `held`.
+ | `usb plug <port> <path>` / `usb unplug <port>` | Plug a USB flash drive into a port, or pull it out. The path is a raw disk image, or a folder or an archive, which is built as a partitioned FAT disk of the default 256 MB or the smallest of 16 MB to 32 GB it fits; `wp://` and `left_out` are as for `rdisk load`. The drive goes in once the emulation has caught up, as when plugged from the menu: check with `usb ports`. |
+ | `media put <name> <bytes>`, then the bytes | Receive a file from the client, for a client on another machine: the line is followed on the connection by exactly `<bytes>` raw bytes, saved as `automation-media/<name>` in the VM directory (created if needed), replacing a file of that name once all of it has arrived. `<name>` must stay in that folder: no `/`, `\` or `:`, and not `.` or `..`; any other name the OS refuses gets its error. Reply has `path`, to use with `fdd load` or `cd load`, and `bytes`. The machine runs on (or stays held) while the bytes arrive. If the name is bad or the file can't be written, the bytes are still read, and the reply is an error with the OS's reason; if `<bytes>` isn't a number, the connection is closed, since what follows can't be told from the next request. See [Media from a client](#media-from-a-client). |
+ | `media remove <name>` | Delete a file received with `media put`. |
++| `debugport [<from>]` | What the guest has written to the debug port, E9h (as Bochs and QEMU have it), from position `from` on, at most 64 KB, as hex `data`, with `next`. |
+ | `log [<from> [<max>]]` | What 86Box has written to its log, from position `from` (bytes logged since startup; default 0) on, at most `max` bytes (default and limit 65536), as `text`: the last 64 KB are kept. With `from`, `next` (the `from` for the next read), `pos` (bytes logged so far) and `lost` (bytes asked for that were no longer kept). Includes warnings, which 86Box logs instead of showing them (see [Warnings](#warnings)); a release build logs little else. |
+ | `reset hard` / `reset cad` | Hard reset, or send Ctrl+Alt+Del. |
+ | `quit soft` | Press the machine's power button, like the GUI "ACPI shutdown" / "Suspend" action; a hard power-off on machines without one. Machine must not be held. |
+diff --git a/src/86box.c b/src/86box.c
+index 58082da..1229fb3 100644
+--- a/src/86box.c
++++ b/src/86box.c
+@@ -2027,6 +2027,7 @@ pc_reset_hard_init(void)
+ 
+     /* Reset the general machine support modules. */
+     io_init();
++    automation_debug_port();
+ 
+     /* Turn on and (re)initialize timer processing. */
+     timer_init();
+diff --git a/src/automation.c b/src/automation.c
+index ca30dfd..996fa6e 100644
+--- a/src/automation.c
++++ b/src/automation.c
+@@ -2332,6 +2332,54 @@ automation_log_text(const char *text, int newline)
+     atomic_flag_clear_explicit(&log_lock, memory_order_release);
+ }
+ 
++/* The debug port, E9h, as Bochs and QEMU have it: what the guest writes to
++   it is kept, and it reads as E9h. */
++static uint8_t *debug_buf;
++static size_t   debug_len;
++static size_t   debug_size;
++
++static uint8_t
++debug_port_in(UNUSED(uint16_t port), UNUSED(void *priv))
++{
++    return 0xe9;
++}
++
++static void
++debug_port_out(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
++{
++    if (debug_len == debug_size) {
++        debug_size = debug_size ? (debug_size * 2) : 4096;
++        debug_buf  = realloc(debug_buf, debug_size);
++    }
++    debug_buf[debug_len++] = val;
++}
++
++void
++automation_debug_port(void)
++{
++    if (automation_path[0])
++        io_sethandler(0x00e9, 1, debug_port_in, NULL, NULL, debug_port_out, NULL, NULL, NULL);
++}
++
++/* debugport [<from>]: what the guest has written to it from there on */
++static void
++cmd_debug_port(int argc, char **argv)
++{
++    size_t from = (argc >= 2) ? strtoull(argv[1], NULL, 0) : 0;
++    size_t n;
++
++    if (from > debug_len)
++        from = debug_len;
++    n        = debug_len - from;
++    if (n > MEM_MAX)
++        n = MEM_MAX;
++    resp.len = 0;
++    sb_printf(&resp, "{\"ok\":true,\"next\":%llu,\"data\":\"", (unsigned long long) (from + n));
++    for (size_t i = 0; i < n; i++)
++        sb_printf(&resp, "%02x", debug_buf[from + i]);
++    sb_printf(&resp, "\"}");
++}
++
+ /* log [<from> [<max>]]: what 86Box has logged from position `from` on. */
+ static void
+ cmd_log(int argc, char **argv)
+@@ -3067,8 +3115,8 @@ handle_request(char *line)
+             keys_begin();
+             return; /* completed by automation_quantum() */
+         }
+-    } else if (!strcmp(argv[0], "mouse") && (argc == 4)) {
+-        /* mouse <dx> <dy> <buttons> */
++    } else if (!strcmp(argv[0], "mouse") && ((argc == 4) || (argc == 5))) {
++        /* mouse <dx> <dy> <buttons> [<wheel>] */
+         /* Mouse devices discard input unless the host UI has captured the
+            pointer; mouse_automation lets ours through without touching the
+            UI's capture state, so a visible window keeps working normally. */
+@@ -3079,6 +3127,8 @@ handle_request(char *line)
+             mouse_input_mode = 0;
+         mouse_scale(atoi(argv[1]), atoi(argv[2]));
+         mouse_set_buttons_ex(atoi(argv[3]));
++        if (argc == 5)
++            mouse_set_z(atoi(argv[4]));
+         respond_ok_time();
+     } else if (!strcmp(argv[0], "joystick") && (argc == 2) && !strcmp(argv[1], "release")) {
+         automation_joy_release();
+@@ -3489,6 +3539,8 @@ handle_request(char *line)
+             }
+             sb_printf(&resp, "}");
+         }
++    } else if (!strcmp(argv[0], "debugport") && (argc <= 2)) {
++        cmd_debug_port(argc, argv);
+     } else if (!strcmp(argv[0], "log") && (argc <= 3)) {
+         cmd_log(argc, argv);
+     } else if (!strcmp(argv[0], "media") && (argc == 3) && !strcmp(argv[1], "remove")) {
+diff --git a/src/include/86box/automation.h b/src/include/86box/automation.h
+index 556cab6..f4e24b9 100644
+--- a/src/include/86box/automation.h
++++ b/src/include/86box/automation.h
+@@ -41,6 +41,7 @@ extern void automation_close(void);
+ extern void automation_poll(void);
+ /* Called by the main loop on the CPU thread after each pc_run(). */
+ extern void automation_quantum(void);
++extern void automation_debug_port(void);
+ /* Called by the video core whenever a frame is handed to the renderer. */
+ extern void automation_frame(int x, int y, int w, int h, struct monitor_t *monitor);
+ /* Called by the CPU core on every reset (hard = 1 for power-on/hard reset). */
+@@ -78,6 +79,7 @@ extern void    automation_int_check(void);
+ #    define automation_close()
+ #    define automation_poll()
+ #    define automation_quantum()
++#    define automation_debug_port()
+ #    define automation_frame(x, y, w, h, monitor)
+ #    define automation_reset(hard)
+ #    define automation_audio(src, buf, size)

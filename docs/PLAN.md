@@ -111,6 +111,16 @@ page with only the screen; `web/bare.html` is also the pattern for own designs
   (229 tests). Every line in `build/test.log` as
   `[Test-03][2026-12-19 14:55:02][INFO] test_tools Tools.test_mem: ...`. `JOBS=1` if a
   slow machine makes the screen timings fail.
+- `make test` runs on 86Box (`BoxVM` of `tests/vm.py`) and MartyPC; that is the real
+  test, before every release. `PC=qemu` is the quick one. 86Box is a
+  486/33 (diskettes) or a Pentium 100 (hard disks, CDs) with Award BIOSes. The tests' clock
+  is the emulated one. Only on QEMU: `PAM.SYS` (its chipset) and its own mice; MS-DOS's
+  side stays on QEMU where 86Box brings out a quirk of it (a failed commit hangs it,
+  `MODE` wants a printer that is busy for a while). What real BIOSes do and SeaBIOS
+  does not: INT 16h AH=0 hides F11, F12 and other keys; INT 15h AH=87h leaves A20 off,
+  AH=88h leaves carry as it was; a changed diskette fails once with 06h; INT 13h AH=18h
+  refuses formats (0Ch); after AX=1201h BL=30h a VGA stays at 350 lines. And a 286 or
+  later faults on a word at offset FFFFh, which QEMU does not check.
 
 References (local copies, not in the repository): *MS-DOS Programmer's
 Reference* (Microsoft, 1991) and *Undocumented DOS*.
