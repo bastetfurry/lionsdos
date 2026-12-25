@@ -100,6 +100,7 @@ F_DX            equ 2
 F_CX            equ 4
 F_BX            equ 6
 F_DI            equ 10
+F_SI            equ 12
 F_ES            equ 14
 
 old2f:  dd      0
@@ -134,6 +135,7 @@ joff:   dd      0
 jhint:  dd      0                       ; where to look first
 jstart: dd      0
 jwrap:  db      0
+entryhow: db    0                       ; m_entry: the caller's CH
 c_sec:  dd      0                       ; jcontent: a directory's sector,
 c_left: dd      0                       ; bytes left in it
 c_ext:  dd      0                       ; the file looked for
@@ -183,7 +185,7 @@ int2f:  cmp     ah, 0x11
         mov     si, mcalls - 3
 .look:  add     si, 3
         cmp     byte [si], 0xFF
-        je      chain
+        je      .none
         cmp     al, [si]
         jne     .look
         call    [si + 1]                ; carry: an error, AL
@@ -202,6 +204,13 @@ int2f:  cmp     ah, 0x11
         sti
         mov     byte [cs:busy], 0
         retf    2
+
+int2f.none:                             ; MSCDEX refuses what it does not have
+        cmp     ah, 0x15                ; (1509h, writing, among it)
+        jne     chain
+        mov     al, 1
+        call    fail
+        jmp     int2f.back
 
 ; Not ours: on to the one before, from any depth
 chain:  mov     sp, bp
@@ -275,6 +284,10 @@ mcalls: db      0x00
         dw      m_name
         db      0x05
         dw      m_vtoc
+        db      0x06                    ; debugging on and off: MSCDEX as
+        dw      okay                    ; sold does nothing either
+        db      0x07
+        dw      okay
         db      0x08
         dw      m_read
         db      0x0B
@@ -283,6 +296,10 @@ mcalls: db      0x00
         dw      m_version
         db      0x0D
         dw      m_letters
+        db      0x0E
+        dw      m_pref
+        db      0x0F
+        dw      m_entry
         db      0x10
         dw      m_request
         db      0xFF
@@ -369,7 +386,7 @@ r_close:
 r_chdir:
         call    namedrive
         call    getdir
-        jc      .fail
+        jc      .nopath
         cmp     byte [si], 0
         je      okay                    ; the root
         call    tofcb
@@ -379,7 +396,7 @@ r_chdir:
         jnz     okay
 .nopath:
         mov     al, 3
-.fail:  jmp     fail
+        jmp     fail
 
 r_attr: call    namedrive
         call    getdir
@@ -856,7 +873,7 @@ m_name: call    mdrive
 ; DX sectors from SI:DI of drive CX to the caller's ES:BX
 m_read: call    mdrive
         mov     ax, [bp + F_DI]
-        mov     dx, [bp + 12]           ; SI
+        mov     dx, [bp + F_SI]
         mov     cx, [bp + F_DX]
         mov     es, [bp + F_ES]
         mov     di, [bp + F_BX]
@@ -877,6 +894,185 @@ m_request:
         call    far [si + D.strat]
         mov     si, [cs:drv]
         call    far [si + D.intr]
+        clc
+        ret
+
+; Which volume descriptor (BX = 0), or DH's from now on (1): always the
+; primary one, DX = 0100h. MSCDEX takes Shift-JIS's, 0201h, too.
+m_pref: call    mdrive
+        mov     al, 1                   ; invalid function
+        cmp     word [bp + F_BX], 1
+        ja      .fail
+        je      .set
+        mov     word [bp + F_DX], 0x0100
+        clc
+        ret
+.set:   cmp     byte [bp + F_DX + 1], 1
+        je      okay
+        mov     word [bp + F_DX], 0
+.fail:  jmp     fail
+
+; The directory record of the path ES:BX on drive CL to SI:DI; with bit 0 of
+; CH as a structure that is the same for both formats:
+;   00h byte   sectors of the extended attributes
+;   01h dword  first sector
+;   05h word   bytes a block
+;   07h dword  bytes
+;   0Bh 7      date and time
+;   12h byte   flags
+;   13h 2      interleaving: unit, gap
+;   15h word   volume in the set
+;   17h byte   the name's length
+;   18h 32     the name with a 0, without its version
+;   38h word   the version, 0 = none
+;   3Ah byte   length of the system use area, which follows
+; AX = 1 for ISO 9660, 0 for High Sierra. As MSCDEX: the path's first
+; character is skipped, whatever it is, "?" matches any, "*" nothing.
+m_entry:
+        mov     ax, [bp + F_CX]
+        xor     ah, ah
+        call    letter
+        mov     al, 15
+        jc      .fail
+        xor     al, al                  ; (CH comes back 0, as MSCDEX's)
+        xchg    al, [bp + F_CX + 1]
+        mov     [entryhow], al
+        call    mount
+        jc      .fail
+        push    ds
+        mov     si, [bp + F_BX]
+        mov     ds, [bp + F_ES]
+        push    cs
+        pop     es
+        inc     si
+        mov     di, path
+        mov     cx, 120
+.path:  lodsb
+        cmp     al, 'a'
+        jb      .put
+        cmp     al, 'z'
+        ja      .put
+        sub     al, 'a' - 'A'
+.put:   stosb
+        loop    .path
+        pop     ds
+        call    walk
+        jnc     .last
+.fail:  jmp     fail
+.last:  mov     di, si
+.char:  mov     al, [di]
+        cmp     al, '*'
+        je      .none
+        cmp     al, ';'
+        jne     .nover
+        mov     al, 0
+        mov     [di], al
+.nover: inc     di
+        or      al, al
+        jnz     .char
+        mov     ax, [si]
+        or      al, al
+        jz      .none
+        push    ax
+        call    tofcb
+        pop     ax
+        cmp     al, '.'                 ; "." and "..", which tofcb takes
+        jne     .find                   ; for an extension
+        mov     [pat], al
+        cmp     ah, al
+        jne     .find
+        mov     [pat + 1], al
+.find:  call    findpat                 ; SI = the record, in buf
+        jnc     .found
+        cmp     al, 2
+        jne     .fail
+.none:  mov     al, 0x12
+        jmp     .fail
+.found: mov     bx, [drv]
+        mov     al, [bx + D.hs]
+        xor     al, 1
+        cbw
+        mov     [bp + F_AX], ax
+        mov     es, [bp + F_SI]
+        mov     di, [bp + F_DI]
+        test    byte [entryhow], 1
+        jnz     .copy
+        mov     cl, [si]                ; as it is
+        mov     ch, 0
+        jmp     .rest
+.copy:  push    si
+        inc     si
+        movsb                           ; 00h
+        movsw                           ; 01h
+        movsw
+        mov     ax, 2048                ; 05h
+        stosw
+        add     si, 4                   ; (big-endian)
+        movsw                           ; 07h
+        movsw
+        add     si, 4
+        mov     cx, 7                   ; 0Bh
+        rep     movsb
+        mov     al, [si]                ; 12h
+        cmp     byte [bx + D.hs], 0
+        je      .flags
+        mov     al, [si - 1]
+.flags: stosb
+        inc     si
+        movsw                           ; 13h
+        movsw                           ; 15h
+        inc     si
+        inc     si
+        lodsb                           ; the name: its length
+        mov     dl, al
+        mov     bx, di
+        inc     di
+        push    di
+        xor     ax, ax
+        mov     cl, (0x3A - 0x18) / 2
+        rep     stosw
+        pop     di
+        mov     dh, al                  ; DH = characters kept
+.name:  sub     dl, 1
+        jb      .named
+        lodsb
+        cmp     al, ';'
+        je      .digits
+        cmp     dh, 31
+        jae     .name
+        stosb
+        inc     dh
+        jmp     .name
+.digits:
+        sub     dl, 1
+        jb      .named
+        push    dx
+        mov     ax, 10
+        mul     word [es:bx + 0x38 - 0x17]
+        pop     dx
+        xchg    ax, cx
+        lodsb
+        sub     al, '0'
+        cbw
+        add     ax, cx
+        mov     [es:bx + 0x38 - 0x17], ax
+        jmp     .digits
+.named: mov     [es:bx], dh
+        lea     di, [bx + 0x3A - 0x17]
+        pop     si
+        mov     bl, [si + 32]           ; the area: behind the name, at an
+        xor     bh, bh                  ; even offset
+        add     bx, 34
+        and     bl, 0xFE
+        mov     al, [si]
+        sub     al, bl
+        jnb     .area
+        mov     al, 0
+.area:  add     si, bx
+        stosb
+        xor     ah, ah
+        xchg    ax, cx
+.rest:  rep     movsb
         clc
         ret
 
@@ -1446,7 +1642,7 @@ jcopy:  push    si
 ; The path of the call after the drive's root to path; dext and dsize the
 ; directory its last part is in, SI that part. Carry and AL on failure.
 getdir: call    mount
-        jc      .ret
+        jc      walk.ret
         push    ds
         lds     si, [sdaptr]
         add     si, SDA_FN1 + ROOT
@@ -1456,7 +1652,8 @@ getdir: call    mount
         mov     cx, 120
         rep     movsb
         pop     ds
-        mov     byte [path + 120], 0
+; path (from mount's disc on) as getdir has it
+walk:   mov     byte [path + 120], 0
         mov     bx, [drv]
         mov     ax, [bx + D.root]
         mov     [dext], ax
@@ -1483,6 +1680,7 @@ getdir: call    mount
         call    findpat
         pop     si
         jc      .nopath
+        mov     al, 2
         test    byte [ent + E_ATTR], 0x10
         jz      .nopath
         mov     ax, [entext]
@@ -1494,17 +1692,13 @@ getdir: call    mount
         mov     ax, [entlen + 2]
         mov     [dsize + 2], ax
         jmp     .part
-.nopath:
-        cmp     al, 2
-        jne     .err
-        mov     al, 3
-.err:   stc
+.nopath:                                ; (AL = 2, as MSCDEX: not 3)
+        stc
         ret
 .last:  clc
 .ret:   ret
 
-; The file the call names: ent. Carry and AL: 2 none, 3 no path, 5 a
-; directory.
+; The file the call names: ent. Carry and AL: 2 none, 5 a directory.
 getfile:
         call    getdir
         jc      .ret

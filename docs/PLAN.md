@@ -455,8 +455,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    `IF`, with `ELSE`.
 
    TODO, what the CD-ROM steps left:
-   - `CDEX.KMD`: AH=15h's 06h, 07h, 09h, 0Eh and 0Fh; an audio disc's tracks
-     as files; unloading.
+   - `CDEX.KMD`: an audio disc's tracks as files; unloading. (AH=15h's 06h,
+     07h, 09h, 0Eh and 0Fh: *done*.)
    - `ATAPI.KMD`: the audio calls on a real drive (QEMU plays none; is the
      Q channel's track in BCD right?); raw sectors (READ CD); XT-IDE's
      ports for `ATA8086.KMD` on an XT.
@@ -468,6 +468,17 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
      Then perhaps ASPI managers of our own for the cards emulators have:
      QEMU's LSI 53C895A and AM53C974, 86Box's Adaptec 1542 and BusLogic.
      Testing needs a vendor's ASPI manager for one of them.
+
+   TODO, when there is time and a test setup:
+   - A CD burner, of our own: an ISO image to a CD-R or CD-RW in one track
+     (track at once), for drives that know MMC, as most ATAPI recorders do;
+     not the early ones with their makers' own commands. From memory, to be
+     checked with the MMC specification: 51h and 52h disc and track
+     information, 55h page 05h the write mode, BBh the speed, 54h the laser's
+     power, 2Ah write, 35h flush, 5Bh close, A1h blank a CD-RW. The data must
+     not stop (2x: 300 KB/s), or the disc is lost on a drive without underrun
+     protection; so read ahead into XMS. The setup: a real recorder and
+     CD-RWs, its test mode first; QEMU's drive cannot burn.
 7. **Network** (TODO pile). SLIP over a serial port first, then what else is
    wanted (a packet driver interface, file sharing, then a `SHARE` of our own).
 

@@ -298,7 +298,36 @@ through the driver (IOCTL input 9) and the disc read again. Programs get
 MSCDEX's calls of INT 2Fh AH=15h: 00h the drives, 01h their units and
 driver, 02h to 04h the files the volume descriptor names, 05h a volume
 descriptor, 08h sectors, 0Bh is it a CD drive, 0Ch the version (2.23, as
-the last MSCDEX), 0Dh the letters, 10h a request to the driver.
+the last MSCDEX), 0Dh the letters, 0Eh which volume descriptor is used, 0Fh
+a file's directory record (where it starts on the disc), 10h a request to the
+driver. 06h and 07h, debugging, do nothing, as in MSCDEX; 09h, writing, is
+error 1, as there.
+
+**Same** as MSCDEX 2.23, tested side by side (CDENT.COM), 0Fh as follows:
+the path's first character is skipped, whatever it is; `?` matches any
+character, `*` none; a version (`;1`) does not count; errors are 2 for no
+such directory, 12h for no such file, 0Fh for no CD drive. With bit 0 of CH
+it fills a structure that is the same for ISO 9660 and High Sierra:
+
+| | | |
+|---|---|---|
+| 00h | byte | sectors of the extended attribute record |
+| 01h | dword | first sector |
+| 05h | word | bytes a block, 2048 |
+| 07h | dword | size in bytes |
+| 0Bh | 7 bytes | date and time, as on the disc |
+| 12h | byte | flags |
+| 13h | 2 bytes | interleaving: unit and gap |
+| 15h | word | volume in the set |
+| 17h | byte | the name's length |
+| 18h | 32 bytes | the name, with a 0, without its version |
+| 38h | word | the version, 0 if it has none |
+| 3Ah | byte | length of the system use area, which follows |
+
+**Different:** 0Eh knows the primary descriptor only; MSCDEX also takes 0201h,
+Shift-JIS. 0Fh takes a long directory's name cut to 8.3 on the way, and
+doubled backslashes; MSCDEX does not. Behind the name and after an error
+MSCDEX leaves rubbish in the buffer, ours zeros or nothing.
 
 Joliet's long names, for `LFN.KMD` (below): Joliet keeps a second tree
 of directories with the names in Unicode, whose files are those of the

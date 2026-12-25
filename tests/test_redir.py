@@ -7,7 +7,7 @@ then what COMMAND.COM and the tools do with the drive. MSCDEX.EXE and
 OAKCDROM.SYS come from testprograms/cdrom (never in git: MS-DOS 6.22's and
 Windows 98's), the CD from xorriso. Then the same on LionsDOS with our own
 driver, ATAPI.KMD or ATA8086.KMD, in place of OAKCDROM.SYS, and with our
-CDEX.KMD in place of MSCDEX: CDAPI.COM for the calls of AH=15h.
+CDEX.KMD in place of MSCDEX: CDAPI.COM and CDENT.COM for the calls of AH=15h.
 """
 import concurrent.futures, pathlib, shutil, subprocess, tempfile, unittest
 from reference import B, MSDOS5, ROOT, lionsdos, msdos, mt, run
@@ -73,7 +73,7 @@ def system(tmp, ours, tools, atapi=None, cdex=False):
     for name, data in ("CONFIG.SYS", config), ("AUTOEXEC.BAT", autoexec):
         (tmp / name).write_bytes(data)
         files.append(tmp / name)
-    tools = tools + [B / atapi if atapi else DRIVER, B / "redir.com", B / "cdapi.com"]
+    tools = tools + [B / atapi if atapi else DRIVER, B / "redir.com", B / "cdapi.com", B / "cdent.com"]
     tools += [B / "cdex.kmd", B / "loadmod.com"] if cdex else [MSCDEX]
     img = lionsdos(tmp, tools) if ours else msdos(tmp, tools)
     for path in files:
@@ -133,6 +133,41 @@ class Redirector(unittest.TestCase):
         self.assertIn("DEEP    TXT", got[0])
         self.assertIn("LIONSTEST", got[0])
 
+    # CDENT.COM's paths: files and directories, as they are and as the uniform
+    # structure ("+"); versions, wildcards; what is not there; no CD ("-")
+    ENTRIES = ["/", "!", "\\README.TXT", "+\\README.TXT", "\\readme.txt", "\\DIR1\\SUB\\DEEP.TXT",
+               "+\\DIR1\\SUB", "\\DIR1.", "\\DIR1\\.", "+\\DIR1\\..", "\\README.TXT;1",
+               "\\README.TXT;2", "\\README?.TXT", "\\*.TXT", "\\", "+\\", "\\.", "\\DIR1\\",
+               "\\NOTHERE.TXT", "\\NO\\FILE.TXT", "\\README.TXT\\X", "\\DIR1\\..\\README.TXT",
+               "\\DIR1/FILE.BIN", "README.TXT", "D:\\README.TXT", "-\\README.TXT"]
+
+    def test_entries(self, hs=False):
+        """CDEX.KMD's seldom used calls as MSCDEX's: 1506h, 1507h, 1509h,
+        150Eh, and 150Fh, directory records"""
+        want, got = side_by_side(self, ["cdent " + e for e in self.ENTRIES],
+                                 atapi="atapi.kmd", cdex=True, hs=hs)
+        self.assertIn("52 45 41 44 4D 45 2E 54 58 54", got[2])         # README.TXT
+        self.assertIn(f"150F 0000 : 000{int(not hs)} ", got[2])
+
+    def test_entries_high_sierra(self):
+        self.test_entries(hs=True)
+
+    def test_entries_long(self):
+        """The same for names longer than 8.3: by the short name or the long one"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "long"
+            (root / "LONGDIRECTORY").mkdir(parents=True)
+            for name in ("LONGFILENAME.TEXT", "A.C", "NOEXT", "LONGDIRECTORY/X.Y",
+                         "ABCDEFGHIJKLMNOPQRSTUVWXYZ.ABC"):
+                (root / name).write_text(name)
+            iso = pathlib.Path(tmp) / "long.iso"
+            subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-iso-level", "3", "-V", "LONG",
+                            "-o", str(iso), str(root)], check=True, capture_output=True)
+            side_by_side(self, ["cdent " + e for e in (
+                "\\LONGFILE.TEX", "+\\LONGFILENAME.TEXT;1", "+\\ABCDEFGH.ABC", "+\\NOEXT",
+                "\\NOEXT;1", "\\A.C;1", "\\LONGDIRECTORY\\X.Y", "+\\LONGDIRE")],
+                atapi="atapi.kmd", cdex=True, iso=iso)
+
     def test_commands(self, atapi=None, cdex=False, hs=False):
         """COMMAND.COM and the tools on the drive"""
         side_by_side(self, ["dir d:\\", "vol d:", "dir d:\\dir1", "type d:\\readme.txt",
@@ -188,7 +223,7 @@ class Redirector(unittest.TestCase):
         side_by_side(self, ["md d:\\x", "rd d:\\dir2", "del d:\\readme.txt",
                             "copy b:\\nul d:\\", "ren d:\\readme.txt x", "type d:\\dir1",
                             "echo hi > d:\\new.txt", "attrib +r d:\\readme.txt",
-                            "dir d:\\nothere", "cd d:\\readme.txt"],
+                            "dir d:\\nothere", "cd d:\\readme.txt", "type d:\\readme.txt\\x"],
                      atapi="atapi.kmd", cdex=True, theirs="atapi.kmd")
 
 
