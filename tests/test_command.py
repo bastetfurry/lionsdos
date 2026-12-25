@@ -149,8 +149,9 @@ class Command(unittest.TestCase):
             r"dir /s a.txt", r"dir /s /b", r"dir /s x.txt", r"dir /s /b x.txt", r"dir p /s",
             r"dir p /s /w", r"dir /s *.zzz", r"dir /s /b *.zzz", r"dir /s /ad /b",
             r"dir p\p1\*.* /s", r"cd p", r"dir /s /b", r"dir /a /s /b", r"dir b:\sub /s",
-            r"dir /s /ah"],
-            ["ATTRIB.EXE"], ["attrib"], normalize=wording)
+            r"dir /s /ah"],                         # (the minute may change meanwhile)
+            ["ATTRIB.EXE"], ["attrib"],
+            normalize=lambda text: re.sub(r" [ \d]\d:\d\d[ap]\b", " time", wording(text)))
 
     def test_int2e(self):
         """A program hands lines to the shell with INT 2Eh. MS-DOS 5 loses
@@ -193,6 +194,57 @@ class Command(unittest.TestCase):
         self.assertIn(report + "\nouter goes on", out[3])
         self.assertEqual(out[4], report.replace("0000", "FFFF"))
         self.assertEqual(out[5], "alive")
+
+    def test_truename(self):
+        reference.compare(self, disk, [
+            "truename", "truename a.txt", "truename x\\..\\y.z", "truename c:", "truename b:",
+            "truename *.txt", "truename f?.*", "truename a:\\q\\w", "truename z:\\", "truename ..\\..",
+            "truename a.txt b.txt", "truename /x", "truename a.txt /x", "truename averylongname.extension",
+            "truename > t", "type t", "truename .", "truename a:.", "truename a.txt,", "md d",
+            "subst e: b:\\d", "truename e:x", "truename e:", "truename e:\\x\\y"],
+            ["SUBST.EXE"], ["subst"], normalize=wording)
+
+    def test_del(self):
+        """/P asks for each file, and what is wrong is said before anything
+        goes."""
+        reference.compare(self, disk, [
+            "del ?.txt /p|!n|!y", "dir /b *.txt", "del a.txt/p|!y", "del nothing /p", "copy eof.txt c.txt",
+            "copy eof.txt c2.txt", "copy eof.txt c3.txt", "del c*.txt /p|!n|!<ctrl+c>", "dir /b *.txt",
+            "attrib +r c.txt", "del c.txt /p|!y", "md d", "copy c2.txt d\\x", "copy c2.txt d\\y",
+            "del d /p|!n|!y", "dir /b d", "del /q c2.txt", "del c2.txt /px", "del /p", "del c2.txt c3.txt",
+            "del c2.txt /p c3.txt", "del c2.txt /p/p", "dir /b"],
+            ["ATTRIB.EXE"], ["attrib"], normalize=wording)
+
+    def test_del_first(self):
+        """/P before the name (ours: MS-DOS 5 says "File not found"), and
+        any other key asks again."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            out = reference.run(reference.lionsdos(tmp, []), work, ["del /p a.txt|!x|!y", "dir /b a.txt"])
+        self.assertEqual(out[0].count("B:\\A.TXT,    Delete (Y/N)?"), 2)
+        self.assertEqual(out[1], "")
+
+    def test_direxist(self):
+        """IF DIREXIST A:\\ (ours) is false without a disk that can be read,
+        and nobody is asked; everything else is, as before."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work, empty, blank = (tmp / n for n in ("work.img", "empty.img", "blank.img"))
+            disk(work)
+            empty.write_bytes(bytes(737280))
+            mt("mformat", str(empty), "-f", "720", "::")
+            blank.write_bytes(bytes(737280))
+            ask = "if direxist a:\\ echo yes"
+            out = reference.run(reference.lionsdos(tmp, []), work, [
+                ask, "echo out|@A=-", ask, "if not direxist a:\\ echo no", "if direxist a:\\x echo yes",
+                "dir a:|!a", "echo in|@A=empty", ask, "if direxist a: echo yes", "if direxist a:\\x echo yes",
+                "echo in|@A=blank", ask, "echo in|@A=boot", ask, "if direxist z:\\ echo yes",
+                "if direxist b:\\a.txt echo yes"], media={"empty": empty, "blank": blank})
+        self.assertEqual([out[i] for i in (0, 2, 3, 4, 7, 8, 9, 11, 13, 14, 15)],
+                         ["yes", "", "no", "", "yes", "yes", "", "", "yes", "", ""], out)
+        self.assertIn("Abort, Retry", out[5])
 
     def test_rem(self):
         """REM does nothing, but its line's redirections and pipes work, as

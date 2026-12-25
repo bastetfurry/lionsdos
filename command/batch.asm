@@ -592,8 +592,7 @@ cmd_if: mov     byte [negate], 0
 .direxist:
         call    getname
         push    si
-        mov     si, path1
-        call    isdir
+        call    quietdir
         pop     si
         mov     al, 0
         jnc     .result

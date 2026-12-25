@@ -73,6 +73,8 @@ m_dupname:      db 'Duplicate file name or file not found', 13, 10, 0
 m_itself:       db 'File cannot be copied onto itself', 13, 10, 0
 m_lost:         db 'Content of destination lost before copy', 13, 10, 0
 m_badswitch:    db 'Invalid switch - /', 0
+m_many:         db 'Too many parameters - ', 0
+m_delete:       db ',    Delete (Y/N)?', 0
 m_full:         db 'Insufficient disk space', 13, 10, 0
 m_readerror:    db 'Read error', 13, 10, 0
 m_copied:       db ' file(s) copied', 13, 10, 0
@@ -115,6 +117,7 @@ commands:
         command 'MKDIR', cmd_md
         command 'RD', cmd_rd
         command 'RMDIR', cmd_rd
+        command 'TRUENAME', cmd_truename
 files_end:                              ; those before take file names
         command 'GOTO', cmd_goto
         command 'CALL', cmd_call

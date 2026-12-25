@@ -466,6 +466,42 @@ namecmp:
         jnz     .next
 .ret:   ret
 
+; Carry if path1 is no existing directory, on a disk that can be read: that
+; is tried, as a root is one anyway, and nobody is asked "Abort, Retry" (an
+; extension, for IF DIREXIST A:\).
+quietdir:
+        mov     byte [failed], 0
+        mov     dx, .int24
+        mov     ax, 0x2524
+        int     0x21
+        mov     si, path1
+        call    isdir
+        jc      .back
+        call    dirtoall                ; (path1 has no wildcards: isdir)
+        mov     dx, path1
+        mov     cx, 0x37
+        mov     ah, 0x4E
+        DOSCALL
+        jnc     .back
+        cmp     al, 18                  ; an empty one
+        je      .back
+        cmp     al, 2
+        je      .back
+        stc
+.back:  rcr     byte [failed], 1        ; either is a no
+        push    ds
+        mov     ds, [rseg]
+        mov     dx, r_int24
+        mov     ax, 0x2524
+        int     0x21
+        pop     ds
+        cmp     byte [failed], 1        ; (carry if 0)
+        cmc
+        ret
+.int24: mov     byte [cs:failed], 2     ; fail
+        mov     al, 3
+        iret
+
 ; Carry if the path SI is no existing directory. Asks for the device NUL in
 ; it, which also works for "A:" and "\"; on a network's drive, where that
 ; does not work, for its attributes (a root and "" being one). Keeps DI.

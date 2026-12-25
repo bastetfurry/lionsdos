@@ -166,11 +166,93 @@ dirtoall:
         call    strcpy
 .ret:   ret
 
-cmd_del:
-        call    getname
+; One name to path1, for commands that take no more (path1 empty: none), and
+; the switch AH, 0 for none: [sw] = 1 if it is there. Anything else is said
+; to be wrong: carry.
+onename:
+        mov     byte [path1], 0
+        mov     byte [sw], 0
+.next:  call    skipdelim
+        mov     bx, si
+        mov     al, [si]
+        or      al, al
+        jz      .ret                    ; (no carry)
+        cmp     al, '/'
+        je      .switch
         cmp     byte [path1], 0
-        je      needparam
-        call    dirtoall
+        jne     .many
+        push    ax
+        call    getname
+        pop     ax
+        jmp     .next
+.switch:
+        inc     si
+        lodsb
+        call    upper
+        cmp     al, ah
+        jne     .bad
+        mov     al, [si]
+        cmp     al, '/'
+        je      .good
+        or      al, al
+        jz      .good
+        call    isdelim
+        jne     .bad
+.good:  inc     byte [sw]
+        cmp     byte [sw], 1
+        je      .next
+.many:  mov     si, m_many
+        jmp     short .say
+.bad:   mov     si, m_badswitch
+        inc     bx
+.say:   call    puts
+        mov     si, bx                  ; and what it is
+.end:   inc     si
+        mov     al, [si]
+        cmp     al, '/'
+        je      .cut
+        or      al, al
+        jz      .cut
+        call    isdelim
+        jne     .end
+.cut:   mov     byte [si], 0
+        mov     si, bx
+        call    putline
+        stc
+.ret:   ret
+
+; TRUENAME: the full name behind SUBST, JOIN and ASSIGN, as DOS sees it
+cmd_truename:
+        xor     ah, ah
+        call    onename
+        jc      onename.ret
+        mov     si, path1
+        cmp     byte [si], 0
+        jne     .name
+        mov     word [si], '.'
+.name:  mov     di, path2
+        mov     ah, 0x60
+        DOSCALL
+        jc      .none
+        call    crlf
+        mov     si, path2
+        jmp     putline
+.none:  mov     si, m_nopath_
+        cmp     al, 3
+        je      .say
+        mov     si, m_notfound_
+.say:   jmp     notfound.say
+
+cmd_del:
+        mov     ah, 'P'
+        call    onename
+        jc      onename.ret
+        cmp     byte [path1], 0
+        jne     .name
+        jmp     needparam
+.name:  call    dirtoall
+        cmp     byte [sw], 0            ; /P asks for each instead
+        jne     .go
         mov     si, path1               ; *.* wants to be confirmed
         call    filepart
         mov     di, m_all
@@ -185,14 +267,36 @@ cmd_del:
         mov     ah, 0x4E
         DOSCALL
         jc      .none
+        cmp     byte [sw], 0
+        je      .next
+        call    crlf
 .next:  call    foundname               ; to path2
+        cmp     byte [sw], 0
+        je      .delete
+        mov     si, path2               ; "B:\X.TXT,    Delete (Y/N)?"
+        mov     di, temp
+        mov     ah, 0x60
+        DOSCALL
+        mov     si, temp - 1
+.end:   inc     si
+        cmp     byte [si], 0
+        jne     .end
+        mov     di, si
+        mov     si, m_delete
+        call    strcpy
+        mov     si, temp
+        call    yesno
+        jc      .deleted
+.delete:
         mov     dx, path2
         mov     ah, 0x41
         DOSCALL
         jnc     .deleted
+        cmp     byte [sw], 0            ; (/P has named it)
+        jne     .denied
         mov     si, path2
-        call    puts
-        call    crlf
+        call    putline
+.denied:
         mov     si, m_denied
         call    puts
 .deleted:

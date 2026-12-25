@@ -133,12 +133,13 @@ At the - prompt, ? lists the commands.
 @DEL ERASE
 Deletes files.
 
-DEL [d:][path]name
+DEL [d:][path]name [/P]
 
   name  a file; wildcards are allowed. A directory: all files in it
+  /P    asks for each file
 
-Asks only before all files of a directory go. Read-only files stay. RD removes
-a directory.
+Without /P it asks only before all files of a directory go. Read-only files
+stay. RD removes a directory.
 @DIR
 Lists the files and directories in a directory.
 
@@ -307,6 +308,7 @@ IF [NOT] text1==text2 command
 
   NOT           if it is not so
   ERRORLEVEL n  the last program ended with n or more
+  DIREXIST A:\  is there a disk in A: that can be read? Never asks
   ==            capital and small letters differ
 @JOIN
 Shows a drive as a directory on another one.
@@ -543,6 +545,13 @@ TREE [d:][path] [/F] [/A]
 
   /F  the files, too
   /A  draws with plain characters, for printers
+@TRUENAME
+Shows the full name of a file or directory, as DOS sees it.
+
+TRUENAME [d:][path][name]
+
+Behind a drive made with SUBST, JOIN or ASSIGN it shows where the file really
+is. The file need not exist.
 @TYPE
 Shows a text file.
 

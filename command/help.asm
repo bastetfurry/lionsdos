@@ -130,7 +130,8 @@ m_nohelp:       db ': no HELP.DAT along PATH', 0
 usages:
         usage   cmd_dir, ' [d:][path][name] [/P] [/W] [/B] [/S] [/A:attributes]'
         usage   cmd_copy, ' [/A | /B] source [+ source ...] [target]'
-        usage   cmd_del, ' [d:][path]name'
+        usage   cmd_del, ' [d:][path]name [/P]'
+        usage   cmd_truename, ' [d:][path][name]'
         usage   cmd_ren, ' [d:][path]old new'
         usage   cmd_type, ' [d:][path]name'
         usage   cmd_cd, ' [d:][path]'

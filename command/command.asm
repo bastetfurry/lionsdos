@@ -423,6 +423,7 @@ rseg:           resw 1                  ; segment of RES
 callflag:       resb 1
 negate:         resb 1
 wild:           resb 1
+failed:         resb 1
 concat:         resb 1
 mode:           resb 1                  ; COPY: A = text, B = binary
 destmode:       resb 2                  ; and the source's device bit
