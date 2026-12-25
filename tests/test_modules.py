@@ -157,6 +157,21 @@ class DosMgr(unittest.TestCase):
             ms = self.probe(lambda tmp: reference.msdos(tmp, [B / "dosmgr.com"]))
             self.assertEqual(out[2], ms[0])
 
+    def test_instances(self):
+        """INT 2Fh AX=1605h, Windows starts: the first upper memory block is
+        among what each virtual machine has of its own, or it stays changed
+        after Windows; nothing of the swappable data area is."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work.img"
+            disk(work)
+            out = reference.run(reference.lionsdos(tmp, [B / "winimp.com", B / "dosmgrtb.kmd", B / "loadmod.com"]),
+                                work, ["a:winimp x", "a:loadmod a:dosmgrtb", "a:winimp x", "a:winimp x s"])
+        self.assertIn("startup info n", out[0])
+        self.assertIn("startup info y", out[2])
+        self.assertIn("instances yn", out[2])
+        self.assertIn("startup info n", out[3])
+
     def test_config(self):
         """MODULE= in CONFIG.SYS, as SETUP writes it on a 386."""
         with tempfile.TemporaryDirectory() as tmp:

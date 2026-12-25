@@ -42,7 +42,8 @@
 ; buffer of 16 KB in the pool, copied back when the transfer is done.
 ;
 ; VCPI 1.0 gives DOS extenders (DOS/4GW) protected mode and memory of their
-; own, see there.
+; own, see there. Windows in 386 enhanced mode takes the processor over and
+; gives it back, see "Windows".
         cpu     386
         org     0
 
@@ -93,6 +94,19 @@ ivt:    dw      0x3FF                   ; the real-mode interrupt table
         dd      0
 umbt:   times UMBS * 5 db 0             ; upper blocks: segment, paragraphs,
 umbend: dw      umbt                    ; 1 if given; behind the last
+; Windows
+w_gdtr: dw      7 * 8 - 1               ; to enter V86 mode again
+        dd      MON + R_GDT
+w_idtr: dw      256 * 8 - 1
+        dd      MON + R_IDT
+w_cr3:  dd      0
+w_imp:  dd      0                       ; the import structure's address
+w_67:   dw      ndev.int67 - ndev, 0    ; INT 67h: the device's segment
+w_old67: dd     0                       ; without EMS: what was there
+w_dev:  dw      ndev                    ; the device: EMS's, or ndev
+w_2f:   dd      0                       ; INT 2Fh's vector
+w_name: db      'Q'                     ; the device's letter without Windows
+w_out:  db      0                       ; 1: Windows has the processor
 
 int15:  cmp     ah, 0x87                ; moves: the monitor's
         je      bp_move
@@ -104,7 +118,7 @@ int15:  cmp     ah, 0x87                ; moves: the monitor's
         retf    2
 bp_move:
         hlt                             ; the monitor: AH and carry set
-        retf    2
+        retf    2                       ; (Windows has its own INT 15h)
 
 bp_off: hlt                             ; the monitor goes to rm16, which
         ret                             ; comes back here in real mode
@@ -133,6 +147,137 @@ rm_real:
         push    word [cs:sv_cs]
         push    word [cs:sv_ip]
         iret
+
+; ---- Windows in 386 enhanced mode ------------------------------------------------
+;
+; As it starts it says so with INT 2Fh AX=1605h and gets the address of
+; w_switch, which it calls to leave V86 mode (AX = 0), and to enter it again
+; when it ends (AX = 1), then comes AX=1606h. In between it has the memory as
+; the import structure says (winimp, below), whose address it asks of the
+; device EMMXXXX0. With NOEMS there is only EMMQXXX0, which no program looks
+; for, but as long as Windows runs. Standard mode uses VCPI: no EMMXXXX0
+; then, as with EMM386.EXE.
+;
+; The monitor sends INT 2Fh with these two here instead of to its vector, so
+; whoever has INT 2Fh is behind it, and nothing is hooked.
+
+w_int2f:
+        push    ax
+        pushf
+        call    far [cs:w_2f]
+        pop     ax
+        push    ax
+        push    di
+        mov     di, [cs:w_dev]
+        mov     ah, [cs:w_name]
+        cmp     al, 5
+        jne     .name                   ; 1606h: as it was
+        or      cx, cx                  ; somebody refused
+        jnz     .iret
+        mov     ah, 'Q'
+        test    dl, 1
+        jnz     .name
+        mov     ax, ds                  ; another callback already?
+        or      ax, si
+        mov     cl, 1
+        jnz     .iret
+        mov     cl, 0
+        push    cs
+        pop     ds
+        mov     si, w_switch
+        mov     ah, 'X'
+.name:  mov     [cs:di + 10 + 3], ah
+.iret:  pop     di
+        pop     ax
+        iret
+
+; far: AX = 0 to real mode, 1 to V86 mode. Interrupts are off and stay so.
+w_switch:
+        pushf
+        pushad
+        push    ds
+        push    es
+        push    fs
+        push    gs
+        push    cs
+        pop     ds
+        or      ax, ax
+        jnz     .on
+        cmp     byte [w_out], 0
+        jne     .done
+bp_win: hlt                             ; the monitor writes the import
+        mov     byte [w_out], 1         ; structure and goes to rm16
+        cmp     byte [a20off], 0        ; A20 as programs had it
+        je      w_switch.done
+        mov     ah, 5
+        call    far [xms]
+        jmp     short w_switch.off
+w_switch.on:
+        cmp     byte [w_out], 0
+        je      w_switch.done
+        mov     ah, 5                   ; A20 on for the monitor
+        call    far [xms]
+        call    enterv86
+        mov     byte [w_out], 0
+w_switch.off:
+        mov     ah, 6
+        call    far [xms]
+w_switch.done:
+        pop     gs
+        pop     fs
+        pop     es
+        pop     ds
+        popad
+        popf
+        clc
+        retf
+
+; From real mode into V86 mode, interrupts as they are; DS = CS
+enterv86:
+        pushf
+        pop     word [sv_fl]
+        cli
+        pop     word [sv_ip]
+        mov     [sv_ss], ss
+        mov     [sv_sp], sp
+        mov     [sv_ds], ds
+        mov     [sv_es], es
+        mov     [sv_fs], fs
+        mov     [sv_gs], gs
+        mov     [sv_cs], cs
+        mov     eax, [w_cr3]
+        mov     cr3, eax
+        o32 lgdt [w_gdtr]
+        o32 lidt [w_idtr]
+        mov     eax, cr0
+        or      eax, 0x80000001         ; protection and paging
+        mov     cr0, eax
+        jmp     dword S_CODE:pm_enter
+
+; the device's strategy routine: IOCTL read of 6 bytes, the first 1: the
+; import structure's address and its version
+w_strat:
+        mov     word [es:bx + 3], 0x0100
+        cmp     byte [es:bx + 2], 3
+        jne     .ret
+        push    eax
+        push    di
+        push    es
+        cmp     word [es:bx + 18], 6
+        jb      .bad
+        les     di, [es:bx + 14]
+        cmp     byte [es:di], 1
+        jne     .bad
+        mov     eax, [cs:w_imp]
+        mov     [es:di], eax
+        mov     word [es:di + 4], 0x0B01        ; 1.11
+        pop     es
+        jmp     short .pop
+.bad:   pop     es
+        mov     word [es:bx + 3], 0x8103
+.pop:   pop     di
+        pop     eax
+.ret:   retf
 
 ; XMS 10h to 12h: upper memory blocks; the rest goes on to XMS.KMD
 xmshook:
@@ -231,9 +376,23 @@ exit:   mov     ax, 0x3515              ; nothing changes until all is right
         cmp     [es:bx + 3], ax
         jne     .no
 .ems:   test    byte [flags], F_EMS
-        jz      .go
+        jz      .noems
         call    ems_exit                ; INT 67h back, or why not
-        jc      .no
+        jnc     .go
+        jmp     .no
+.noems: mov     ax, 0x3567
+        int     0x21
+        mov     dx, m_hooked
+        mov     ax, es
+        cmp     bx, [w_67]
+        jne     .no
+        cmp     ax, [w_67 + 2]
+        jne     .no
+        push    ds
+        lds     dx, [w_old67]
+        mov     ax, 0x2567
+        int     0x21
+        pop     ds
 .go:    test    byte [flags], F_UMB
         jz      .off
         les     di, [xms]               ; XMS's entry as it was
@@ -273,21 +432,30 @@ xfree:  push    dx
         ret
 
 m_hook15:       db 'EMM386: another program took INT 15h', 0
+m_hooked:       db 'EMM386: another program took INT 67h', 0
 m_hookx:        db 'EMM386: another program hooked XMS', 0
 m_umbuse:       db 'EMM386: its upper memory is in use', 0
 m_vcpi:         db 'EMM386: a DOS extender uses it', 0
+
+        align   16, db 0
+ndev:   dd      -1                      ; the device without EMS.
+        dw      0xC000
+        dw      w_strat, w_strat.ret
+        db      'EMMQXXX0'
+.int67: mov     ah, 0x84                ; INT 67h has no functions then, but
+        iret                            ; VCPI's; Windows wants it in this
+                                        ; segment, for the name
 stub_end:                               ; NOEMS keeps this
 
 ; ---- EMS, kept only with it ---------------------------------------------------
 
+%define EMS_IOCTL w_strat
 %include "emscore.inc"
 
 ; window AL shows page CL: the monitor writes the page tables
 ems_win:
 bp_map: hlt
         ret
-
-m_hooked:       db 'EMM386: another program took INT 67h', 0
 
 tables:                                 ; EMS's tables, over init
 
@@ -394,7 +562,7 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         push    ds
         pop     es
 .ems:   test    byte [flags], F_EMS
-        jz      .v86go
+        jz      .no67
         mov     ax, 0x3567
         int     0x21
         mov     [old67], bx
@@ -402,7 +570,11 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         mov     [mseg], cs
         push    ds
         mov     ax, cs
+        mov     [w_dev], word dev
+        mov     byte [w_name], 'X'
         add     ax, (dev - $$) / 16
+        mov     word [w_67], entry - dev
+        mov     [w_67 + 2], ax
         mov     ds, ax
         mov     dx, entry - dev
         mov     ax, 0x2567
@@ -410,27 +582,29 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         pop     ds
         push    ds
         pop     es
-.v86go: pushf
-        pop     word [sv_fl]
-        cli
-        mov     [sv_ss], ss
-        mov     [sv_sp], sp
-        mov     [sv_ds], ds
-        mov     [sv_es], es
-        mov     [sv_fs], fs
-        mov     [sv_gs], gs
-        mov     [sv_cs], cs
-        mov     word [sv_ip], .v86
-        mov     eax, [phys]
+        jmp     .v86go
+.no67:  mov     ax, 0x3567
+        int     0x21
+        mov     [w_old67], bx
+        mov     [w_old67 + 2], es
+        push    ds
+        pop     es
+        mov     ax, cs
+        add     ax, (ndev - $$) / 16
+        mov     [w_67 + 2], ax
+        push    ds
+        mov     ds, ax
+        mov     dx, ndev.int67 - ndev
+        mov     ax, 0x2567
+        int     0x21
+        pop     ds
+.v86go: mov     eax, [phys]
         add     eax, R_PD
-        mov     cr3, eax
-        o32 lgdt [gdtr]
-        o32 lidt [idtr]
-        mov     eax, cr0
-        or      eax, 0x80000001         ; protection and paging
-        mov     cr0, eax
-        jmp     dword S_CODE:pm_enter
-.v86:   mov     ah, 6                   ; V86 mode: A20 back as it was
+        mov     [w_cr3], eax
+        mov     eax, [b_phys]
+        mov     [w_imp], eax
+        call    enterv86
+        mov     ah, 6                   ; V86 mode: A20 back as it was
         call    far [xms]
         mov     di, buf                 ; VCPI's reserve: its first block,
         mov     cx, [keep]              ; which stays that large
@@ -454,7 +628,7 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         test    byte [flags], F_EMS
         jz      .noems
         jmp     ems_ready               ; the tables, over this
-.noems: mov     word [KMD.dev], 0       ; no EMMXXXX0 then
+.noems: mov     word [KMD.dev], ndev    ; no EMMXXXX0 then
         mov     ax, stub_end
         clc
         retf
@@ -1187,10 +1361,6 @@ put:    push    ebx
         cmp     ax, 1
         ret                             ; carry: AX = 0, it failed
 
-gdtr:   dw      7 * 8 - 1
-        dd      MON + R_GDT
-idtr:   dw      256 * 8 - 1
-        dd      MON + R_IDT
 ;                limit   access flags+limit 16-19
 d_code:  db     0xFF, 0xFF, 0x9A, 0xCF
 d_data:  db     0xFF, 0xFF, 0x92, 0xCF
@@ -1216,7 +1386,6 @@ trapped: dw     0x60, 0x64, 0x92
 keep:   dw      0                       ; pages of VCPI's reserve
 phys:   dd      0                       ; where the monitor is
 off0:   dd      0                       ; and there in the block
-umbphys: dd     0                       ; upper memory in the pool
 emskb:  dw      256
 umbkb:  dw      0
 poolkb: dw      0
@@ -1253,6 +1422,7 @@ pm_start:
 
 stublin: dd     0                       ; where the part below 1 MB is
 frame_lin: dd   0                       ; the page frame
+umbphys: dd     0                       ; upper memory's pages, up to
 ems_phys: dd    0                       ; EMS's pages
 b_phys: dd      0                       ; the DMA buffer
 a20v:   db      1                       ; A20 as programs see it: 1 on
@@ -1306,8 +1476,11 @@ pm_enter:
         mov     esp, TOS
         mov     ax, S_FLAT
         mov     fs, ax
-        mov     ax, S_TSS
+        and     byte [pm_start + R_GDT + S_TSS + 5], ~2 ; (not busy, after
+        mov     ax, S_TSS                               ; Windows)
         ltr     ax
+        mov     al, 1                   ; A20 is on (AH=6 switches it off)
+        call    a20
         mov     ebx, [stublin]
         xor     eax, eax
         mov     ax, [fs:ebx + sv_gs]
@@ -1399,6 +1572,18 @@ reflect:
         call    dmachk                  ; a transfer through the buffer done?
         movzx   ebx, byte [ebp + F_INT]
         mov     eax, [fs:ebx * 4]       ; the vector
+        cmp     bl, 0x2F
+        jne     .to
+        mov     ecx, [ebp + F_EAX]      ; Windows starts or ends: first here
+        sub     cx, 0x1605
+        cmp     cx, 1
+        ja      .to
+        mov     ecx, [stublin]
+        mov     [fs:ecx + w_2f], eax
+        mov     eax, ecx
+        shl     eax, 12
+        mov     ax, w_int2f
+.to:
         movzx   ecx, word [ebp + F_SS]
         shl     ecx, 4
         movzx   edx, word [ebp + F_ESP]
@@ -1471,6 +1656,8 @@ halt:   mov     ax, [ebp + F_CS]
         je      move
         cmp     ax, bp_map
         je      mapwin
+        cmp     ax, bp_win
+        je      win
         cmp     ax, bp_off
         je      off
         jmp     skip
@@ -1911,7 +2098,10 @@ xlate:
         ret
 
 ; The buffer's transfer done (its count past 0, or the channel masked):
-; into memory, copied to where the program wanted it. Keeps all.
+; into memory, copied to where the program wanted it. Keeps all. Only what
+; the controller has moved: a BIOS may write a new address without masking
+; the channel first (the 8237 does that itself at the end of a transfer), and
+; each byte of it looks like another transfer then, which never runs.
 dmachk: cmp     byte [b_chan], 0xFF
         je      .ret
         pushad
@@ -1928,17 +2118,29 @@ dmachk: cmp     byte [b_chan], 0xFF
 
 bdone:  cmp     byte [b_dir], 0x04      ; into memory
         jne     .free
+        pushad
+        movzx   ebx, byte [b_chan]
+        mov     ecx, 1                  ; what is left, less 1
+        call    hwword
+        inc     ax
+        movzx   eax, ax
+        cmp     ebx, 4
+        jb      .bytes
+        add     eax, eax
+.bytes: mov     ecx, [b_len]
+        sub     ecx, eax
+        jbe     .none
         push    ds
         push    es
         mov     esi, WIN_DMA
         mov     edi, [b_lin]
-        mov     ecx, [b_len]
         mov     ax, S_FLAT
         mov     ds, ax
         mov     es, ax
         rep     movsb
         pop     es
         pop     ds
+.none:  popad
 .free:  mov     byte [b_chan], 0xFF
         ret
 
@@ -2087,7 +2289,8 @@ off:    cmp     dword [x_phys], 0       ; VCPI's reserve
         cmp     esi, edi
         jb      .block
 .stub:  mov     ebx, [stublin]
-        mov     ax, [ebp + F_EIP]
+; (Windows, too)
+leave_: mov     ax, [ebp + F_EIP]
         inc     ax
         mov     [fs:ebx + sv_ip], ax
         mov     ax, [ebp + F_CS]
@@ -2110,6 +2313,264 @@ off:    cmp     dword [x_phys], 0       ; VCPI's reserve
         xor     al, 1
         mov     [fs:ebx + a20off], al
         jmp     S_CODE16:rm16
+
+; ---- Windows --------------------------------------------------------------------
+;
+; The "EMM import structure" of the Global EMM Import Specification, 1.11,
+; which Microsoft kept to itself: laid out as Taku Okazaki found it (Dr.
+; Dobb's Journal, September 1994) and as EMM386.EXE 4.48 fills it. It tells
+; Windows what lies where below 1 MB, in 64 frames of 16 KB, and the EMS
+; handles with their pages, so that upper memory and EMS stay as they are.
+; It goes into the DMA buffer, which nobody else uses then, the handles' page
+; tables behind it.
+
+IMP     equ     WIN_DMA
+IMP_MAP equ     0x3000                  ; the page tables, 255 * 16 bytes
+
+win:    cmp     byte [b_chan], 0xFF     ; the buffer free
+        je      .free
+        call    bdone
+.free:  push    ebp
+        mov     ax, S_FLAT
+        mov     es, ax
+        mov     ebp, [stublin]
+        mov     edi, IMP
+        mov     eax, 4                  ; flags, 0, the size (below)
+        stosd
+        mov     ax, 0x010B              ; version 1.11
+        stosw
+        xor     eax, eax
+        stosd
+        xor     ebx, ebx                ; EBX = a page below 1 MB
+        xor     edx, edx                ; DL = frames with upper memory
+.frame: call    window_of
+        jc      .noems
+        mov     ax, 0xFF03              ; an EMS window: whose page?
+        stosw
+        mov     ax, 0x7FFF              ; (nobody's)
+        movzx   esi, byte [fs:ebp + map + ecx]
+        cmp     esi, 0xFF
+        je      .log
+        mov     ax, [fs:ebp + tables + esi * 2]
+        mov     [es:edi - 1], al
+        shr     ax, 8
+.log:   stosw
+        mov     al, cl
+        mov     ah, 0
+        stosw
+        jmp     .next
+.noems: xor     esi, esi                ; which of its 4 pages are upper
+        mov     ax, 0xAA00              ; memory: AL = the type, AH the flags
+.page:  lea     ecx, [ebx + esi]
+        call    isumb
+        jc      .no
+        bts     eax, esi                ; (bits 2 to 5, below)
+        lea     ecx, [esi * 2 + 8]
+        btc     eax, ecx                ; 10 -> 01
+        inc     ecx
+        btc     eax, ecx
+.no:    inc     esi
+        cmp     esi, 4
+        jb      .page
+        shl     al, 2
+        stosb
+        push    eax
+        cmp     al, 1                   ; carry: none
+        mov     al, dl
+        cmc
+        adc     dl, 0
+        cmp     dl, al
+        jne     .index
+        mov     al, 0xFF
+.index: stosb
+        mov     ax, 0xFFFF
+        stosw
+        stosb
+        pop     eax
+        mov     al, ah
+        stosb
+.next:  add     ebx, 4
+        cmp     ebx, 256
+        jb      .frame
+        mov     al, 4                   ; 4 for each EMS window, and 4
+        test    byte [fs:ebp + flags], F_EMS
+        jz      .umbs
+        mov     al, 20
+.umbs:  stosb
+        mov     al, dl                  ; upper memory: where its pages are
+        stosb
+        or      al, al
+        jnz     .some
+        or      byte [es:IMP], 0x10
+.some:  xor     ebx, ebx
+.uframe:
+        xor     esi, esi                ; a frame with any?
+.uany:  lea     ecx, [ebx + esi]
+        call    isumb
+        jnc     .uhas
+        inc     esi
+        cmp     esi, 4
+        jb      .uany
+        jmp     .unext
+.uhas:  xor     esi, esi
+.upage: lea     ecx, [ebx + esi]
+        call    isumb
+        mov     eax, 0
+        jc      .uput
+        mov     eax, [T_PT + ecx * 4]
+        shr     eax, 12
+.uput:  stosd
+        inc     esi
+        cmp     esi, 4
+        jb      .upage
+.unext: add     ebx, 4
+        cmp     ebx, 256
+        jb      .uframe
+
+        mov     ebx, edi                ; the EMS handles: how many
+        mov     al, 0
+        stosb
+        test    byte [fs:ebp + flags], F_EMS
+        jz      .nohandles
+        mov     dword [w_map], IMP + IMP_MAP
+        movzx   esi, word [fs:ebp + htab]
+        add     esi, ebp
+        xor     edx, edx                ; DL = a handle
+.handle:
+        test    byte [fs:esi + H_FLAGS], OPEN
+        jz      .hnext
+        inc     byte [es:ebx]
+        mov     al, dl                  ; its number, 1 but for the system's
+        stosb
+        cmp     dl, 1
+        cmc
+        setc    al
+        stosb
+        mov     eax, [fs:esi + H_NAME]
+        stosd
+        mov     eax, [fs:esi + H_NAME + 4]
+        stosd
+        push    ebx
+        push    edx
+        mov     ebx, [w_map]
+        mov     dh, 0                   ; its pages in their order
+.log2:  movzx   ecx, word [fs:ebp + npages]
+.find:  dec     ecx
+        js      .all
+        cmp     [fs:ebp + tables + ecx * 2], dx
+        jne     .find
+        mov     eax, ecx
+        shl     eax, 14
+        add     eax, [ems_phys]
+        or      al, 0x67
+        push    ebx
+        mov     ebx, [w_map]
+        mov     ecx, 4
+.pte:   mov     [es:ebx], eax
+        add     ebx, 4
+        add     eax, 4096
+        loop    .pte
+        mov     [w_map], ebx
+        pop     ebx
+        inc     dh
+        jmp     .log2
+.all:   movzx   eax, dh
+        stosw
+        or      eax, eax
+        jz      .nomap
+        lea     eax, [ebx - IMP]
+        add     eax, [b_phys]
+.nomap: stosd
+        pop     edx
+        pop     ebx
+.hnext: add     esi, HSIZE
+        inc     edx
+        cmp     dx, [fs:ebp + nhand]
+        jb      .handle
+.nohandles:
+        mov     eax, [fs:ebp + w_67]
+        stosd
+        xor     eax, eax                ; the HMA is where it is
+        stosd
+        mov     ebx, edi                ; EMS's free pages, for Windows
+        stosb
+        test    byte [fs:ebp + flags], F_EMS
+        jz      .nofree
+        xor     ecx, ecx
+        xor     edx, edx                ; EDX = 1: the page before was free
+.fpage: cmp     word [fs:ebp + tables + ecx * 2], -1
+        jne     .used
+        or      edx, edx
+        jnz     .more
+        inc     edx
+        inc     byte [es:ebx]
+        mov     eax, ecx
+        shl     eax, 14
+        add     eax, [ems_phys]
+        shr     eax, 12
+        stosd
+        xor     eax, eax
+        stosd
+.more:  add     dword [es:edi - 4], 4
+        jmp     .fnext
+.used:  xor     edx, edx
+.fnext: inc     ecx
+        cmp     cx, [fs:ebp + npages]
+        jb      .fpage
+.nofree:
+        mov     al, 0                   ; XMS: XMS.KMD goes on
+        stosb
+        mov     ebx, edi                ; upper memory blocks still free
+        stosb
+        mov     esi, umbt
+.block: cmp     si, [fs:ebp + umbend]
+        jae     .names
+        cmp     byte [fs:ebp + esi + 4], 0
+        jne     .bnext
+        inc     byte [es:ebx]
+        mov     eax, [fs:ebp + esi]
+        stosd
+.bnext: add     esi, 5
+        jmp     .block
+.names: mov     esi, w_names
+        mov     ecx, 40
+        rep     movsb
+        lea     eax, [edi - IMP]
+        mov     [es:IMP + 2], ax
+        pop     ebp
+        mov     ax, S_DATA
+        mov     es, ax
+        mov     ebx, [stublin]
+        jmp     leave_
+
+w_map:  dd      0                       ; where the next page table goes
+w_names: db     'LIONSDOS            EMM386.KMD          '
+
+; EBX = the first page of a frame: ECX = its EMS window; carry: it is none
+window_of:
+        test    byte [fs:ebp + flags], F_EMS
+        jz      .no
+        mov     ecx, ebx
+        shl     ecx, 12
+        sub     ecx, [frame_lin]
+        jb      .ret
+        shr     ecx, 14
+        cmp     ecx, 4
+        cmc
+.ret:   ret
+.no:    stc
+        ret
+
+; ECX = a page below 1 MB: carry unless it is upper memory. Keeps all
+isumb:  push    eax
+        mov     eax, [T_PT + ecx * 4]
+        and     eax, ~4095
+        cmp     eax, [umbphys]
+        jb      .out
+        cmp     eax, [ems_phys]
+        cmc
+.out:   pop     eax
+        ret
 
 ; ---- VCPI 1.0 ---------------------------------------------------------------------
 ;

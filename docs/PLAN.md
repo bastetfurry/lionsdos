@@ -402,8 +402,10 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
       Later perhaps: more than 255 pages, mappable conventional memory.
    5. Done: VCPI, for DOS extenders: Doom (DOS/4GW) runs, with its pages
       from XMS, and VCPITEST answers as under `EMM386.EXE`.
-   6. Windows in 386 enhanced mode with the monitor running (the handover on
-      INT 2Fh AX=1605h). Until then `EMM386 OFF` or no module.
+   6. Done: Windows for Workgroups 3.11 with the monitor loaded (the handover
+      on INT 2Fh AX=1605h and the EMM import structure). Open: Windows 3.0 in
+      386 enhanced mode, which wants a virtual device driver for it (and
+      why, without the module, 3.0a's does not start in QEMU).
    References: MS-DOS 5's `EMM386.EXE` first, JEMM386 (v5.87) second; also
    Ultima VII, which runs under no V86 monitor, for `OFF`. JEMM's source
    (github.com/Baron-von-Riedesel/Jemm) is read to understand, never copied:

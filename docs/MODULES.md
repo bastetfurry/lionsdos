@@ -131,7 +131,13 @@ these (in the kernel, 22 bytes, call 6 above; from DOS 5 on it also names
 the List of Lists' first upper memory block, where Windows 3.11 links in
 its own), and that what DOSMGR would patch is in place. One difference: where DOS starts in memory, which
 MS-DOS 5 gives as 0 for 70h, is our kernel's segment; with 0 the DOS boxes
-stay black. It keeps 175 bytes. An XT has no
+stay black.
+
+When Windows starts (INT 2Fh AX=1605h) it also names what each virtual
+machine needs its own copy of, as MS-DOS 6.22 does: the console's state, the
+allocation strategy and the link to upper memory. Windows changes the last
+for its machines; without this it stayed changed after Windows, and `MEM`
+said "Memory blocks are damaged". It keeps 272 bytes. An XT has no
 use for it; `SETUP` puts it in `CONFIG.SYS` on a 386:
 
     MODULE=C:\DOS\DOSMGRTB.KMD
@@ -152,9 +158,9 @@ before it, `XMS.KMD`. The same options, as far as there are any:
 - No option: EMS, 256 KB, no upper memory, as with `EMM386.EXE`. KB: 16 to
   4080 (`EMM386.EXE` goes to 32768; ours has at most 255 pages, the EMS
   core's limit).
-- `RAM`: EMS and upper memory. `NOEMS`: upper memory, no EMS: no INT 67h
-  and no `EMMXXXX0` then, so programs find none (VCPI answers all the same,
-  see below).
+- `RAM`: EMS and upper memory. `NOEMS`: upper memory, no EMS: no
+  `EMMXXXX0` then (the device is called `EMMQXXX0`, as `EMM386.EXE`'s), so
+  programs find none (VCPI answers all the same, see below).
 - `FRAME`: the page frame's segment, A000 to E000 in steps of 400; else the
   first free 64 KB from C000h, D000h, E000h, else any 64 KB that are.
 - `I` and `X`: segments that are free (I) or not (X) where it would see
@@ -178,7 +184,7 @@ all of EMS 4.0, functions 40h to 5Dh, EMSCHK's checks the same; `EMSDISK.SYS`
 works on it. What a window shows is in the page tables: the monitor writes
 them when the core maps a page.
 
-What it costs: 704 bytes below 1 MB with `NOEMS`, with EMS 4016 (the EMS
+What it costs: about 1.1 KB below 1 MB with `NOEMS`, with EMS 4.4 KB (the EMS
 core and its tables, 64 handles); in extended memory the monitor's 36 KB,
 16 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
 aligning them, in two blocks of XMS, and VCPI's reserve, 32 KB and 4 KB for
@@ -214,7 +220,9 @@ extended memory. In the monitor:
   16 KB, and those that go round and round (auto-initialize). Tested with
   a diskette read into upper memory and across two EMS windows, and
   written from there, side by side with `EMM386.EXE`; without the
-  translation, both come out wrong.
+  translation, both come out wrong. **Different:** only what the controller
+  has moved is copied back; `EMM386.EXE` copies all of a buffer nothing was
+  read into, over the program's memory.
 - Reading CR0 (`MOV EAX, CR0`) works, it says protected mode; `SMSW` too.
   `HLT` is passed over: the program goes on at once, as if an interrupt
   had come. Other privileged instructions (`MOV CR3`, `LGDT`, ...) stop
@@ -238,10 +246,25 @@ has VCPI without a page to give, ours gives them as ever, and Doom runs. A
 LionsDOS extension is INT 67h AX=DEFFh, BX = the pages given out, for
 `LOADMOD /U`.
 
+Windows for Workgroups 3.11 runs with it, with EMS, `RAM` and `NOEMS`, on
+86Box and in QEMU: Program Manager, a DOS box (which gets the upper memory
+and, unless `NOEMS`, EMS of Windows'), out and in again, and after it all is
+as before, with VCPI and a RAM disk in EMS. It needs `DOSMGRTB.KMD`, too.
+Windows in 386 enhanced mode wants the processor for itself: as it starts
+(INT 2Fh AX=1605h) it gets a routine that switches the monitor off, and on
+again when it ends, and through the device `EMMXXXX0` a table of what lies
+where below 1 MB and of the EMS handles, so that upper memory and EMS stay
+usable. Microsoft never published that table ("Global EMM Import
+Specification"); it is laid out as Taku Okazaki described it in Dr. Dobb's
+Journal, September 1994, and as `EMM386.EXE` 4.48 fills it. Windows 3.0 does
+not start in standard mode with the module loaded, nor does it with MS-DOS
+6.22's `EMM386.EXE`; in 386 enhanced mode it asks for a driver of its own
+for this. `LOADMOD /U EMM386` before it helps.
+
 `LOADMOD /U EMM386` goes back to real mode and gives everything back, for a
 program that wants the processor for itself (`EMM386 OFF`); not while DOS
 has its upper memory (`DOS=UMB`), a program its EMS or a DOS extender its
-pages. Windows 3.x needs the monitor gone (step 6 of [PLAN.md](PLAN.md)). On a 286 or an XT the
+pages. On a 286 or an XT the
 module says it needs a 386 and loads nothing; the same without `XMS.KMD`
 before it, or in protected mode already.
 

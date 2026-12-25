@@ -1080,8 +1080,8 @@ i_umbs: cmp     byte [i_umb], 0
         cmp     [i_umbtab], ax          ; UMB= below that: not upper memory
         ja      .below
         jmp     .out
-.below: dec     word [es:3]
-        mov     byte [es:0], 'M'
+.below: dec     word [es:3]             ; (and stays the last: not linked
+                                        ; in, as in MS-DOS)
         push    ds
         mov     dx, DOSSEG
         mov     ds, dx
@@ -1123,17 +1123,13 @@ i_umbs: cmp     byte [i_umb], 0
         mov     [es:3], ax
         add     si, 4
         loop    .more
-        jmp     short .done
+        jmp     short .out
 .more:  dec     word [es:3]             ; its last paragraph: the next SC
         mov     byte [es:0], 'M'
         mov     ax, es
         add     ax, [es:3]
         inc     ax
         jmp     .each
-.done:  mov     ax, DOSSEG              ; not linked in, as in MS-DOS
-        mov     es, ax
-        mov     es, [es:umb_head]
-        mov     byte [es:0], 'Z'
 .out:   push    cs
         pop     es
 .ret:   ret

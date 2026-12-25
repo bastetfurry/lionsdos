@@ -5,6 +5,9 @@
 ; the BIOS's DMA writes must land where the program sees it. Then from the
 ; frame (the file inverted, by the CPU) into DMA.OUT, which is read back. Each line: "umb ok" or "umb
 ; differs" (or "umb none" without one), the same for "ems" and "write".
+; First "ports": a transfer into memory across a 64 KB line set up at the
+; controller (channel 1), which nothing starts, and a new address for it
+; without masking the channel: memory stays as it is.
         cpu     386
         org     0x100
 
@@ -23,6 +26,7 @@ start:  mov     si, 0x81                ; the file's name
         mov     ah, 0x4A                ; this program: 64 KB
         mov     bx, 0x1000
         int     0x21
+        call    ports
         mov     ah, 0x48                ; the reference, low
         mov     bx, (LEN + 15) / 16
         int     0x21
@@ -142,6 +146,51 @@ start:  mov     si, 0x81                ; the file's name
         mov     ax, 0x4C01
         int     0x21
 
+; 512 bytes across the 64 KB line in this program's block
+ports:  mov     bx, cs
+        shl     bx, 4
+        neg     bx
+        sub     bx, 256                 ; there
+        mov     di, bx
+        mov     cx, 512
+        mov     al, 0x77
+        rep     stosb
+        mov     ax, cs
+        mov     cx, 16
+        mul     cx
+        add     ax, bx
+        adc     dx, 0
+        mov     cx, ax                  ; DL:CX = its address
+        mov     al, 5                   ; channel 1 masked
+        out     0x0A, al
+        mov     al, 0x45                ; single, into memory
+        out     0x0B, al
+        call    .addr
+        mov     al, dl
+        out     0x83, al
+        mov     al, 0xFF
+        out     0x03, al
+        mov     al, 1
+        out     0x03, al
+        out     0x0A, al                ; unmasked
+        call    .addr                   ; and again
+        mov     al, 5
+        out     0x0A, al
+        mov     di, bx
+        mov     cx, 512
+        mov     al, 0x77
+        repe    scasb
+        mov     dx, m_ports
+        je      say
+        add     dx, 16
+        jmp     say
+.addr:  out     0x0C, al
+        mov     al, cl
+        out     0x02, al
+        mov     al, ch
+        out     0x02, al
+        ret
+
 ; ES:0: LEN bytes of 55h, so that what did not arrive shows
 fill:   xor     di, di
         mov     cx, LEN
@@ -191,6 +240,10 @@ say:    mov     ah, 9
         ret
 
 ; each message 16 bytes, its "differs" 16 after it
+m_ports: db     'ports ok', 13, 10, '$'
+        times   m_ports + 16 - $ db 0
+        db      'ports differ', 13, 10, '$'
+        times   m_ports + 32 - $ db 0
 m_umb:  db      'umb ok', 13, 10, '$'
         times   m_umb + 16 - $ db 0
         db      'umb differs', 13, 10, '$'

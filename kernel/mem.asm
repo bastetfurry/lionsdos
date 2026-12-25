@@ -98,19 +98,30 @@ mem_search:
         stc
 .ret:   ret
 
-; Upper memory linked in (AL = 1) or not (0): the block in front of it is
-; the last one or not. Nothing without upper memory.
+; Upper memory linked in (AL = 1) or not (0): the last block before DOS's in
+; front of it ([umb_head], always 'M') is 'M' or 'Z', as in MS-DOS 5; WIN386
+; counts on that. Nothing without upper memory.
 umb_set:
         cmp     word [umb_head], 0xFFFF
         je      .ret
+        push    dx
         push    es
-        mov     es, [umb_head]
         mov     [umb_link], al
-        mov     byte [es:0], 'Z'
+        mov     dx, [first_mcb]
+.next:  mov     es, dx
+        add     dx, [es:3]
+        inc     dx
+        cmp     dx, [umb_head]
+        je      .last
+        cmp     byte [es:0], 'M'        ; (else damaged)
+        je      .next
+        jmp     short .out
+.last:  mov     byte [es:0], 'Z'
         or      al, al
         jz      .out
         mov     byte [es:0], 'M'
 .out:   pop     es
+        pop     dx
 .ret:   ret
 
 ; Carry and AX if ES is not a memory control block

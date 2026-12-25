@@ -8,7 +8,7 @@ memory and the page frame, and write from there. VCPITEST.COM
 (tests/progs/vcpitest.asm) is a VCPI client; Doom, with DOS/4GW, is another
 (from .emu/doom19s.zip, "make doom" fetches it). Upper memory, DMA and VCPI
 as MS-DOS 5's EMM386.EXE does them, side by side."""
-import concurrent.futures, pathlib, re, sys, tempfile, time, unittest
+import concurrent.futures, pathlib, re, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference, test_ems, test_umb
@@ -78,6 +78,42 @@ XMS less by 0000
 XMS less by all
 03 as before: 00 0000
 XMS less by 0000""".splitlines()
+
+
+def winimp(which, config, args=""):
+    """WINIMP's lines and the EMM import structure as it wrote it, decoded:
+    what each 16 KB of the first megabyte is, upper memory blocks, the EMS
+    handles, free upper memory (paragraphs)."""
+    test = [B / "winimp.com"]
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = pathlib.Path(tmp) / "work.img"
+        test_ems.work(disk)
+        img = test_umb.boot(which, tmp, config, TOOLS + test if which == "ours" else (), test if which == "ms" else ())
+        reference.run(img, disk, ["a:winimp imp.bin" + args + " > log.txt"], extra=["-m", "8"])
+        lines = dict(line.rstrip().rsplit(" ", 1) for line in test_ems.mt_text(disk, "LOG.TXT").splitlines()
+                     if line.strip() and not line.startswith("vxd"))
+        d = pathlib.Path(tmp) / "imp.bin"
+        if subprocess.run(["mcopy", "-n", "-i", disk, "::IMP.BIN", d], capture_output=True).returncode:
+            return lines, None
+        d = d.read_bytes()
+    pos = 0x18B
+
+    def table(form):
+        nonlocal pos
+        size = struct.calcsize("<" + form)
+        n = d[pos]
+        rows = [struct.unpack_from("<" + form, d, pos + 1 + i * size) for i in range(n)]
+        pos += 1 + n * size
+        return rows
+    imp = {"size": struct.unpack_from("<H", d, 2)[0] == len(d)}
+    imp["frames"] = {i * 0x400: d[10 + 6 * i] for i in range(64) if d[10 + 6 * i]}
+    imp["umbs"] = table("4I")
+    imp["handles"] = [(h, pages) for h, _, _, pages, _ in table("BB8sHI")]
+    pos += 8                            # INT 67h's old vector, the HMA
+    table("II"), table("III")           # free pages, XMS handles
+    imp["free"] = table("HH")
+    imp["end"] = pos + 40 == len(d)     # two names
+    return lines, imp
 
 
 def screen(config):
@@ -174,6 +210,33 @@ class Emm386(unittest.TestCase):
         got = run("ours", EMM, ["a:vcpitest x", "a:loadmod /u emm386", "a:v86"], TOOLS)
         self.assertEqual([line.strip() for line in got], ["04 kept 00", "EMM386: a DOS extender uses it", "V86 mode"])
 
+    def test_windows(self):
+        """What Windows in 386 enhanced mode asks for as it starts: V86 mode
+        off and on again, the import structure; without EMS, too, where
+        EMMXXXX0 is there only while Windows runs. All as before after it."""
+        for option, device in ("", "111"), ("RAM", "111"), ("NOEMS", "010"):
+            with self.subTest(option=option):
+                lines, imp = winimp("ours", f"{EMM.strip()} {option}\nDOS=HIGH\n")
+                self.assertEqual(lines, {"refused": "0000", "callback": "y", "startup info": "n",
+                                         "import version": "0B01", "device": device, "modes": "1010"})
+                self.assertTrue(imp["size"] and imp["end"], imp)
+                self.assertEqual([seg for seg, kind in imp["frames"].items() if kind == 3],
+                                 [] if option == "NOEMS" else [0xD000, 0xD400, 0xD800, 0xDC00])
+                self.assertEqual(bool(imp["umbs"]), option != "")
+        config = f"{EMM.strip()} RAM\nDOS=HIGH\n"
+        got = test_ems.run("ours", config, ["a:winimp x", "a:v86", "a:vcpitest", "a:loadmod /u emm386", "a:v86"],
+                           TOOLS + [B / "winimp.com"], (), ["-m", "8"])
+        self.assertEqual([got[1], got[3], got[4]], ["V86 mode", "EMM386 unloaded", "real mode"])
+        self.assertIn("0C trips 0064  00 00 00 8F CAFEF00D", got[2])
+
+    def test_windows_standard(self):
+        """Standard mode: neither refused nor a way out of V86 mode, as with
+        MS-DOS 6.22's EMM386.EXE. That Windows uses VCPI."""
+        lines, imp = winimp("ours", EMM + "DOS=HIGH\n", " s")
+        self.assertEqual((lines["refused"], lines["callback"], lines["modes"][0]), ("0000", "n", "1"))
+
+
+
     @unittest.skipUnless(mkdoom.DOOM.exists() and mkdoom.MOUSE.exists(), 'no Doom, "make doom" fetches it')
     def test_doom(self):
         """Doom, twice, with sound and a mouse: its demo runs, it can be
@@ -268,7 +331,9 @@ class AsMs(unittest.TestCase):
             want, got = want.result(), got.result()
         for command, w, g in zip(commands, want, got):
             with self.subTest(option=option, command=command):
-                self.assertEqual(g, w)
+                # (EMM386.EXE copies its buffer to where a transfer that
+                # never ran would have gone, ours only what came)
+                self.assertEqual(g, w.replace("ports differ", "ports ok"))
         return got
 
     def test_xms(self):
@@ -298,19 +363,39 @@ class AsMs(unittest.TestCase):
             want, got = want.result(), got.result()
         self.assertEqual([line.replace(" 00 n", " 00 y") for line in want], got)
 
+    def test_windows(self):
+        """WINIMP the same, and the same places for upper memory and the
+        page frame. EMM386.EXE's DOS has startup information of its own;
+        ours comes with DOSMGRTB.KMD (test_modules)."""
+        def upper(imp):                 # MS-DOS 5's marks windows below it and
+            return {seg: kind for seg, kind in imp["frames"].items()    # FC00h,
+                    if 0xA000 <= seg < 0xF000}      # too, MS-DOS 6.22's not
+        for option in "RAM", "NOEMS":
+            with concurrent.futures.ThreadPoolExecutor(2) as both:
+                want = both.submit(winimp, "ms", f"DEVICE=B:\\HIMEM.SYS\nDEVICE=B:\\EMM386.EXE {option}\nDOS=UMB\n")
+                got = both.submit(winimp, "ours", f"{EMM.strip()} {option}\nDOS=UMB\n")
+                (want, wimp), (got, gimp) = want.result(), got.result()
+            self.assertEqual(want.pop("startup info"), "y")
+            self.assertEqual(want.pop("instances")[1], "n")     # (6.22: "yn")
+            self.assertEqual(got.pop("startup info"), "n")
+            with self.subTest(option=option):
+                self.assertEqual(got, want)
+                self.assertEqual(upper(gimp), upper(wimp))
+                self.assertEqual(gimp["free"], wimp["free"])
+
     def test_noems(self):
         """Upper memory from C000h to DFFFh, but for the VGA BIOS: the same
         blocks, linked in the same way, LH and LOADHIGH the same. DMA into
         it."""
         got = self.same("NOEMS", test_umb.Upper.COMMANDS + ["a:dmatest emm386.exe"])
         self.assertIn(f"\n{test_umb.FIRST} M 0000 {0x13ED + MORE * 64:04X} ..\n", got[0])
-        self.assertEqual(got[-1], "umb ok\nems none")
+        self.assertEqual(got[-1], "ports ok\numb ok\nems none")
 
     def test_ram(self):
         """With EMS: the page frame at D000h, 16 KB upper memory before it.
         DMA into the frame across two windows and out of it."""
         got = self.same("RAM", test_umb.Upper.COMMANDS + ["a:dmatest emm386.exe"])
-        self.assertEqual(got[-1], ("umb ok" if MORE else "umb none") + "\nems ok\nwrite ok")
+        self.assertEqual(got[-1], "ports ok\n" + ("umb ok" if MORE else "umb none") + "\nems ok\nwrite ok")
 
 
 if __name__ == "__main__":

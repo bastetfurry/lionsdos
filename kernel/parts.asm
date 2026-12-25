@@ -260,6 +260,11 @@ busy:   push    ax
 
 ; What LFN.KMD uses of the kernel, in the order of utils/kmd.inc's struc
 ; LX: near routines in this segment (kretf a far return), then data
+; Each virtual machine's own (INT 2Fh AX=4C44h BX=6): the console's state,
+; the strategy and the link to upper memory, what is left of a line. Nothing
+; of the swappable data area: Windows knows that itself, and a piece that
+; overlaps another makes its VMM lose all before it on the same page
+dm_inst:        dw con_column, 3, memstrat, 3, line_pos, 4, umb_head, 2, 0
 lfn_tab:        dw 1                    ; this table's version
                 dw kretf, canon, walk, select, dir_open, dir_next
                 dw freeentry, dirty, flushall, fail, lookup, editentry
@@ -340,7 +345,9 @@ lionsfn:
         jnz     .copy
         ret
 .dosmgr: mov     di, dosmgr_tab
-        jmp     short .give
+        mov     cx, dm_inst             ; and DX:CX = what each virtual
+        mov     dx, cs                  ; machine has its own copy of: where,
+        jmp     short .give             ; bytes, and 0 at the end
 .lfn:   mov     [lfnhook], dx
         mov     [lfnhook + 2], cx
         call    .caller

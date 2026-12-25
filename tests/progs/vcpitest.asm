@@ -13,6 +13,8 @@
         mov     [xms + 2], es
         push    cs
         pop     es
+        cmp     byte [0x80], 2          ; (behind its end is an older one)
+        jb      .all
         cmp     byte [0x82], 'x'
         jne     .all
         mov     ax, 0xDE04

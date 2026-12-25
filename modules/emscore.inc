@@ -10,6 +10,9 @@
 ;   tables      where the tables go: 2 bytes for each page, then HSIZE for
 ;               each handle (often over init, which is done by then)
 ;
+; It may define EMS_IOCTL, a strategy routine of its own for the device, with
+; IOCTL (attribute bit 14).
+;
 ; and sets frame, npages, nhand and htab (tables + 2 * npages) in its init,
 ; hooks INT 67h to entry (old67), sets mseg and ends with jmp ems_ready.
 ; ems_exit is for its exit. All in 8086 code; data through CS.
@@ -34,8 +37,13 @@ R_CS    equ     18
 
         align   16, db 0
 dev:    dd      -1                      ; EMMXXXX0, a character device
+%ifdef EMS_IOCTL
+        dw      0xC000
+        dw      EMS_IOCTL, strategy.ret
+%else
         dw      0x8000
         dw      strategy, strategy.ret
+%endif
         db      'EMMXXXX0'
 entry:  db      0xEA                    ; jmp far int67: INT 67h is here,
         dw      int67                   ; as dev's segment
@@ -53,7 +61,9 @@ old67:  dd      0
 
 ; open, close, IOCTL, whatever comes: done
 strategy:
+%ifndef EMS_IOCTL
         mov     word [es:bx + 3], 0x0100
+%endif
 .ret:   retf
 
 int67:  push    ds

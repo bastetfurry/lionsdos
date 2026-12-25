@@ -20,6 +20,12 @@
 ;   3  DX = 1: CX = the size of a current directory entry, AX = B97Ch,
 ;      DX = A2ABh
 ;   5  AX = 0: no driver's size is known
+; INT 2Fh AX=1605h, Windows starts: its startup information, with the
+; kernel's variables that each virtual machine needs its own copy of
+; (instance data), as MS-DOS 6.22 gives its own: the console's state, and the
+; link to upper memory, which Windows changes for its machines and puts back
+; at its end only if it is told so here.
+;
 ; As in MS-DOS 5, which counts CX down to find the function: CX = 0 after
 ; the others up to 5, CX - 5 beyond.
 
@@ -31,11 +37,31 @@
 old2f:  dd      0
 table:  dd      0                       ; the kernel's table
 
-int2f:  cmp     ax, 0x1607
+INST    equ     6                       ; pieces at most
+sis:    db      3, 0                    ; the startup information: version,
+.next:  dd      0                       ; the next program's,
+        dd      0, 0                    ; no VxD,
+        dw      inst                    ; and the pieces: far address, bytes,
+.seg:   dw      0                       ; ends with 0
+inst:   times INST * 3 + 2 dw 0
+
+int2f:  cmp     ax, 0x1605
+        je      .start
+        cmp     ax, 0x1607
         jne     .on
         cmp     bx, 0x0015              ; DOSMGR's device number
         je      .ours
 .on:    jmp     far [cs:old2f]
+.start: test    dl, 1                   ; (not standard mode)
+        jnz     .on
+        pushf
+        call    far [cs:old2f]
+        mov     [cs:sis.next], bx
+        mov     [cs:sis.next + 2], es
+        push    cs
+        pop     es
+        mov     bx, sis
+        iret
 .ours:  jcxz    .query
         dec     cx
         jz      .patch
@@ -85,15 +111,34 @@ m_hooked:       db 'DOSMGRTB: another program took INT 2Fh', 0
 
 ; ---- not kept ---------------------------------------------------------------
 
-init:   mov     ax, 0x4C44              ; the kernel's table
+init:   xor     dx, dx
+        mov     ax, 0x4C44              ; the kernel's table
         mov     bx, KM_DOSMGR
         mov     di, 0xFFFF
         int     0x2F
-        mov     dx, m_kernel
         cmp     di, 0xFFFF
         je      .fail
         mov     [table], di
         mov     [table + 2], es
+        mov     [sis.seg], cs
+        or      dx, dx                  ; DX:CX = the pieces, but for an
+        jz      .done                   ; older kernel's
+        mov     bx, es
+        mov     es, dx
+        mov     si, cx
+        mov     di, inst
+        mov     cx, INST
+.piece: mov     ax, [es:si]
+        or      ax, ax
+        jz      .done
+        mov     [di], ax
+        mov     [di + 2], bx
+        mov     ax, [es:si + 2]
+        mov     [di + 4], ax
+        add     si, 4
+        add     di, 6
+        loop    .piece
+.done:
         mov     ax, 0x352F
         int     0x21
         mov     [old2f], bx
@@ -104,7 +149,8 @@ init:   mov     ax, 0x4C44              ; the kernel's table
         mov     ax, init
         clc
         retf
-.fail:  stc
+.fail:  mov     dx, m_kernel
+        stc
         retf
 
 m_kernel:       db 'DOSMGRTB: this kernel has no table for it', 0
