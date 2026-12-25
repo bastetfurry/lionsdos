@@ -272,9 +272,15 @@ machine (timing), never alone.
   read.
 - Done: without the file one line of what the command takes, from
   `COMMAND.COM` or the tool itself; `CMDLITE.COM` says that the file is missing.
-- TODO: `MAN command`, as on Linux: a full page with examples, from a separate
-  manual file kept small with light compression, shown with `LESS`. It goes
-  onto the 360 KB set's tools disk, next to `LESS.COM` and `LUA.EXE`.
+- Done: `MAN name`, as on Linux: the page of `/?` with notes, examples and "see
+  also" behind it, and pages about files and subjects (`MAN CONFIG.SYS`,
+  `MAN BATCH`, `MAN INTRO`); alone it lists them. `MAN.COM` (3.6 KB) is `LESS`
+  with another way to get its text, so it needs neither `LESS.COM` nor a file
+  in between, and a write-protected diskette will do. `MAN.DAT` (32 KB, 51 KB
+  unpacked) is made by [tools/mkman.py](../tools/mkman.py) from help.txt and
+  [help/man.txt](../help/man.txt): byte pair encoding, a table of 256 pairs for
+  all pages, so a page is unpacked by itself with some 25 bytes of code. On an XT a
+  page is there after 0.3 seconds. On the 360 KB set's tools disk.
 
 The resident part takes 1136 bytes plus 512 for the environment (MS-DOS 5.00:
 4448 + 256; DR-DOS 7.03: 8800 + 256), leaving a program 603 KB on an XT

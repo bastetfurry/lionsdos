@@ -45,7 +45,7 @@ Back to Claude.
 
 - **The system:** `LIONSDOS.SYS` and `COMMAND.COM`. These two files are a
   whole working DOS, 46 KB together. `CMDLITE.COM` is a smaller shell, as
-  MS-DOS 5's: without long names and Windows 2000's `FOR`, 12 KB, and it
+  MS-DOS 5's: without long names and Windows 2000's `FOR`, 13 KB, and it
   needs 16 KB to start where `COMMAND.COM` needs 25 KB. `SETUP` offers it,
   and suggests it on an 8088 or 8086.
 - **Memory:**
@@ -65,7 +65,8 @@ Back to Claude.
   ```
 
   Each was compared with MS-DOS 5's own where possible. `/?` explains every
-  command, in our own words, from `HELP.DAT`. `SETUP` puts the system on a
+  command, in our own words, from `HELP.DAT`; `MAN COPY` has more, with
+  examples, and `MAN INTRO` is for those new to DOS. `SETUP` puts the system on a
   hard disk.
 - **Things MS-DOS does not have:**
   - Kernel modules, loaded only when wanted ([docs/MODULES.md](docs/MODULES.md)):

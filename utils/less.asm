@@ -8,6 +8,9 @@
 ; Keys: arrows, PgUp/PgDn, Home/End and less's own (j k space b d u g G),
 ; / and ? search forward and back (case does not matter), n and N again,
 ; h help, q leaves and brings the screen back as it was.
+;
+; With -DMAN it is MAN.COM: MAN [name] shows a page of the manual, MAN.DAT
+; next to it (tools/mkman.py), or prints it when the output goes elsewhere.
         cpu     8086
         org     0x100
 
@@ -18,7 +21,11 @@ MAXPAT  equ     40
 
         %include "help.inc"
 start:
+%ifdef MAN
+        helpopt 'MAN', ' [name]'
+%else
         helpopt 'LESS', ' [file]'
+%endif
         cld
         mov     di, bss
         mov     cx, bss_end - bss
@@ -29,7 +36,11 @@ start:
         mov     [saveseg], ax
         add     ax, SAVEPARAS
         mov     [textseg], ax
+%ifdef MAN
+        add     ax, 0x1000              ; a page and its packed form
+%else
         add     ax, 0x100
+%endif
         cmp     ax, [2]
         jb      .mem
         mov     si, m_memory
@@ -190,6 +201,145 @@ video:  mov     ah, 0x0F                ; AH = columns, AL = mode, BH = page
         mov     [trows], ax             ; the rows for text: all but one
         ret
 
+%ifdef MAN
+; The page to show: its name to [name], INDEX without one. "CONFIG.SYS" is
+; CONFIG.
+args:   mov     si, 0x81
+        mov     di, name
+.skip:  lodsb
+        cmp     al, ' '
+        je      .skip
+        cmp     al, 9
+        je      .skip
+        cmp     al, 13
+        jne     .char
+        mov     si, m_index
+        mov     cx, 5
+        rep     movsb
+        ret
+.copy:  lodsb
+.char:  cmp     al, ' '
+        jbe     .ret
+        cmp     al, '.'
+        je      .ret
+        cmp     di, name + 63
+        jae     .copy
+        call    upper
+        stosb
+        jmp     .copy
+.ret:   ret
+
+; MAN.DAT, from the directory our path behind the environment names; the
+; page is read to 8000h in the text's segment and unpacked to 0
+load:   mov     es, [0x2C]
+        xor     di, di
+        xor     ax, ax
+        mov     cx, -1
+.var:   repne   scasb
+        scasb
+        jne     .var
+        lea     si, [di + 2]
+        push    ds
+        push    es
+        pop     ds
+        pop     es
+        mov     di, path
+.path:  lodsb
+        stosb
+        cmp     al, '\'
+        jne     .part
+        mov     bx, di
+.part:  or      al, al
+        jnz     .path
+        push    cs
+        pop     ds
+        mov     di, bx
+        mov     si, m_mandat
+        mov     cx, 8
+        rep     movsb
+        mov     dx, path
+        mov     ax, 0x3D00
+        int     0x21
+        mov     si, m_nodat
+        jc      .die
+        xchg    bx, ax
+        mov     dx, pairs
+        mov     cx, 512
+        call    .read
+.entry: mov     dx, entry
+        mov     cx, 13
+        call    .read
+        mov     si, entry
+        cmp     byte [si], 0
+        je      .none
+        mov     di, name
+.same:  cmpsb
+        jne     .entry
+        cmp     byte [si - 1], 0
+        jne     .same
+        mov     dx, [entry + 9]
+        xor     cx, cx
+        mov     ax, 0x4200
+        int     0x21
+        mov     cx, [entry + 11]
+        mov     dx, 0x8000
+        mov     es, [textseg]
+        push    es
+        pop     ds
+        call    .read
+        mov     si, dx
+        xor     di, di
+.code:  lodsb
+        call    .put
+        loop    .code
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        mov     [endp], di
+        mov     ax, 0x4400              ; is it for the screen?
+        mov     bx, 1
+        int     0x21
+        and     dl, 0x82
+        cmp     dl, 0x82
+        je      .ret
+        mov     cx, di                  ; no: only printed
+        xor     dx, dx
+        mov     ds, [textseg]
+        mov     ah, 0x40
+        int     0x21
+        mov     ax, 0x4C00
+        int     0x21
+.read:  mov     ah, 0x3F                ; CX bytes, or it is broken
+        int     0x21
+        jc      .bad
+        cmp     ax, cx
+        je      .ret
+.bad:   push    cs
+        pop     ds
+        mov     si, m_read
+.die:   jmp     die
+.none:  mov     si, m_nopage
+        call    puts
+        mov     si, name
+        call    puts
+        mov     si, m_list
+        jmp     die
+.put:   xor     ah, ah                  ; what the code AL stands for
+        mov     bx, ax
+        shl     bx, 1
+        mov     ax, [cs:pairs + bx]
+        or      ah, ah
+        jz      .one
+        push    ax
+        call    .put
+        pop     ax
+        mov     al, ah
+        jmp     .put
+.one:   stosb
+.ret:   ret
+
+%else
 ; The file named on the command line, or standard input
 args:   mov     si, 0x81
 .skip:  lodsb
@@ -280,6 +430,7 @@ load:   mov     bx, [handle]
 .err:   mov     si, m_read
         jmp     die
 
+%endif
 ; The text ends at ^Z; count its lines
 scan:   xor     ax, ax
         xor     dx, dx
@@ -1199,11 +1350,20 @@ puts:   lodsb
 .ret:   ret
 
 m_memory:       db      'Not enough memory', 13, 10, 0
+%ifdef MAN
+m_index:        db      'INDEX'
+m_mandat:       db      'MAN.DAT', 0
+m_nodat:        db      'No MAN.DAT next to MAN.COM', 13, 10, 0
+m_nopage:       db      'No page about ', 0
+m_list:         db      '; MAN alone lists all', 13, 10, 0
+m_read:         db      'Cannot read MAN.DAT', 13, 10, 0
+%else
 m_notfound:     db      'File not found - ', 0
 m_crlf:         db      13, 10, 0
 m_usage:        db      'LESS file, or: command | LESS', 13, 10, 0
 m_read:         db      'Cannot read the file', 13, 10, 0
 m_stdin:        db      '(input)', 0
+%endif
 m_line:         db      '  line ', 0
 m_of:           db      ' of ', 0
 m_cut:          db      ' (not all: memory is full)', 0
@@ -1273,4 +1433,9 @@ numbuf:         resb 11
 numend:         resb 1
         alignb  2
 rowbuf:         resw 132
+%ifdef MAN
+path:           resb 80
+pairs:          resw 256
+entry:          resb 13
+%endif
 bss_end:

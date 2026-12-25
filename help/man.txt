@@ -1,0 +1,1277 @@
+# The manual, what MAN shows: MAN.DAT (tools/mkman.py).
+# "@NAME ..." begins a page. Behind a command's page of help.txt, which is
+# put in front by itself, comes what stands here. Other pages, about files
+# and subjects, are whole; their first line is their summary in MAN's list.
+# Our own words, plain ASCII, at most 79 characters a line. The names behind
+# "SEE ALSO" must be pages.
+@APPEND
+NOTES
+
+Meant for programs that look for their files only in the current directory.
+APPEND stays in memory and takes less than 1 KB. Only a file is looked for
+that is not found; new files are made where the program says, so a file found
+through APPEND and saved again may end up in another directory.
+
+EXAMPLES
+
+APPEND C:\LETTERS;C:\DATA
+  TYPE NOTE.TXT now finds C:\LETTERS\NOTE.TXT from everywhere.
+APPEND /X /E
+APPEND C:\DATA
+  Programs that search for files find those, too, and the list is kept in the
+  environment. /X and /E are given first, alone.
+
+SEE ALSO: PATH ASSIGN SUBST
+@ASSIGN
+NOTES
+
+For old programs that insist on a drive, such as A:. Undo it before FORMAT,
+DISKCOPY and the like. SUBST is the better way for most things.
+
+EXAMPLES
+
+ASSIGN A=C
+  What a program looks for on A: is now read from C:.
+ASSIGN A=A
+  Undoes only that.
+
+SEE ALSO: SUBST JOIN TRUENAME
+@ATTRIB
+EXAMPLES
+
+ATTRIB
+  Shows all files here with their attributes.
+ATTRIB +R LETTER.TXT
+  Nobody deletes or changes the letter by accident.
+ATTRIB -R C:\LETTERS\*.* /S
+  Takes it back, for all files below C:\LETTERS.
+ATTRIB -A *.*
+XCOPY *.* A: /M
+  From now on XCOPY /M copies only what has changed since.
+
+SEE ALSO: DIR XCOPY DEL
+@BREAK
+NOTES
+
+Ctrl+C is looked for whenever DOS reads the keyboard or writes to the screen,
+whatever the setting is.
+
+SEE ALSO: CONFIG
+@CALL
+EXAMPLES
+
+CALL SETVARS
+ECHO Back again.
+  Runs SETVARS.BAT and then goes on.
+CALL BUILD GAME /Q
+  In BUILD.BAT, %1 is GAME and %2 is /Q.
+
+Variables that the other file sets with SET stay set.
+
+SEE ALSO: BATCH GOTO SHIFT
+@CD CHDIR
+EXAMPLES
+
+CD \
+  To the root directory of this drive.
+CD \GAMES\DOOM
+CD ..\KEEN
+  Up one directory, and from there into KEEN.
+CD D:\DATA
+  The current directory of D: is now \DATA, but you are still on this drive.
+  D: goes there.
+
+PROMPT $P$G shows where you are.
+
+SEE ALSO: MD RD TREE PROMPT
+@CHKDSK
+NOTES
+
+What it finds without /F is only told, so look first and repair then.
+"Lost clusters" are pieces of files that were being written when the machine
+was switched off; look into FILE0000.CHK and so on, and delete them if there
+is nothing of use. When two files share clusters, each gets a copy of its own.
+
+EXAMPLES
+
+CHKDSK A:
+CHKDSK C: /F
+CHKDSK C: /V | FIND "LETTER"
+  Where is the file with LETTER in its name?
+
+SEE ALSO: FORMAT DISKCOPY LSBLK
+@CLS
+SEE ALSO: MODE ANSI
+@COMMAND
+NOTES
+
+COMMAND without /P is a shell inside the shell: what you SET there is gone
+after EXIT. Programs start one for their "DOS shell".
+
+COMMAND.COM has long file names (with LFN.KMD) and the FOR of Windows 2000.
+CMDLITE.COM is a smaller one without these; it starts in 16 KB, and SETUP
+offers it for machines with an 8088. The other one can be tried at any time by
+typing its name.
+
+EXAMPLES
+
+COMMAND /C DIR C:\ > LIST.TXT
+SHELL=C:\COMMAND.COM C:\ /E:1024 /P
+  In CONFIG.SYS: 1024 bytes for the environment.
+
+SEE ALSO: EXIT SET CONFIG BATCH LFN
+@COMP
+NOTES
+
+COMP is for files that should be the same, byte by byte. For texts FC is the
+better one: it finds where they go on alike after a difference.
+
+EXAMPLES
+
+COMP GAME.EXE A:GAME.EXE
+COMP C:\DATA\*.DAT A:
+  Every .DAT file with the one of the same name on A:.
+
+SEE ALSO: FC DISKCOMP
+@COPY
+NOTES
+
+COPY joins files as text and copies one as binary, so programs that you join
+need /B. The new file has the date of the old one; a joined one has today's.
+Files with the read-only attribute are not written over.
+
+EXAMPLES
+
+COPY LETTER.TXT A:
+COPY *.TXT C:\LETTERS
+  If there is no directory C:\LETTERS, all of them end up joined in one file
+  of that name! C:\LETTERS\ or MD before helps.
+COPY LETTER.TXT LETTER.BAK
+COPY /B PART1.BIN+PART2.BIN ALL.BIN
+COPY CON AUTOEXEC.BAT
+  What you type becomes the file; Ctrl+Z and Enter end it.
+COPY LETTER.TXT PRN
+
+SEE ALSO: XCOPY MOVING DEVICES REN
+@CTTY
+NOTES
+
+The console is then a terminal on the serial line. Programs that write to the
+screen's memory still show on the PC. CTTY CON, typed at the terminal, brings
+the PC's own console back.
+
+EXAMPLES
+
+MODE COM1:9600,N,8,1
+CTTY COM1
+
+SEE ALSO: MODE DEVICES
+@DATE
+EXAMPLES
+
+DATE 12-24-92
+DATE < NUL
+  Only shows it, without waiting for an answer.
+
+SEE ALSO: TIME PROMPT
+@DEBUG
+NOTES
+
+All numbers are hexadecimal. The commands used most:
+
+  D 100 L 40      shows 40h bytes from 100h    E 100 90 90   writes bytes there
+  U 100           shows machine code           A 100         takes assembler
+  R               the registers; R AX sets AX  Q             leaves
+  G               runs the program             G 120         up to 120h
+  T               one instruction              P             the same, but over
+                                                             calls and loops
+  N NAME, L, W    a name; loads, writes it (BX and CX: its length)
+
+L and W with a drive and sector numbers read and write a disk itself. A wrong
+W there can cost all files on it.
+
+EXAMPLES
+
+DEBUG GAME.COM LEVEL1
+D 40:0
+  The BIOS's variables. The first four words are the serial ports.
+
+SEE ALSO: EXE2BIN MEM
+@DEL ERASE
+NOTES
+
+There is no UNDELETE. A deleted file is gone.
+
+EXAMPLES
+
+DEL *.BAK
+DEL C:\TEMP
+  All files in C:\TEMP, after a question; the directory stays.
+DEL *.TXT /P
+ECHO Y| DEL C:\TEMP
+  Without the question, in a batch file.
+
+SEE ALSO: RD ATTRIB
+@DIR
+NOTES
+
+DIR NAME means NAME.*. With LFN.KMD loaded the long names stand behind the
+short ones, and /B shows only the long ones.
+
+EXAMPLES
+
+DIR /P
+DIR C:\GAMES /W
+DIR *.TXT /S
+  All texts here and in the directories below.
+DIR C:\ /S /B | FIND "DOOM"
+  Where is it?
+DIR /AH
+  Only the hidden files.
+DIR | SORT /+14
+  By size, more or less: column 14 is where it begins.
+
+SEE ALSO: TREE FIND SORT ATTRIB LFN
+@DISKCOMP
+NOTES
+
+The serial numbers, which DISKCOPY makes anew, are not compared.
+
+EXAMPLES
+
+DISKCOMP A: B:
+DISKCOMP A: GAME.IMG
+  Is the diskette still what is in the file?
+
+SEE ALSO: DISKCOPY COMP
+@DISKCOPY
+NOTES
+
+With one drive only, DISKCOPY A: A: asks for the two diskettes in turn. The
+target is formatted while copying if it needs that. A track that cannot be read
+is read again sector by sector, so only the bad sectors are lost.
+
+Image files are plain copies of the sectors, as emulators and other systems
+use them. The image must not lie on the disk that is copied.
+
+EXAMPLES
+
+DISKCOPY A: B:
+DISKCOPY A: C:\IMAGES\GAME.IMG
+DISKCOPY C:\IMAGES\GAME.IMG A: /V
+LSBLK
+DISKCOPY #2:1 D:\PART1.IMG
+  The first partition of the disk that LSBLK calls #2.
+DISKCOPY E: C:\DISC.ISO
+  A CD, if E: is the CD-ROM drive.
+
+Errorlevel 0: done, 1: an error that could be passed, 2: Ctrl+C, 3: given up,
+4: it could not begin.
+
+SEE ALSO: DISKCOMP LSBLK XCOPY
+@DOSKEY
+NOTES
+
+It takes 3.2 KB of memory; LH DOSKEY puts it into upper memory.
+
+A macro is typed as any command and goes before one of the same name. It is no
+batch file: other macros and labels do not work in it, and a batch file cannot
+use macros.
+
+EXAMPLES
+
+LH DOSKEY /INSERT
+DOSKEY LS=DIR /W $*
+  LS *.TXT is now DIR /W *.TXT.
+DOSKEY GO=CD \$1$TDIR
+  Two commands: GO GAMES changes the directory and lists it.
+DOSKEY LS=
+  Forgets LS.
+DOSKEY /MACROS > MACROS.TXT
+
+SEE ALSO: BATCH LH
+@ECHO
+NOTES
+
+ECHO alone tells whether it is on. A text of ON, OFF or nothing at all needs
+the dot: ECHO.ON.
+
+EXAMPLES
+
+@ECHO OFF
+  The usual first line of a batch file.
+ECHO Hello, %NAME%.
+ECHO FILES=30 >> C:\CONFIG.SYS
+  Puts a line at the end of a file.
+ECHO Y| DEL *.*
+  Answers a question.
+
+SEE ALSO: BATCH PIPES
+@EDIT
+NOTES
+
+The line at the bottom shows the main keys; ^ is Ctrl.
+
+  arrows Home End PgUp PgDn    move        Ctrl+Home Ctrl+End  start, end
+  ^A ^E  start and end of a line           ^C  tells where you are
+  ^Y ^V  a screen up and down              ^D  deletes under the cursor
+
+^K takes the whole line away and keeps it; several ^K after each other keep
+them all, and ^U puts them back, as often as you like. So ^K ^U copies.
+
+^W and only Enter searches for the last text again.
+
+EXAMPLES
+
+EDIT C:\AUTOEXEC.BAT
+
+SEE ALSO: LESS TYPE COPY
+@EXE2BIN
+EXAMPLES
+
+EXE2BIN PROG.EXE PROG.COM
+
+Errorlevel 1 after an error.
+
+SEE ALSO: DEBUG
+@EXIT
+NOTES
+
+The first shell, started with /P, does not end: EXIT does nothing there.
+
+SEE ALSO: COMMAND
+@FC
+EXAMPLES
+
+FC OLD.TXT NEW.TXT
+FC /N /C OLD.TXT NEW.TXT
+FC /B GAME.EXE A:GAME.EXE
+FC *.TXT A:*.TXT
+  Each with the one of the same name on A:.
+
+SEE ALSO: COMP DISKCOMP
+@FDISK
+NOTES
+
+Changing partitions loses what is in them. FDISK keeps all changes to itself
+until you type w, so q always gets you out unharmed.
+
+DOS starts from the partition that is active (a) on the first disk. FAT
+partitions are at most 2 GB, so a larger disk takes several: one primary, and
+logical drives in an extended one.
+
+EXAMPLES
+
+A new disk, all in one, by hand:
+FDISK 1
+  n, Enter three times; a 1; p to look; w.
+FORMAT C: /S
+
+SETUP does all this by itself.
+
+SEE ALSO: FORMAT SETUP LSBLK SYS
+@FIND
+NOTES
+
+FIND knows no wildcards; FOR helps. A quote in the text is written twice.
+Capitals matter unless /I is given.
+
+EXAMPLES
+
+FIND "DEVICE" C:\CONFIG.SYS
+FIND /I /N "error" LOG.TXT
+FIND /V /C "" LOG.TXT
+  How many lines are there?
+DIR | FIND "<DIR>"
+FOR %F IN (*.TXT) DO FIND /I "doom" %F
+
+SEE ALSO: SORT FOR PIPES LESS
+@FOR
+EXAMPLES
+
+At the prompt; in a batch file each % is written twice.
+
+FOR %F IN (*.TXT *.DOC) DO COPY %F A:
+FOR %D IN (C D E) DO DIR %D:\ /W
+
+Only in COMMAND.COM, not in CMDLITE.COM:
+
+FOR /L %N IN (1,1,10) DO MD PART%N
+  PART1 to PART10.
+FOR /D %D IN (*) DO ECHO %D
+FOR /R C:\ %F IN (*.BAK) DO DEL %F
+FOR /F "tokens=1,2 delims=," %A IN (LIST.CSV) DO ECHO %B is %A
+FOR /F %F IN ('DIR /B *.TXT') DO TYPE %F
+FOR %F IN (*.TXT) DO REN %F %~nF.OLD
+  %~nF is the name without its extension.
+
+A FOR may stand in another one, with another letter.
+
+SEE ALSO: BATCH FIND DIR
+@FORMAT
+NOTES
+
+FORMAT asks before it touches a hard disk. Give /F: when the
+diskette holds less than the drive can: a 360 KB diskette in a 1.2 MB drive,
+a 720 KB one in a 1.44 MB drive.
+
+Bad places are marked, and no file will use them. /Q skips that check, so use
+it only for disks you trust.
+
+EXAMPLES
+
+FORMAT A:
+FORMAT A: /F:720 /V:GAMES
+FORMAT A: /S
+  A diskette to start from.
+
+SEE ALSO: SYS FDISK CHKDSK LABEL
+@GOTO
+EXAMPLES
+
+IF NOT EXIST %1 GOTO MISSING
+TYPE %1
+GOTO END
+:MISSING
+ECHO There is no %1.
+:END
+
+Only the first 8 characters of a label count.
+
+SEE ALSO: BATCH IF
+@IF
+NOTES
+
+Errorlevel n is true for n and everything above it, so ask for the highest
+one first. Put quotes around what may be empty: IF %1==YES is a syntax error
+without a %1, IF "%1"=="YES" is not.
+
+EXAMPLES
+
+IF "%1"=="" GOTO USAGE
+IF EXIST C:\DOS\MOUSE.KMD LOADMOD C:\DOS\MOUSE
+IF ERRORLEVEL 2 GOTO BAD
+IF ERRORLEVEL 1 GOTO WARNING
+IF NOT DIREXIST A:\ ECHO Please put a diskette into A:.
+IF EXIST A.TXT IF EXIST B.TXT ECHO Both.
+
+SEE ALSO: BATCH GOTO
+@JOIN
+NOTES
+
+As on Unix: a drive becomes a directory. Not for the current drive.
+
+EXAMPLES
+
+JOIN D: C:\DATA
+  D:\X.TXT is now C:\DATA\X.TXT, and there is no D: any more.
+JOIN D: /D
+
+SEE ALSO: SUBST ASSIGN
+@KEYB
+NOTES
+
+It keeps 1 KB in memory, and only the layout chosen. Dead keys, such as the
+accents, wait for the next key; with Space they give the accent alone.
+
+EXAMPLES
+
+KEYB GR
+  In AUTOEXEC.BAT, for a German keyboard.
+KEYB FR,850
+
+SEE ALSO: MODE AUTOEXEC
+@LABEL
+EXAMPLES
+
+LABEL A:GAMES 1
+
+SEE ALSO: VOL FORMAT
+@LESS
+NOTES
+
+An extension of LionsDOS. The whole text is read into memory first, as much as
+fits; the last row tells if that was not all. Searching takes capitals and
+small letters as alike. MAN shows its pages the same way.
+
+EXAMPLES
+
+LESS README.TXT
+DIR C:\ /S | LESS
+
+SEE ALSO: MORE TYPE FIND MAN
+@LH LOADHIGH
+EXAMPLES
+
+LH DOSKEY
+LH C:\DOS\PRINT /D:LPT1
+
+MEM /V shows whether it went up there. Drivers have DEVICEHIGH in CONFIG.SYS.
+
+SEE ALSO: MEM MEMORY EMM386 CONFIG
+@LOADFIX
+NOTES
+
+LionsDOS leaves so much memory free that some programs land where they were
+never tried. Batch files and the shell's own commands work behind it, too, and
+the errorlevel is the program's.
+
+EXAMPLES
+
+LOADFIX GAME /SOUND
+
+SEE ALSO: MEM MEMORY
+@LOADMOD
+NOTES
+
+An extension of LionsDOS. Modules are parts of the system that not everyone
+needs. MODULE= in CONFIG.SYS loads them lowest in memory; LOADMOD can do it at
+any time, and take most of them away again.
+
+EXAMPLES
+
+LOADMOD C:\DOS\LFN
+LOADMOD
+LOADMOD /U LFN
+
+SEE ALSO: MODULES CONFIG MEM
+@LSBLK
+NOTES
+
+An extension of LionsDOS, after the one of Linux.
+
+SEE ALSO: DISKCOPY FDISK
+@LUA
+NOTES
+
+An extension of LionsDOS: Lua 5.5, in 256 KB of memory. A string or a part of
+a table has at most 32 KB. With EXECUTEWITH a script runs by its name alone.
+
+EXAMPLES
+
+LUA -e "print(2^10)"
+LUA HELLO.LUA World
+SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE
+HELLO World
+  In HELLO.LUA: print("Hello, " .. arg[1])
+
+SEE ALSO: BATCH SET
+@MD MKDIR
+EXAMPLES
+
+MD LETTERS
+MD C:\LETTERS\1992
+  C:\LETTERS must be there already.
+
+SEE ALSO: CD RD TREE
+@MEM
+NOTES
+
+"The largest program" is what a program can get. MEM /V lists, from the bottom
+up, what takes the rest, also in upper memory.
+
+SEE ALSO: MEMORY LH LOADMOD CONFIG
+@MODE
+NOTES
+
+The settings of a serial port are made on its chip, so it is as fast as the
+chip allows. Many programs set the port up themselves.
+
+EXAMPLES
+
+MODE COM1:9600,N,8,1
+MODE COM1 BAUD=115200
+MODE COM1 /STATUS
+MODE LPT1:132,8
+  132 columns and 8 lines an inch, on an Epson or one that does as they do.
+MODE LPT1:=COM1:
+  What is for LPT1 goes to the serial port. Set that up first.
+MODE CO80
+MODE CON LINES=50
+  Needs ANSI.SYS and a VGA.
+MODE CON RATE=30 DELAY=1
+  Keys repeat as fast as they can.
+
+SEE ALSO: CTTY ANSI DEVICES
+@MORE
+EXAMPLES
+
+TYPE README.TXT | MORE
+MORE < README.TXT
+
+Ctrl+C stops. LESS goes back as well.
+
+SEE ALSO: LESS PIPES
+@PATH
+NOTES
+
+Programs are looked for in the current directory first, then in those of PATH
+in their order; in each of them NAME.COM goes before NAME.EXE and NAME.BAT,
+and after these come the extensions of EXECUTEWITH.
+
+EXAMPLES
+
+PATH C:\DOS;C:\UTIL
+SET PATH=%PATH%;C:\GAMES
+  In a batch file: puts one more behind the others.
+
+SEE ALSO: SET APPEND AUTOEXEC
+@PAUSE
+EXAMPLES
+
+ECHO Put the next diskette into A:.
+PAUSE
+
+Ctrl+C at that point ends the batch file. PAUSE > NUL waits without its text.
+
+SEE ALSO: BATCH
+@PRINT
+NOTES
+
+The first PRINT loads it and asks for the printer, unless /D says it. It stays
+in memory and takes 3.2 KB. Texts only: tabs are filled up with blanks, each
+file ends with a new page.
+
+EXAMPLES
+
+PRINT /D:LPT1 LETTER.TXT
+PRINT *.TXT
+PRINT
+  What is still waiting?
+PRINT LETTER.TXT /C
+  Not that one after all.
+PRINT /T
+
+SEE ALSO: COPY MODE DEVICES
+@PROMPT
+EXAMPLES
+
+PROMPT $P$G
+  C:\DOS>
+PROMPT $T$H$H$H$H$H$H $P$G
+  The time without its seconds, and where you are.
+PROMPT $E[1;33m$P$G$E[0m
+  In yellow. Needs ANSI.SYS.
+
+SEE ALSO: ANSI SET AUTOEXEC
+@RD RMDIR
+NOTES
+
+The directory must be empty, also of hidden files, and must not be anyone's
+current one.
+
+EXAMPLES
+
+DEL C:\TEMP
+RD C:\TEMP
+
+SEE ALSO: MD DEL CD
+@REM
+NOTES
+
+A remark's redirections work, as in MS-DOS: REM > X.TXT makes an empty file,
+and an arrow like --> does so, too. A line that begins with two colons does
+nothing at all.
+
+SEE ALSO: BATCH CONFIG
+@REN RENAME
+EXAMPLES
+
+REN LETTER.TXT LETTER.OLD
+REN *.TXT *.BAK
+REN C:\DATA\A.TXT B.TXT
+  It stays in C:\DATA. MAN MOVING tells how to move a file.
+
+SEE ALSO: COPY MOVING
+@REPLACE
+EXAMPLES
+
+REPLACE A:*.* C:\DOS /U
+  Only what is newer on the diskette.
+REPLACE A:*.* C:\DOS /A
+  Only what is not in C:\DOS yet.
+REPLACE A:\READ.ME C:\ /S
+  Every READ.ME on C:.
+
+Errorlevel 0: done; 2: no such file, 3: no such directory, 5: a file could not
+be written, 11: wrong parameters.
+
+SEE ALSO: XCOPY COPY
+@SET
+NOTES
+
+The environment is a list of names and texts that every program gets a copy of.
+No blanks around the =: they would belong to the name or the text. When it is
+full, SHELL= in CONFIG.SYS makes it larger (/E:).
+
+Names the system knows: COMSPEC (the shell), PATH, PROMPT, TEMP (where pipes
+keep their files), APPEND, EXECUTEWITH.
+
+EXECUTEWITH=EXT,PROGRAM;EXT,PROGRAM is an extension of LionsDOS: files with
+these extensions run by their name, with the program named for them.
+
+EXAMPLES
+
+SET TEMP=C:\TEMP
+SET BLASTER=A220 I5 D1 T4
+SET NAME=
+IF "%TEMP%"=="" SET TEMP=C:\
+SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE;BAS,C:\QBASIC\QBASIC.EXE /RUN
+
+SEE ALSO: BATCH PATH PROMPT COMMAND
+@SETUP
+NOTES
+
+An empty disk becomes one partition; a disk that is formatted already keeps
+its files if you like. Then come the system, the files into C:\DOS, and a
+CONFIG.SYS and AUTOEXEC.BAT if there are none. A few questions are asked: the
+shell, the mouse, and on a 386 upper memory and EMS. Enter takes what is
+suggested. A disk with partitions of other systems but none of DOS is left
+alone.
+
+SEE ALSO: FDISK FORMAT SYS CONFIG
+@SHIFT
+EXAMPLES
+
+:NEXT
+IF "%1"=="" GOTO END
+ECHO Working on %1
+SHIFT
+GOTO NEXT
+:END
+
+SEE ALSO: BATCH FOR
+@SORT
+NOTES
+
+The order is that of the country's alphabet; capitals and small letters are
+alike. Equal lines stay in the order they came in.
+
+EXAMPLES
+
+SORT < NAMES.TXT > SORTED.TXT
+  Never into the same file: it would be empty.
+DIR | SORT /R
+
+SEE ALSO: FIND PIPES DIR
+@SUBST
+NOTES
+
+The letter must be free and not beyond LASTDRIVE in CONFIG.SYS (H: without
+it). It is only a second way to the directory and takes no memory.
+
+EXAMPLES
+
+SUBST G: C:\GAMES\ADVENTUR
+G:
+SUBST G: /D
+
+SEE ALSO: ASSIGN JOIN TRUENAME CONFIG
+@SYS
+EXAMPLES
+
+SYS A:
+
+SEE ALSO: FORMAT SETUP
+@TIME
+EXAMPLES
+
+TIME 18:30
+
+SEE ALSO: DATE PROMPT
+@TREE
+EXAMPLES
+
+TREE C:\ | LESS
+TREE C:\GAMES /F /A > PRN
+
+SEE ALSO: DIR CD
+@TRUENAME
+NOTES
+
+A device, such as NUL or CON, is shown with a slash: C:/NUL. A drive of
+another system, such as a CD-ROM drive, has a name of its own: \\D.\A.\FILE.
+
+EXAMPLES
+
+SUBST G: C:\GAMES
+TRUENAME G:DOOM.EXE
+  C:\GAMES\DOOM.EXE
+
+SEE ALSO: SUBST JOIN ASSIGN
+@TYPE
+NOTES
+
+A program or a picture shows as rubbish and beeps. TYPE ends at the first
+Ctrl+Z.
+
+SEE ALSO: MORE LESS COPY EDIT
+@VER
+SEE ALSO: INTRO
+@VERIFY
+NOTES
+
+COPY /V is accepted as well. XCOPY /V and DISKCOPY /V are there, and FC /B or
+COMP show whether two files are the same.
+
+SEE ALSO: XCOPY COMP
+@VOL
+SEE ALSO: LABEL DIR
+@XCOPY
+NOTES
+
+Unlike COPY it makes the directories the target lacks, and asks if it cannot
+know whether a file or a directory is meant; a \ behind the name says so.
+
+EXAMPLES
+
+XCOPY C:\GAMES D:\GAMES\ /S /E
+  All of it, empty directories too.
+XCOPY C:\LETTERS A: /M
+  A backup: only what has changed since the last time.
+XCOPY *.* A: /D:12-24-92
+
+Errorlevel 0: done, 1: no files found, 2: Ctrl+C, 4: it could not begin,
+5: a disk error.
+
+SEE ALSO: COPY REPLACE ATTRIB DISKCOPY
+@MAN
+NOTES
+
+An extension of LionsDOS, after the one of Unix. The pages are in MAN.DAT,
+which must lie next to MAN.COM. NAME /? is the short way: only what a command
+takes.
+
+EXAMPLES
+
+MAN XCOPY
+MAN CONFIG.SYS
+MAN DIR > DIR.TXT
+  A page as a plain text; > PRN prints it.
+
+SEE ALSO: INTRO LESS
+@INTRO
+A first look at DOS: drives, files, commands.
+
+A drive has a letter: A: and B: are diskettes, C: is the first hard disk. Type
+A letter and colon to go there.
+
+On a drive there are files, in directories, which can hold more directories.
+A file's name has up to 8 characters, a dot and up to 3 more: LETTER.TXT. The
+extension tells what it is: .COM and .EXE are programs, .BAT batch files, .TXT
+texts. C:\LETTERS\MOM.TXT is the file MOM.TXT in the directory LETTERS on C:.
+
+Capitals or not does not matter. * stands for any characters, ? for one:
+*.TXT are all texts, LETTER?.TXT is LETTER1.TXT, LETTER2.TXT and so on.
+
+To look around:
+
+  DIR             what is here          CD GAMES     into a directory
+  TYPE X.TXT      shows a text          CD ..        out again
+  COPY X.TXT A:   copies                DEL X.TXT    deletes
+  MD NEW          makes a directory     EDIT X.TXT   writes a text
+
+A program is started by its name. Ctrl+C stops most things, F3 brings the last
+line back, Ctrl+Alt+Del starts the machine again.
+
+When a drive is not ready, DOS asks "Abort, Retry, Fail?": A gives up, R tries
+again once the diskette is in, F tells the program that it did not work.
+
+Every command explains itself with /?, such as COPY /?, and has a page here:
+MAN COPY.
+
+SEE ALSO: MAN BATCH PIPES CONFIG AUTOEXEC DEVICES MOVING
+@PIPES
+Where commands read from and write to: > >> < |
+
+  command > file      what it prints goes into the file, which is made anew
+  command >> file     behind what is in the file already
+  command < file      it reads the file in place of the keyboard
+  one | two           what one prints is what two reads
+
+A device works in place of a file: DIR > PRN prints the list, > NUL throws
+it away. Error messages mostly still go to the screen.
+
+DOS runs one program at a time, so a pipe is a file for a while, in the
+directory of TEMP, or else in the current one. On a write-protected diskette
+set TEMP to another drive.
+
+EXAMPLES
+
+DIR > LIST.TXT
+ECHO One more line >> LIST.TXT
+SORT < LIST.TXT | MORE
+DIR C:\ /S /B | FIND ".BAK" > OLD.TXT
+
+Write a > at the end of a line with a pipe: ECHO A | SORT > B.TXT. In front of
+the | LionsDOS and MS-DOS do different things.
+
+SEE ALSO: MORE FIND SORT DEVICES SET
+@DEVICES
+Names that are no files: CON PRN NUL AUX COM1 LPT1
+
+  CON              the keyboard and the screen
+  PRN, LPT1-LPT3   printers; PRN is LPT1
+  AUX, COM1-COM4   serial ports; AUX is COM1
+  NUL              nothing: takes all, gives nothing
+  CLOCK$           the clock, for programs
+
+They work wherever a file does and in every directory, so no file can have
+such a name, not even with an extension: NUL.TXT is NUL. Drivers from
+CONFIG.SYS bring more.
+
+EXAMPLES
+
+COPY CON NOTE.TXT
+COPY NOTE.TXT PRN
+TYPE NOTE.TXT > COM1
+PAUSE > NUL
+IF EXIST C:\DATA\NUL ECHO There is a directory C:\DATA.
+  An old trick; IF DIREXIST C:\DATA is clearer.
+
+SEE ALSO: PIPES MODE CTTY COPY
+@MOVING
+How to move files: there is no MOVE.
+
+Copy them, look whether they arrived, delete the old ones:
+
+COPY C:\DATA\*.TXT D:\TEXTS\
+DEL C:\DATA\*.TXT
+
+In a batch file, only if the copy is there:
+
+@ECHO OFF
+COPY %1 %2\
+IF EXIST %2\%1 DEL %1
+
+For a tree of directories XCOPY /S /E copies, and DEL and RD clean up.
+REN gives a new name in the same directory.
+
+SEE ALSO: COPY XCOPY REN DEL
+@BATCH
+Batch files: commands in a file, run by its name.
+
+A text NAME.BAT with a command on each line. EDIT writes one. NAME runs it.
+Ctrl+C stops it, after a question.
+
+  %0 %1 ... %9   the words it was called with; %0 is its own name
+  %NAME%         a variable of the environment
+  %%             one %
+  :WORD          a place for GOTO
+  @command       runs it without showing the line
+
+ECHO, PAUSE, IF, GOTO, FOR, CALL, SHIFT and REM are made for batch files; all
+others work, too. To run another batch file and come back needs CALL.
+
+With COMMAND.COM, not CMDLITE.COM, there is more to %1: %~n1 is only the name
+of the file, %~x1 its extension, %~dp1 its drive and path, %~z1 its size. MAN
+FOR has the list.
+
+EXAMPLE
+
+@ECHO OFF
+IF "%1"=="" GOTO USAGE
+IF NOT DIREXIST A:\ GOTO NODISK
+FOR %%F IN (%1) DO COPY %%F A:
+ECHO That was all of %1.
+GOTO END
+:USAGE
+ECHO SAVE files
+GOTO END
+:NODISK
+ECHO There is no diskette in A:.
+:END
+
+SEE ALSO: ECHO IF GOTO FOR CALL SHIFT SET PIPES AUTOEXEC
+@AUTOEXEC
+AUTOEXEC.BAT: commands to run whenever the machine starts.
+
+A batch file in the root directory of the disk that DOS starts from. It runs
+after CONFIG.SYS. Without one MS-DOS asks for the date and the time; LionsDOS
+does not.
+
+EXAMPLE
+
+@ECHO OFF
+PATH C:\DOS;C:\UTIL
+PROMPT $P$G
+SET TEMP=C:\TEMP
+KEYB GR
+LOADMOD C:\DOS\CDEX
+LOADMOD C:\DOS\LFN
+LH DOSKEY
+
+If something in it goes wrong, start from a diskette and change it with
+EDIT C:\AUTOEXEC.BAT.
+
+SEE ALSO: CONFIG BATCH PATH PROMPT SET
+@CONFIG
+CONFIG.SYS: how the system is set up when it starts.
+
+A text in the root directory of the disk that DOS starts from. Changes count
+from the next start on.
+
+  BUFFERS=n      sectors kept in memory (10); BUFFERS=n,,HMA puts all but two
+                 of them into the HMA (ours)
+  FILES=n        files open at a time, 8 to 255 (20 at least)
+  LASTDRIVE=x    the last drive letter (H), for SUBST, CD-ROM and so on
+  DEVICE=file    loads a driver, with its arguments
+  DEVICEHIGH=    the same, into upper memory if there is room
+  MODULE=file    loads a kernel module (ours): MAN MODULES
+  DOS=HIGH       the kernel's code into the HMA, on a 286 or later
+  DOS=UMB        uses the upper memory a driver has; DOS=HIGH,UMB both
+  UMB=from-to    upper memory on a memory card, without a driver (ours)
+  SHELL=file     the shell and its arguments
+  INSTALL=file   runs a program that stays in memory
+  REM  ;         remarks
+
+FCBS, STACKS, SWITCHES and MULTITRACK are accepted and do nothing. BREAK is
+kept, too. COUNTRY and DRIVPARM are not there.
+
+The order counts: XMS.KMD first, then EMM386.KMD, then what goes high.
+
+EXAMPLE, for a 386
+
+MODULE=C:\DOS\XMS.KMD
+MODULE=C:\DOS\EMM386.KMD RAM
+DOS=HIGH,UMB
+FILES=30
+BUFFERS=20,,HMA
+LASTDRIVE=J
+DEVICEHIGH=C:\DOS\ANSI.SYS
+MODULE=C:\DOS\ATAPI.KMD
+MODULE=C:\DOS\MOUSE.KMD
+SHELL=C:\COMMAND.COM C:\ /E:512 /P
+
+On an 8088 none of the first three is of use.
+
+SEE ALSO: AUTOEXEC MODULES MEMORY XMS EMM386 ANSI COMMAND
+@MEMORY
+The kinds of memory, and how to have more of it free.
+
+  conventional  the first 640 KB. Programs run here
+  upper (UMB)   gaps between 640 KB and 1 MB, for drivers and programs that
+                stay. Needs a 386 with EMM386.KMD, or UMB= and a memory card
+  HMA           the first 64 KB above 1 MB, on a 286 or later. DOS=HIGH puts
+                the kernel's code there. Needs XMS.KMD
+  XMS           what is above 1 MB, for programs that ask for it. XMS.KMD
+  EMS           memory shown a piece at a time below 1 MB, for older programs.
+                EMM386.KMD on a 386, LTEMS.KMD for a card in an XT
+
+To see it: MEM, and MEM /V for who takes what.
+
+For more conventional memory, in this order:
+
+  1. XMS.KMD and DOS=HIGH                         (about 21 KB)
+  2. BUFFERS=n,,HMA                               (0.5 KB for each buffer)
+  3. EMM386.KMD NOEMS or RAM, DOS=UMB, then DEVICEHIGH and LH
+  4. leave out what you do not need, a smaller LASTDRIVE (145 bytes a letter)
+
+A few programs do not run beside EMM386.KMD, as they want the processor for
+themselves. LOADMOD /U EMM386 takes it away, if nothing uses it.
+
+"Packed file corrupt" means too much is free: use LOADFIX.
+
+SEE ALSO: MEM CONFIG XMS EMM386 LTEMS LH LOADFIX
+@MODULES
+Kernel modules (.KMD): parts of the system loaded when wanted.
+
+An extension of LionsDOS. In CONFIG.SYS, MODULE=file and its arguments; at any
+time LOADMOD file. LOADMOD alone lists them, LOADMOD /U name unloads one.
+
+  XMS        extended memory and the HMA, 286 or later
+  EMM386     upper memory and EMS, 386 or later
+  LTEMS      EMS on a Lo-tech 2 MB board
+  DOSMGRTB   what Windows 3 in 386 enhanced mode asks DOS for
+  MOUSE      finds the mouse and loads the driver for it
+  ATAPI      IDE CD-ROM drives; ATA8086 on an 8086 or 8088
+  CDEX       CD-ROMs as DOS drives
+  LFN        long file names
+
+SEE ALSO: LOADMOD CONFIG XMS EMM386 LTEMS DOSMGRTB MOUSE ATAPI CDEX LFN
+@XMS
+XMS.KMD: extended memory and the HMA, on a 286 or later.
+
+MODULE=C:\DOS\XMS.KMD
+
+In CONFIG.SYS, before everything that uses it. It is what HIMEM.SYS is in
+MS-DOS, which works, too; one of the two is enough. With DOS=HIGH most of the
+module itself goes into the HMA, and 608 bytes stay.
+
+SEE ALSO: MEMORY CONFIG EMM386
+@EMM386
+EMM386.KMD: upper memory and EMS, on a 386 or later.
+
+MODULE=C:\DOS\EMM386.KMD [KB] [RAM | NOEMS] [FRAME=seg] [I=from-to]
+                         [X=from-to] [H=handles]
+
+  KB         how much EMS, 16 to 4080 (256)
+  RAM        EMS and upper memory
+  NOEMS      upper memory, no EMS: some 64 KB more of it
+  FRAME=seg  where the EMS page frame is: D000, for instance
+  I= X=      segments that are free, or must be left alone: X=D000-D7FF
+  H=n        EMS handles, 2 to 255 (64)
+
+Without RAM or NOEMS there is only EMS. It needs XMS.KMD before it, and
+DOS=UMB after it for the upper memory. It is what EMM386.EXE is in MS-DOS.
+
+NOTES
+
+DOS then runs in the processor's V86 mode. Programs with a DOS extender run
+with it (VCPI), and so do Windows 3.0 and 3.11 in 386 enhanced mode, together
+with DOSMGRTB.KMD. For Windows 3.0 the file UMB30.386 must lie next to
+EMM386.KMD. Disk controllers that do their own DMA (SCSI) are not helped (no
+VDS): leave it out there.
+
+If the machine hangs, a card may use memory that looked free. Keep EMM386.KMD
+off it with X=.
+
+EXAMPLES
+
+MODULE=C:\DOS\XMS.KMD
+MODULE=C:\DOS\EMM386.KMD NOEMS
+DOS=HIGH,UMB
+
+SEE ALSO: MEMORY XMS LH CONFIG DOSMGRTB
+@LTEMS
+LTEMS.KMD: EMS on a Lo-tech 2 MB EMS board.
+
+MODULE=C:\DOS\LTEMS.KMD [/P:segment] [/I:port] [/H:handles]
+
+  /P:segment  the page frame, as the board's jumpers say: A000 to E000 (E000)
+  /I:port     its port (260)
+  /H:handles  EMS handles, 2 to 255 (64)
+
+In place of the board's own LTEMM.EXE, for an XT or AT with that card. EMS 4.0.
+
+SEE ALSO: MEMORY EMSDISK MODULES
+@EMSDISK
+EMSDISK.SYS: a RAM disk in EMS.
+
+DEVICE=C:\DOS\EMSDISK.SYS [KB]
+
+  KB  its size, 16 to 32752 (64)
+
+A drive that is as fast as memory and empty after each start. The rest of the
+EMS stays free for programs. It takes the next free drive letter and comes
+after the driver of the EMS, such as LTEMS.KMD or EMM386.KMD.
+
+EXAMPLES
+
+DEVICE=C:\DOS\EMSDISK.SYS 512
+SET TEMP=D:\
+  In AUTOEXEC.BAT: pipes then need no disk.
+
+SEE ALSO: LTEMS EMM386 CONFIG
+@DOSMGRTB
+DOSMGRTB.KMD: for Windows 3 in 386 enhanced mode.
+
+MODULE=C:\DOS\DOSMGRTB.KMD
+
+Windows asks DOS for details about itself, and stops with "unsupported DOS
+version" without an answer. Windows for Workgroups 3.11 always needs the
+module, 3.0 and 3.1 only for 386 enhanced mode (WIN /3). It takes 272 bytes.
+
+SEE ALSO: EMM386 MODULES CONFIG
+@MOUSE
+MOUSE.KMD: finds the mouse and loads its driver.
+
+MODULE=C:\DOS\MOUSE.KMD [/n]
+LOADMOD C:\DOS\MOUSE [/n]
+
+  /n  only at COMn, 1 to 4
+
+It looks at the PS/2 port, then at COM1 to COM4, and loads one of these from
+its own directory; each can be loaded by itself, too:
+
+  MSMSESER LGMSESER WHMSESER  serial: two buttons, three, with a wheel
+  MSMSEPS2 LGMSEPS2 WHMSEPS2  the same at the PS/2 port
+
+About 2.5 KB stay in memory. LOADMOD shows which one it is; LOADMOD /U
+MSMSESER takes that one away.
+
+If a program goes wrong with the wheel, load LGMSEPS2.KMD or LGMSESER.KMD in
+place of MOUSE.KMD.
+
+SEE ALSO: MODULES LOADMOD CONFIG
+@ATAPI ATA8086
+ATAPI.KMD: IDE CD-ROM drives.
+
+MODULE=C:\DOS\ATAPI.KMD [/D:name] [/P:n]
+
+  /D:name  the name of the device (LDCDEX)
+  /P:n     only one drive: 0 and 1 are the two on the first cable, 2 and 3
+           those on the second
+
+In CONFIG.SYS; then CDEX in AUTOEXEC.BAT gives the drives their letters. It
+finds up to four drives by itself. ATA8086.KMD is the same for an 8086 or 8088.
+Other drives need the driver that came with them.
+
+SEE ALSO: CDEX MODULES CONFIG
+@CDEX
+CDEX.KMD: CD-ROMs as DOS drives.
+
+LOADMOD C:\DOS\CDEX [/D:name ...] [/L:x]
+
+  /D:name  the driver's device, LDCDEX without it; up to four
+  /L:x     the letter of the first drive, else the first free one
+
+In AUTOEXEC.BAT. The driver itself, ATAPI.KMD or another, comes before it in
+CONFIG.SYS. It is what MSCDEX is in MS-DOS, with the same switches. Reads ISO
+9660 and High Sierra discs; with LFN.KMD the long names, too. LASTDRIVE in
+CONFIG.SYS must leave a letter.
+
+EXAMPLES
+
+In CONFIG.SYS:
+MODULE=C:\DOS\ATAPI.KMD
+In AUTOEXEC.BAT:
+LOADMOD C:\DOS\CDEX /L:E
+
+SEE ALSO: ATAPI LFN CONFIG DISKCOPY
+@LFN
+LFN.KMD: long file names, as Windows 95 has them.
+
+LOADMOD C:\DOS\LFN                  or MODULE= in CONFIG.SYS
+
+With it COMMAND.COM (not CMDLITE.COM) knows long names, and so do programs made
+for them. On the disk they are kept as Windows 95 and Linux do. Programs that
+know nothing of it see a short name, such as MYLETT~1.TXT. It takes about
+9.5 KB; LOADMOD /U LFN takes it away.
+
+EXAMPLES
+
+COPY A.TXT "My letter.txt"
+DIR /B
+CD "Program Files"
+FOR %F IN (*.txt) DO ECHO %F
+
+SEE ALSO: DIR FOR COMMAND MODULES CDEX
+@ANSI
+ANSI.SYS: colours and cursor movement by codes in a text.
+
+DEVICE=C:\DOS\ANSI.SYS [/X]
+
+  /X  the extra keys of a 101-key keyboard can be told apart
+
+Codes begin with Esc, character 27, here written ESC. PROMPT makes it with $E.
+
+  ESC[2J         clears the screen       ESC[row;colH  the cursor goes there
+  ESC[nA B C D   up, down, right, left   ESC[K         clears to the line's end
+  ESC[s ESC[u    keeps the place, goes back to it
+  ESC[n;...m     colours and more:
+                 0 none  1 bright  4 underlined  5 blinking  7 reversed
+                 30-37 text, 40-47 background: black red green yellow blue
+                 magenta cyan white
+  ESC[=nh        screen mode n
+  ESC["a";"b"p   the key a types b
+
+EXAMPLES
+
+PROMPT $E[1;37;44m$P$G$E[0m
+PROMPT $E[0;68;"DIR";13p
+PROMPT $P$G
+  F10 types DIR and Enter. (0;68 is F10.) The first prompt has to be shown
+  once, then the usual one can come back.
+
+SEE ALSO: PROMPT MODE CONFIG

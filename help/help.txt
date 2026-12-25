@@ -393,6 +393,15 @@ LUA [options] [script [arguments]]
   -v       the version
 
 Alone it takes Lua line by line; os.exit() leaves.
+@MAN
+Shows a page of the manual.
+
+MAN [name]
+
+  name  a command, a file such as CONFIG.SYS, or a subject
+
+Alone it shows the list of all pages. The keys are those of LESS: arrows,
+PgUp and PgDn move, / searches, h shows all keys, q leaves.
 @MD MKDIR
 Makes a directory.
 

@@ -20,7 +20,7 @@ FILES = ["lionsdos.sys", "command.com", "cmdlite.com", "ansi.sys", "mem.com",
          "comp.com", "fc.com", "xcopy.com", "replace.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
          "xms.kmd", "emm386.kmd", "umb30.386", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "lfn.kmd", "mouse.kmd", "msmseser.kmd", "lgmseser.kmd", "msmseps2.kmd", "lgmseps2.kmd", "whmseser.kmd", "whmseps2.kmd", "emsdisk.sys", "loadmod.com", "setup.com", "help.dat"]
-TOOLS = ["less.com", "lsblk.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
+TOOLS = ["less.com", "man.com", "man.dat", "lsblk.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
 OPTIONAL = {"lua.exe"}
 SPLIT = {"360"}                         # formats too small for both
 SOURCE = "https://github.com/bastetfurry/lionsdos"
@@ -92,6 +92,9 @@ driver.{more}
 
 TOOLS_TEXT = {
     "less.com": "  LESS.COM      look through a text, / searches (ours, not in MS-DOS)\n",
+    "man.com": "  MAN.COM       the manual: MAN INTRO, MAN COPY, MAN CONFIG.SYS; MAN alone\n"
+               "                lists the pages, which are in MAN.DAT (ours)\n",
+    "man.dat": "",
     "lsblk.com": "  LSBLK.COM     the disks, partitions and CD drives, numbered for DISKCOPY,\n"
                  "                with their drive letters (ours, not in MS-DOS)\n",
     "lua.exe": "  LUA.EXE       the Lua 5.5 language, for scripts (ours, not in MS-DOS)\n",
