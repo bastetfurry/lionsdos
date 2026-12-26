@@ -4,7 +4,7 @@ A DOS for the IBM PC, written from scratch in 8086 assembly. It aims to be
 compatible with MS-DOS 5, starts on an IBM XT with an 8088, and also runs
 Windows 3.x on a 386.
 
-Version 0.4.2. Free software under the GNU General Public License, version 3.
+Version 0.5. Free software under the GNU General Public License, version 3.
 
 **Try it in your browser:** [LionsDOS on an IBM XT](https://bastetfurry.github.io/lionsdos/)
 with all its tools and Paku Paku, or [Doom on a 32-bit PC](https://bastetfurry.github.io/lionsdos/doom/),
@@ -44,7 +44,7 @@ Back to Claude.
 ## What it is
 
 - **The system:** `LIONSDOS.SYS` and `COMMAND.COM`. These two files are a
-  whole working DOS, 46 KB together. `CMDLITE.COM` is a smaller shell, as
+  whole working DOS, 47 KB together. `CMDLITE.COM` is a smaller shell, as
   MS-DOS 5's: without long names and Windows 2000's `FOR`, 13 KB, and it
   needs 16 KB to start where `COMMAND.COM` needs 25 KB. `SETUP` offers it,
   and suggests it on an 8088 or 8086.
@@ -117,8 +117,9 @@ These were tried, though nothing has been used for long:
 Details, and every difference from MS-DOS 5 that we know of, are in
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-Everything has been tried in QEMU and on the cycle-accurate XT of
-[MartyPC](https://github.com/dbalsom/martypc), **never on a real PC**.
+Everything has been tried on emulators, [86Box](https://github.com/86Box/86Box),
+the cycle-accurate XT of [MartyPC](https://github.com/dbalsom/martypc) and
+QEMU, **never on a real PC**.
 Reports from real hardware are very welcome, working or not.
 
 ## Trying it

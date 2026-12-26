@@ -9,12 +9,12 @@ from mkimage import build
 import test_share
 from test_redir import make_cd, pattern, second_cd
 from test_tools import fsck
-from vm import VM
+from vm import VM, XT, XT_IDE, keynames
 
 CHS = (65, 16, 63)
 PART = f"@@{CHS[2] * 512}"
 AUTO = b"@echo off\r\nprompt $p$g\r\npath c:\\dos\r\n"
-MODULES = ["loadmod.com", "mount.com", "imgdisk.kmd", "imgcd.kmd", "cdex.kmd", "comp.com", "xcopy.com",
+MODULES = ["loadmod.com", "mount.com", "imgdisk.kmd", "imgcd.kmd", "cdex.kmd", "comp.com", "fc.com", "xcopy.com",
            "chkdsk.com", "diskcopy.com", "mem.com", "lsblk.com", "cdapi.com"]
 
 
@@ -103,6 +103,33 @@ class Mount(unittest.TestCase):
         self.assertEqual(got[7], "two")
         self.assertIn("No such free drive letter", got[11])
         self.assertEqual(self.get("ONE.IMG"), one.read_bytes())
+
+    def test_xt(self):
+        """On an 8088: a diskette image and an ISO file, read, compared and
+        written"""
+        data = pattern(100000, ord("X"))
+        img = self.floppy("disk.img", {"BIG.DAT": data}, "360")
+        iso = make_cd(self.tmp)
+        hd = self.tmp / "hd.img"
+        (self.tmp / "AUTOEXEC.BAT").write_bytes(AUTO)
+        build(hd, "hd", B / "boot.bin", B / "mbr.bin",
+              [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
+               (self.tmp / "AUTOEXEC.BAT", "AUTOEXEC.BAT"), (img, "DISK.IMG"), (iso, "CD.ISO")]
+              + [(B / m, "DOS/" + m.upper()) for m in MODULES], chs=(615, 4, 17))
+        with XT(str(hd), XT_IDE) as xt:
+            xt.wait_for("C:\\>", 60)
+            for command, want in (("mount disk.img", "D: C:DISK.IMG"), ("copy d:\\big.dat big.dat", "1 file"),
+                                  ("fc /b big.dat d:\\big.dat", "no differences"),
+                                  ("copy big.dat d:\\two.dat", "1 file"), ("fc /b d:\\two.dat big.dat", "no differences"),
+                                  ("chkdsk d:", "available allocation units"), ("mount cd.iso", "C:CD.ISO"),
+                                  ("dir e:", "file(s)")):
+                with self.subTest(command=command):
+                    xt.type(keynames("cls\n"))
+                    xt.run(1000)
+                    xt.type(keynames(command + "\n"))
+                    screen = xt.wait_for(want, 180)
+                    self.assertNotIn("rror", screen)
+                    xt.wait_for("C:\\>", 60)
 
     def test_partition(self):
         """A hard disk's image: its first partition, 16 bits"""
