@@ -5,7 +5,7 @@
 ;   LOADMOD CDEX [/D:name ...] [/L:letter]   (in AUTOEXEC.BAT)
 ;
 ; /D: a CD-ROM driver's device (a vendor's driver's /D:), up to four;
-; without it ATAPI.KMD's, LDCDEX. /L: the first drive letter; without it the first free
+; without it ATAPI.KMD's, LDCDEX, and IMGCD.KMD's, LDIMAGE. /L: the first drive letter; without it the first free
 ; one. Each unit of each device gets a letter, in that order. MSCDEX's
 ; other switches (/E /K /S /V /M:) are taken and do nothing.
 ;
@@ -2256,15 +2256,16 @@ init:   mov     al, [es:si]
         inc     word [ndevs]
         jmp     init
 
-.args:  cmp     word [ndevs], 0      ; none named: ATAPI.KMD's
+.args:  cmp     word [ndevs], 0      ; none named: ATAPI.KMD's, IMGCD.KMD's
         jne     .named_some
         mov     si, ldcdex
         mov     di, devnames
         push    ds
         pop     es
-        mov     cx, 4
+        mov     cx, 8
         rep     movsw
-        inc     word [ndevs]
+        mov     byte [ndevs], 2
+        inc     byte [auto]             ; those of them that are there
 .named_some:
         push    ds
         mov     ax, 0x5D06              ; where DOS keeps a call's state
@@ -2317,6 +2318,8 @@ init:   mov     al, [es:si]
 .next:  les     di, [es:di]
         cmp     di, 0xFFFF
         jne     .dev
+        cmp     byte [auto], 0
+        jne     .next_dev
         jmp     .fail
 .dev_found:
         mov     [thisdev], di
@@ -2400,10 +2403,13 @@ init:   mov     al, [es:si]
         mov     al, [unit]
         cmp     al, [units]
         jb      .unit
+.next_dev:
         inc     byte [devi]
         mov     al, [devi]
         cmp     al, [ndevs]
         jb      .device
+        cmp     word [ndrv], 0
+        je      .fail
 
         mov     word [bufdrv], 0
         mov     ax, 0x352F
@@ -2472,7 +2478,8 @@ nul:            dd 0
 thisname:       dw 0
 thisdev:        dd 0
 devnames:       times 4 * 8 db ' '
-ldcdex:         db 'LDCDEX  '
+ldcdex:         db 'LDCDEX  LDIMAGE '
+auto:           db 0
 m_usage:        db 'CDEX: [/D:device ...] [/L:letter]', 0
 m_many:         db 'CDEX: four devices at most', 0
 m_nodev:        db 'CDEX: no such CD-ROM device', 0

@@ -113,6 +113,12 @@ its routines and data the module uses (struc `LX` of
 in AX. The handler is called far inside INT 21h, on the kernel's stack,
 with the caller's registers in the kernel's frame.
 
+BX = 8: a block driver in a module gets a drive, or gives it back, after the
+start (`DEVICE=` can only do it in `CONFIG.SYS`). DL = the drive, ES:SI = 15
+bytes (struc `ATT` of utils/kmd.inc): FEh, 9 zeros, the driver's header (far)
+and its unit; or FFh for no drive. The caller picks a letter whose CDS is
+free. Carry and AX = 5: a file is open on it; 15: beyond `LASTDRIVE`.
+
 ## DOSMGRTB.KMD
 
 A system that runs DOS programs in virtual machines of a 386, such as
@@ -333,7 +339,7 @@ Extensions (`ATAPI.KMD`, a vendor's):
     LOADMOD CDEX [/D:name ...] [/L:D]   in AUTOEXEC.BAT
 
 `/D:` names a driver's device, up to four of them; without it
-`ATAPI.KMD`'s, `LDCDEX`. Each unit of each device gets a drive letter, in
+`ATAPI.KMD`'s, `LDCDEX`, and `IMGCD.KMD`'s, `LDIMAGE`, those that are there. Each unit of each device gets a drive letter, in
 that order, from `/L:` on, or the first free ones without it (`LASTDRIVE`
 must leave some). MSCDEX's other switches (`/E /K /S /V /M:`) are taken and do
 nothing. Not as `MODULE=`: the drives come after `CONFIG.SYS`.
@@ -415,6 +421,50 @@ High Sierra disc (tests/mkhsg.py makes one) and Microsoft Bookshelf
 read as with MSCDEX; Joliet's and Rock Ridge's names in tests/test_lfn.py.
 Missing: AH=15h's 06h, 07h, 09h,
 0Eh and 0Fh, audio discs' tracks as files.
+
+## IMGDISK.KMD and IMGCD.KMD
+
+Disk images as drives (**an extension**, not in MS-DOS). `MOUNT` is the
+command, and loads the modules when they are missing:
+
+    MOUNT C:\GAME.ISO            IMGCD and CDEX: a CD-ROM drive
+    MOUNT E: C:\DISK1.IMG /RO    IMGDISK: a disk, read-only
+    MOUNT                        lists them
+    MOUNT E: /D                  E: is gone
+
+    MODULE=IMGDISK.KMD [/U:n] [/F:n]
+    MODULE=IMGCD.KMD [/U:n] [/F:n]
+
+`/U:` is the number of images at once, 1 to 4 (2; CDs 1), `/F:` into how many
+pieces an image file may be split on its disk, 16 to 1000 (128). They keep
+1712 and 1440 bytes, 4 of them for each piece of each unit. Both are made
+from [modules/image.asm](../modules/image.asm).
+
+`IMGCD.KMD` is a CD-ROM device as `ATAPI.KMD`'s, so `CDEX.KMD` does all the
+rest: long names, the calls of INT 2Fh AH=15h. There is one data track and no
+audio. Another `MOUNT` into the drive is a disc change. `IMGDISK.KMD` is a
+block device; the kernel gives it its letter (BX = 8 above).
+
+Both run inside DOS calls and cannot ask DOS for the file. So `MOUNT` reads
+from the FAT where the file's pieces are, once, and the module turns a sector
+of the image into one of the disk, for that disk's own driver. `MOUNT`
+leaves the file open, so `FORMAT` and `FDISK` leave its disk alone.
+
+Limits:
+
+- The image must be on a hard disk (or another loaded driver's), not a
+  diskette, which could be taken out, nor on a CD. An ISO file on a mounted
+  disk image works, a disk image on another does not.
+- Deleting, moving or changing the file while it is mounted damages the disk
+  once the drive is written to. `SHARE` refuses it; without `SHARE` DOS does
+  not, as with any open file. Defragmenters must not run.
+- ISO files have sectors of 2048 bytes. Raw images (`.BIN`) are refused.
+- Of a hard disk image the first FAT partition of its table counts, not those
+  in an extended one. Diskettes of DOS 1, without a parameter block, are
+  refused.
+
+Tested on 86Box and QEMU with images written by mtools and xorriso, in many
+pieces, and compared afterwards; and with a real CD's ISO file on a 1 GB disk.
 
 ## MOUSE.KMD
 
@@ -565,8 +615,3 @@ long names' entries are no volume label. A Joliet CD from xorriso on
 Rock Ridge's names too, which come first. `FOR`'s switches and `%~`, with
 and without the module, a program started by its long name, `CD` without
 quotes. Missing: FAT32 (the kernel reads FAT12 and FAT16 only).
-
-## Next
-
-- Mounting an ISO 9660 image as a drive, as `CDEX.KMD` serves a disc
-  ([PLAN.md](PLAN.md)).

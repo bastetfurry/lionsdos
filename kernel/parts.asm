@@ -81,7 +81,7 @@ setparts:
         ret
 
 ; Drive AL, unit BX, is now BIOS disk CL (FF = none), from the entry at ES:SI.
-; Keeps all but DI.
+; Keeps all but DI = its CDS.
 newunit:
         push    ax
         push    bx
@@ -257,6 +257,10 @@ busy:   push    ax
 ;      for DOSMGRTB.KMD
 ;   7  CX:DX = LFN.KMD's handler of INT 21h AH=71h (0:0 = none): the table
 ;      below to ES:DI, AX = this code's segment
+;   8  DL = drive, ES:SI = what it is to be: a PENT entry, its disk FE = a
+;      block driver's drive (then its header, far, and its unit follow) or
+;      FF = no drive. The letter must be free (its CDS) or such a driver's.
+;      Carry and AX = 5 (a file is open on it) or 15. For IMGDISK.KMD
 
 ; What LFN.KMD uses of the kernel, in the order of utils/kmd.inc's struc
 ; LX: near routines in this segment (kretf a far return), then data
@@ -275,7 +279,7 @@ lfn_tab:        dw 1                    ; this table's version
 LFN_WORDS       equ ($ - lfn_tab) / 2
 
 lionsfn:
-        cmp     bx, 7
+        cmp     bx, 8
         ja      .iret
         push    ds
         push    es
@@ -320,7 +324,7 @@ lionsfn:
         pop     ds
 .iret:  iret
 .calls: dw      .check, .rescan, .forget, .info, .seen
-        dw      .modules, .dosmgr, .lfn
+        dw      .modules, .dosmgr, .lfn, .attach
 
 .seen:  push    di
         call    .caller
@@ -367,6 +371,45 @@ lionsfn:
 .caller:                                ; ES:BP = the caller's stack
         mov     es, [l_ss]
         mov     bp, [l_sp]
+        ret
+
+.attach:
+        push    dx
+        push    si
+        call    flushall
+        pop     si
+        pop     dx
+        jc      .ret
+        mov     ax, E_DRIVE
+        cmp     dl, [slots]
+        cmc
+        jc      .ret
+        mov     al, dl
+        call    busy
+        mov     ax, E_ACCESS
+        stc
+        jnz     .ret
+        call    .caller
+        mov     es, [es:bp + 2]
+        mov     al, UNIT_size
+        mul     dl
+        mov     bx, ax
+        add     bx, [units]
+        mov     al, dl
+        mov     cl, [es:si + PENT_bios]
+        call    newunit                 ; DI = its CDS
+        cmp     cl, FOREIGN
+        jne     .linked
+        mov     di, [di + CDS.dpb]
+        mov     ax, [es:si + PENT]
+        mov     [di + DPB.dev], ax
+        mov     ax, [es:si + PENT + 2]
+        mov     [di + DPB.dev + 2], ax
+        mov     al, [es:si + PENT + 4]
+        mov     [di + DPB.unit], al
+.linked:
+        call    linkdpbs
+        xor     ax, ax
         ret
 
 .check: xor     ax, ax

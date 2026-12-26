@@ -81,6 +81,8 @@ Back to Claude.
       of a vendor's driver.
     - `CDEX.KMD`: CD-ROM drives as DOS drives, in place of `MSCDEX`, with
       the long names of Joliet and Rock Ridge CDs.
+    - `IMGDISK.KMD` and `IMGCD.KMD`: disk images and ISO files as drives;
+      `MOUNT GAME.ISO` loads them.
     - `LFN.KMD`: long file names as Windows 95 keeps them, its calls for DOS
       programs, and `COMMAND.COM` showing and taking them.
     - `MOUSE.KMD`: finds a serial or PS/2 mouse and loads the smallest

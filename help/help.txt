@@ -425,6 +425,18 @@ MODE [device] [/STATUS]
 
   baud 110 to 115200, parity N O E M S, data 5-8, stop 1 1.5 2
   retry N none, B or P wait, E error, R ready
+@MOUNT
+Makes a disk image a drive.
+
+MOUNT [[d:] file [/RO]]
+MOUNT d: /D
+
+  d:    the drive: a free letter, or one with an image, to change that
+  file  an ISO file, or the image of a diskette or a hard disk with a FAT
+  /RO   read-only, whatever the file allows; ISO files always are
+  /D    takes the image out of the drive again
+
+MOUNT alone lists them. The file must be on a hard disk.
 @MORE
 Shows a text a screen at a time; any key goes on.
 

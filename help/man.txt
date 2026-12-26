@@ -593,6 +593,34 @@ MODE CON RATE=30 DELAY=1
   Keys repeat as fast as they can.
 
 SEE ALSO: CTTY ANSI DEVICES
+@MOUNT
+NOTES
+
+An extension of LionsDOS. What is written to the drive is written to the file.
+Of a hard disk's image the first partition with a FAT (up to 2 GB) is used. ISO
+files need sectors of 2048 bytes; .BIN and .CUE files do not work.
+
+MOUNT loads what it needs, if LOADMOD.COM and the modules are in its own
+directory: IMGDISK for disks; IMGCD, then CDEX, for CDs. Loaded at the start
+they leave memory in one piece. With a real CD-ROM drive, too, load IMGCD
+before CDEX, in AUTOEXEC.BAT.
+
+While it is mounted, do not delete, move or change the file, and do not run a
+defragmenter on its disk: MOUNT remembers where on the disk the file is. SHARE
+refuses the first three. A big image in too many pieces is refused; copy it to
+get it into one, or see MAN IMGDISK.
+
+EXAMPLES
+
+MOUNT C:\IMAGES\GAME.ISO
+MOUNT D: C:\IMAGES\GAME2.ISO
+  The next CD, in the same drive.
+MOUNT A.IMG /RO
+MOUNT E: /D
+
+Errorlevel 1 when something went wrong.
+
+SEE ALSO: IMGDISK CDEX DISKCOPY SUBST LOADMOD
 @MORE
 EXAMPLES
 
@@ -1086,9 +1114,11 @@ time LOADMOD file. LOADMOD alone lists them, LOADMOD /U name unloads one.
   MOUSE      finds the mouse and loads the driver for it
   ATAPI      IDE CD-ROM drives; ATA8086 on an 8086 or 8088
   CDEX       CD-ROMs as DOS drives
+  IMGDISK    disk images as drives, for MOUNT
+  IMGCD      ISO files as CD-ROM drives, for MOUNT and CDEX
   LFN        long file names
 
-SEE ALSO: LOADMOD CONFIG XMS EMM386 LTEMS DOSMGRTB MOUSE ATAPI CDEX LFN
+SEE ALSO: LOADMOD CONFIG XMS EMM386 LTEMS DOSMGRTB MOUSE ATAPI CDEX IMGDISK LFN
 @XMS
 XMS.KMD: extended memory and the HMA, on a 286 or later.
 
@@ -1213,7 +1243,8 @@ CDEX.KMD: CD-ROMs as DOS drives.
 
 LOADMOD C:\DOS\CDEX [/D:name ...] [/L:x]
 
-  /D:name  the driver's device, LDCDEX without it; up to four
+  /D:name  the driver's device, up to four; without it LDCDEX (ATAPI.KMD) and
+           LDIMAGE (IMGCD.KMD)
   /L:x     the letter of the first drive, else the first free one
 
 In AUTOEXEC.BAT. The driver itself, ATAPI.KMD or another, comes before it in
@@ -1228,7 +1259,30 @@ MODULE=C:\DOS\ATAPI.KMD
 In AUTOEXEC.BAT:
 LOADMOD C:\DOS\CDEX /L:E
 
-SEE ALSO: ATAPI LFN CONFIG DISKCOPY
+SEE ALSO: ATAPI IMGCD LFN CONFIG DISKCOPY
+@IMGDISK IMGCD
+IMGDISK.KMD, IMGCD.KMD: the drives behind MOUNT.
+
+MODULE=C:\DOS\IMGDISK.KMD [/U:n] [/F:n]
+MODULE=C:\DOS\IMGCD.KMD [/U:n] [/F:n]
+
+  /U:n  how many images at once, 1 to 4 (IMGDISK 2, IMGCD 1)
+  /F:n  into how many pieces a file may be split on its disk, 16 to 1000 (128)
+
+MOUNT loads them when it needs them, so these lines are for other numbers, or
+to have them at the start. IMGCD is a CD-ROM driver; CDEX gives its CDs their
+drive letters. They take about 1.7 KB and 1.4 KB; each piece takes 4 bytes a
+unit. They cannot be unloaded.
+
+EXAMPLES
+
+In CONFIG.SYS:
+MODULE=C:\DOS\IMGCD.KMD /U:2
+In AUTOEXEC.BAT:
+LOADMOD C:\DOS\CDEX
+MOUNT C:\GAME.ISO
+
+SEE ALSO: MOUNT CDEX LOADMOD CONFIG
 @LFN
 LFN.KMD: long file names, as Windows 95 has them.
 

@@ -438,9 +438,11 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
       and FAT end at 4 GB, a FAT16 partition at 2 GB. *Done*, and more:
       hard disks and partitions too, both ways, numbered by `LSBLK`
       (`#2`, `#2:1`); `utils/disks.inc` reaches them all.
-   5. Mounting such an image as a drive: a module serving an ISO 9660 file
-      through the redirector, as CDEX.KMD serves a drive (later others:
-      diskette images, a FAT image).
+   5. Mounting such an image as a drive: `MOUNT`, with `IMGCD.KMD` (a CD-ROM
+      device, for `CDEX.KMD`) and `IMGDISK.KMD` (a block device: diskette,
+      partition and hard disk images). *Done* ([MODULES.md](MODULES.md)).
+      Left: raw images (`.BIN`/`.CUE`), with their audio tracks; DOS 1's
+      diskettes.
    References: MSCDEX 2.23 and its CD-ROM device driver specification; the
    redirector as in "Undocumented DOS" (testprograms/); FreeDOS's SHSUCDX
    and UDVD2 read to understand, under their own licenses. QEMU has an IDE
@@ -458,7 +460,8 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
    `IF`, with `ELSE`.
 
    TODO, what the CD-ROM steps left:
-   - `CDEX.KMD`: an audio disc's tracks as files; unloading. (AH=15h's 06h,
+   - `CDEX.KMD`: `DIR` on an empty drive says "File not found"; it should be
+     "not ready". An audio disc's tracks as files; unloading. (AH=15h's 06h,
      07h, 09h, 0Eh and 0Fh: *done*.)
    - `ATAPI.KMD`: the audio calls on a real drive (QEMU plays none; is the
      Q channel's track in BCD right?); raw sectors (READ CD); XT-IDE's

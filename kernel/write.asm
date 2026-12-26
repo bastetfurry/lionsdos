@@ -85,9 +85,18 @@ flushbuf:
         pop     cx
         jnc     .copy
 .fail:  pop     cx                      ; AX keeps the error. The buffer
-        stc                             ; stays changed and is written when
+                                        ; stays changed and is written when
                                         ; the disk takes it; MS-DOS 5 forgets
                                         ; it (tests: test_dos, test_hostile)
+        cmp     word [ioreq + REQ.status], 0x8100
+        jne     .kept                   ; but a write-protected disk of a
+        mov     cx, ds                  ; loaded driver (an image) has no tab
+        cmp     cx, [si + DPB.dev + 2]  ; to move: what was to change on it
+        je      .kept                   ; is forgotten
+        mov     di, si
+        call    dropbufs
+        mov     byte [di + DPB.stale], 0xFF
+.kept:  stc
         jmp     short .out
 .done:  mov     byte [bx + 1], 0        ; changed until all copies are written
         pop     ax

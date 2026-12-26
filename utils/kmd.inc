@@ -55,6 +55,42 @@ KM_DOSMGR       equ     6
 ; return to itself, then LX.retf, then jump far to the routine
 KM_LFN          equ     7
 
+; and this: DL = a drive, ES:SI = struc ATT: a block driver in a module gets
+; the drive, or loses it (kernel/parts.asm)
+KM_ATTACH       equ     8
+ATT_DRIVER      equ     0xFE
+ATT_NONE        equ     0xFF
+struc ATT
+.what:          resb 1                  ; ATT_DRIVER or ATT_NONE
+                resb 9                  ; 0
+.dev:           resd 1                  ; the block device's header
+.unit:          resb 1                  ; and which of its units
+endstruc
+
+; IMGDISK.KMD and IMGCD.KMD (modules/image.asm), right behind the header:
+; where their images are. MOUNT fills this in.
+struc IMG
+.units:         resb 1                  ; units
+.dev:           resw 1                  ; the device header
+.usize:         resw 1                  ; bytes a unit has below
+.frags:         resw 1                  ; pieces a file may be in
+.tab:           resw 1                  ; the units
+endstruc
+struc U
+.sft:           resd 1                  ; the image's open file, 0 = no image
+.dev:           resd 1                  ; the driver of the disk it is on
+.hunit:         resb 1                  ; and its unit, media byte
+.media:         resb 1
+.shift:         resb 1                  ; that disk's log2 (sectors a cluster)
+.flags:         resb 1                  ; 1 read-only, 2 changed
+.data:          resw 1                  ; its cluster 2's sector
+.base:          resd 1                  ; where in the file the disk begins,
+.size:          resd 1                  ; and its size, in sectors of 512
+.drive:         resb 1                  ; IMGDISK: the letter, 0 = A:
+                resb 1
+.map:                                   ; each piece: its first cluster in the
+endstruc                                ; file, on the disk; at the end FFFFh
+
 struc LX                                ; the table, kernel/parts.asm
 .ver:           resw 1                  ; 1
 .retf:          resw 1                  ; code: a far return
