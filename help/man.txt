@@ -1150,8 +1150,8 @@ NOTES
 DOS then runs in the processor's V86 mode. Programs with a DOS extender run
 with it (VCPI), and so do Windows 3.0 and 3.11 in 386 enhanced mode, together
 with DOSMGRTB.KMD. For Windows 3.0 the file UMB30.386 must lie next to
-EMM386.KMD. Disk controllers that do their own DMA (SCSI) are not helped (no
-VDS): leave it out there.
+EMM386.KMD. Disk controllers that do their own DMA (SCSI) work if their
+BIOS or driver knows VDS. If data comes out wrong, leave EMM386.KMD out.
 
 If the machine hangs, a card may use memory that looked free. Keep EMM386.KMD
 off it with X=.

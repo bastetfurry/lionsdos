@@ -6,13 +6,13 @@ all of EMS 4.0 (the same core as LTEMS.KMD's); DMATEST.COM
 (tests/progs/dmatest.asm) has the BIOS's DMA read a diskette into upper
 memory and the page frame, and write from there. VCPITEST.COM
 (tests/progs/vcpitest.asm) is a VCPI client; Doom, with DOS/4GW, is another
-(from .emu/doom19s.zip, "make doom" fetches it). Upper memory, DMA and VCPI
-as MS-DOS 5's EMM386.EXE does them, side by side."""
-import concurrent.futures, pathlib, re, struct, subprocess, sys, tempfile, time, unittest
+(from .emu/doom19s.zip, "make doom" fetches it). VDSTEST.COM
+(tests/progs/vdstest.asm) calls VDS. Upper memory, DMA, VCPI and VDS as MS-DOS 5's EMM386.EXE does them, side by side."""
+import concurrent.futures, os, pathlib, re, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference, test_ems, test_umb
-import mkdoom
+import mkdoom, mkimage
 from test_umb import B, HAVE, config_disk, run
 from test_xms import FILEWORK
 from vm import MORE, QEMU, VM, XT, keynames
@@ -36,6 +36,16 @@ def xmstest(out):
             line = " ".join(line.split()[:8] + line.split()[9:])
         lines.append(line)
     return lines
+
+
+def vdstest(which, config):
+    test = [B / "vdstest.com"]
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = pathlib.Path(tmp) / "work.img"
+        test_ems.work(disk)
+        img = test_umb.boot(which, tmp, config, TOOLS + test if which == "ours" else (), test if which == "ms" else ())
+        reference.run(img, disk, ["a:vdstest > log.txt"], extra=["-m", "8"])
+        return test_ems.mt_text(disk, "LOG.TXT")
 
 
 def vcpitest(which, config):
@@ -365,6 +375,24 @@ class Emm386(unittest.TestCase):
         self.assertIn("CONFIG.SYS line 1: EMM386: needs a 386 or later\nNo modules loaded\n", screen)
 
 
+@unittest.skipUnless(os.environ.get("PC") == "86box", "QEMU has no Adaptec AHA-1542")
+class Scsi(unittest.TestCase):
+    """A hard disk on an Adaptec AHA-1542CF, which does its own DMA: its BIOS
+    asks VDS where the memory is."""
+    def test_disk(self):
+        for option in "RAM", "NOEMS":
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as tmp:
+                disk, hd = pathlib.Path(tmp) / "work.img", pathlib.Path(tmp) / "scsi.img"
+                test_ems.work(disk)
+                mkimage.build(hd, "hd", B / "boot.bin", B / "mbr.bin", [(B / "lionsdos.sys", "BIG.DAT")],
+                              chs=(32, 64, 32))
+                img = test_umb.boot("ours", tmp, f"{EMM.strip()} {option}\nDOS=UMB\n", TOOLS, ())
+                got = reference.run(img, disk, ["a:dmatest c:\\big.dat"],
+                                    extra=["-m", "8", "-drive", f"file={hd},if=scsi"], timeout=30)[0]
+                self.assertEqual(got.split("\n"), ["ports ok", "umb ok"] +
+                                 (["ems ok", "write ok"] if option == "RAM" else ["ems none"]))
+
+
 @unittest.skipUnless(HAVE, "no MS-DOS 5 with HIMEM.SYS and EMM386.EXE")
 class AsMs(unittest.TestCase):
     """The same as MS-DOS 5's HIMEM.SYS and EMM386.EXE, with the same
@@ -400,6 +428,23 @@ class AsMs(unittest.TestCase):
                 self.assertEqual(got[:9] + got[10:], want[:9] + want[10:])
                 self.assertEqual(got[-1], "other 0000 80 0000 80 0000 80" if option == ""
                                  else "other 0000 B0 0000 B2 0000 80")
+
+    def test_vds(self):
+        """VDSTEST the same: every call of the Virtual DMA Services, in low,
+        upper and extended memory. Only that a released buffer can't be copied
+        to and from any more, which EMM386.EXE allows."""
+        for option in "RAM", "NOEMS":
+            with concurrent.futures.ThreadPoolExecutor(2) as both:
+                want = both.submit(vdstest, "ms", f"DEVICE=B:\\HIMEM.SYS\nDEVICE=B:\\EMM386.EXE {option}\nDOS=UMB\n")
+                got = both.submit(vdstest, "ours", f"{EMM.strip()} {option}\nDOS=UMB\n")
+                want, got = want.result(), got.result()
+            with self.subTest(option=option):
+                self.assertIn("03 edge 00: ok 00001000 b other 0000", got)
+                self.assertIn("0A none 00: ok", want)
+                self.assertEqual(got, want.replace("A none 00: ok", "A none 00: error 0A")
+                                 .replace("09 none 00: ok", "09 none 00: error 0A"))
+        got = run("ours", EMM, ["a:loadmod /u emm386", "a:vdstest"], TOOLS + [B / "vdstest.com"])
+        self.assertEqual(got[1], "40:7B bit 5 00")
 
     def test_vcpi(self):
         """VCPITEST the same. Only that the HMA is in the client's page table,

@@ -41,6 +41,9 @@
 ; where that is not one piece, or crosses 64 KB, the transfer goes through a
 ; buffer of 16 KB in the pool, copied back when the transfer is done.
 ;
+; VDS (INT 4Bh AH=81h) gives drivers of controllers that do their own DMA
+; the physical addresses, and a buffer of 16 KB of its own.
+;
 ; VCPI 1.0 gives DOS extenders (DOS/4GW) protected mode and memory of their
 ; own, see there. Windows in 386 enhanced mode takes the processor over and
 ; gives it back, see "Windows".
@@ -55,7 +58,8 @@
 MON     equ     0x110000                ; the monitor's linear address
 WIN_SRC equ     0x380000                ; windows for INT 15h AH=87h, 17
 WIN_DST equ     0x3A0000                ; pages each
-WIN_DMA equ     0x3C0000                ; the DMA buffer, 4 pages
+WIN_DMA equ     0x3C0000                ; the DMA buffer, 4 pages, and
+WIN_VDS equ     0x3C4000                ; VDS's
 DMABUF  equ     0x4000
 S_CODE  equ     0x08                    ; selectors
 S_DATA  equ     0x10                    ;   the monitor's, base MON - pm_start
@@ -584,7 +588,7 @@ init:   mov     dx, m_cpu               ; 8086 code until it knows better
         add     eax, 0x3FFF
         and     eax, ~0x3FFF
         mov     [b_phys], eax
-        add     eax, DMABUF
+        add     eax, 2 * DMABUF
         mov     [umbphys], eax
         movzx   ecx, word [umbkb]
         add     ecx, 15
@@ -1155,7 +1159,7 @@ layout: test    byte [flags], F_EMS
 .size:  mov     ax, [umbkb]             ; the pool: DMA buffer, upper
         add     ax, 15                  ; memory in 16 KB, EMS, and 12 KB
         and     al, ~15                 ; for its alignment
-        add     ax, DMABUF / 1024 + 12
+        add     ax, 2 * DMABUF / 1024 + 12
         test    byte [flags], F_EMS
         jz      .pool
         add     ax, [emskb]
@@ -1361,10 +1365,10 @@ tables_:
 .unext: inc     si
         add     di, 4
         loop    .upage
-        mov     di, buf + (WIN_DMA >> 12) * 4   ; the DMA buffer
+        mov     di, buf + (WIN_DMA >> 12) * 4   ; the DMA buffers
         mov     eax, [b_phys]
         or      al, 3
-        mov     cx, DMABUF / 4096
+        mov     cx, 2 * DMABUF / 4096
 .dma:   mov     [di], eax
         add     di, 4
         add     eax, 4096
@@ -1502,7 +1506,10 @@ stublin: dd     0                       ; where the part below 1 MB is
 frame_lin: dd   0                       ; the page frame
 umbphys: dd     0                       ; upper memory's pages, up to
 ems_phys: dd    0                       ; EMS's pages
-b_phys: dd      0                       ; the DMA buffer
+b_phys: dd      0                       ; the DMA buffer, VDS's behind it
+b_vds:  db      0                       ; 1: VDS's is in use
+d_off:  times 8 db 0                    ; how often VDS switched a channel's
+                                        ; translation off
 a20v:   db      1                       ; A20 as programs see it: 1 on
 kbc:    db      0                       ; the keyboard controller: 1 after
                                         ; D1h (output port next), 2 after D0h
@@ -1559,6 +1566,7 @@ pm_enter:
         ltr     ax
         mov     al, 1                   ; A20 is on (AH=6 switches it off)
         call    a20
+        or      byte [fs:0x47B], 0x20   ; VDS is there
         mov     ebx, [stublin]
         xor     eax, eax
         mov     ax, [fs:ebx + sv_gs]
@@ -1619,6 +1627,8 @@ trap:   cmp     esp, TOS - 44           ; an error code: an exception
         pushad
         mov     ebp, esp
         call    segs
+        cmp     byte [ebp + F_INT], 0x4B
+        je      vds
         cmp     byte [ebp + F_INT], 0x67
         jne     reflect
         cmp     byte [ebp + F_EAX + 1], 0xDE
@@ -2066,8 +2076,10 @@ prog:   pushad
         and     dl, 0xFE
 .bytes: shl     edx, 16
         add     eax, edx
+        cmp     byte [d_off + ebx], 0   ; VDS: it is physical
+        jne     .phys
         call    xlate
-        mov     ebp, eax                ; the physical address
+.phys:  mov     ebp, eax                ; the physical address
         mov     esi, eax
         mov     edx, 0x0C
         lea     edi, [ebx * 2]
@@ -2345,11 +2357,12 @@ window: mov     al, [fs:ebx + 7]
         or      al, 3
         shr     edi, 12
         lea     edi, [T_PT + edi * 4]
+        jecxz   .none
 .page:  mov     [edi], eax
         add     edi, 4
         add     eax, 4096
         loop    .page
-        pop     edi
+.none:  pop     edi
         pop     ecx
         pop     eax
         and     eax, 4095
@@ -2368,7 +2381,8 @@ off:    cmp     dword [x_phys], 0       ; VCPI's reserve
         jb      .block
 .stub:  mov     ebx, [stublin]
 ; (Windows, too)
-leave_: mov     ax, [ebp + F_EIP]
+leave_: and     byte [fs:0x47B], ~0x20
+        mov     ax, [ebp + F_EIP]
         inc     ax
         mov     [fs:ebx + sv_ip], ax
         mov     ax, [ebp + F_CS]
@@ -2391,6 +2405,355 @@ leave_: mov     ax, [ebp + F_EIP]
         xor     al, 1
         mov     [fs:ebx + a20off], al
         jmp     S_CODE16:rm16
+
+; ---- VDS --------------------------------------------------------------------------
+;
+; The Virtual DMA Services 1.0 (Microsoft's application note PW0519), INT 4Bh
+; AH=81h, for drivers whose controllers do their own DMA, which no trapped
+; port shows. ES:DI is a descriptor, struc DDS. Memory never moves, so locking
+; it is only asking where it is. Above 1 MB and the HMA linear addresses are
+; physical ones. The buffer is not the one of the trapped controllers: a
+; driver may keep it, and a diskette be read meanwhile.
+
+struc DDS
+.size:  resd 1
+.off:   resd 1
+.seg:   resw 1
+.id:    resw 1                          ; the buffer: 1, or 0 for none
+.phys:  resd 1
+.avail  equ .phys                       ; scatter/gather: entries there are,
+.used   equ .phys + 2                   ; and needed
+.list:
+endstruc
+
+vds:    cmp     byte [ebp + F_EAX + 1], 0x81
+        jne     reflect
+        movzx   edi, word [ebp + F_ES]  ; EDI = the descriptor
+        shl     edi, 4
+        movzx   eax, word [ebp + F_EDI]
+        add     edi, eax
+        movzx   ebx, byte [ebp + F_EAX]
+        mov     edx, [ebp + F_EDX]      ; DX = the flags
+        mov     al, 0x0F                ; no such function
+        sub     ebx, 2
+        jb      .error
+        cmp     ebx, 0x0C - 2
+        ja      .error
+        mov     al, 0x10                ; reserved flags
+        test    dx, [d_res + ebx * 2]
+        jnz     .error
+        call    [d_funcs + ebx * 4]
+        jc      .error
+        and     byte [ebp + F_EFL], ~1
+        jmp     resume
+.error: mov     [ebp + F_EAX], al
+        or      byte [ebp + F_EFL], 1
+        jmp     resume
+
+d_funcs: dd     d_version, d_lock, d_unlock, d_sg, d_ok, d_request, d_release
+        dd      d_in, d_out, d_disable, d_enable
+d_res:  dw      ~0, ~0x3E, ~2, ~0xC0, ~0xC0, ~2, ~2, ~0, ~0, ~0, ~0
+
+d_version:
+        mov     word [ebp + F_EAX], 0x0100
+        mov     word [ebp + F_EBX], 'LD'
+        mov     word [ebp + F_ECX], 1
+        mov     word [ebp + F_ESI], DMABUF >> 16
+        mov     word [ebp + F_EDI], DMABUF & 0xFFFF
+        mov     word [ebp + F_EDX], 0
+d_ok:   clc
+        ret
+
+; EAX = the descriptor's region, ECX its bytes
+d_region:
+        movzx   eax, word [fs:edi + DDS.seg]
+        shl     eax, 4
+        add     eax, [fs:edi + DDS.off]
+        mov     ecx, [fs:edi + DDS.size]
+        ret
+
+; ESI = where linear EAX is
+d_where:
+        mov     esi, eax
+        cmp     eax, 0x110000
+        jae     .ret
+        shr     esi, 12
+        mov     esi, [T_PT + esi * 4]
+        xor     esi, eax                ; the page's, and the place in it
+        and     esi, ~0xFFF
+        xor     esi, eax
+.ret:   ret
+
+; ESI = where linear EAX is, EDX = how much of ECX bytes is there in one piece
+d_span: call    d_where
+        push    eax
+        push    ebx
+        push    esi
+        mov     ebx, esi
+        mov     edx, eax                ; to the end of the page
+        or      edx, ~0xFFF
+        neg     edx
+.next:  cmp     edx, ecx
+        jae     .all
+        lea     esi, [eax + edx]        ; from there on all is where it seems
+        cmp     esi, 0x110000 + 4096
+        jae     .all
+        push    eax
+        mov     eax, esi
+        call    d_where
+        pop     eax
+        sub     esi, edx
+        cmp     esi, ebx
+        jne     .ret
+        add     edx, 4096
+        jmp     .next
+.all:   mov     edx, ecx
+.ret:   pop     esi
+        pop     ebx
+        pop     eax
+        ret
+
+d_lock: call    d_region
+        mov     ebx, edx                ; BL = the flags
+        call    d_span
+        mov     word [fs:edi + DDS.id], 0
+        mov     al, 1                   ; not in one piece
+        cmp     edx, ecx
+        jb      .no
+        test    bl, 0x30                ; crossing 64 KB, 128 KB?
+        jz      .ok
+        mov     eax, 0x10000
+        test    bl, 0x10
+        jnz     .border
+        add     eax, eax
+.border:
+        lea     edx, [eax - 1]
+        and     edx, esi
+        sub     eax, edx                ; so much up to there
+        cmp     eax, ecx
+        jae     .ok
+        mov     edx, eax
+        mov     al, 2
+.no:    test    bl, 4                   ; the buffer instead?
+        jnz     .fail
+        call    d_take
+        jnc     .buf
+.fail:  mov     [fs:edi + DDS.size], edx
+        stc
+        ret
+.ok:    mov     [fs:edi + DDS.phys], esi
+.buf:   clc
+        ret
+
+d_request:
+        mov     ebx, edx
+        mov     ecx, [fs:edi + DDS.size]
+
+; The buffer for ECX bytes, with them if BL says so. Carry: AL = the error.
+; Keeps EDX
+d_take: mov     al, 6
+        cmp     byte [b_vds], 0
+        jne     .no
+        mov     al, 5
+        cmp     ecx, DMABUF
+        ja      .no
+        inc     byte [b_vds]
+        mov     word [fs:edi + DDS.id], 1
+        mov     eax, [b_phys]
+        add     eax, DMABUF
+        mov     [fs:edi + DDS.phys], eax
+        test    bl, 2
+        jz      .ok
+        xor     eax, eax
+        jmp     d_copyin
+.ok:    clc
+        ret
+.no:    stc
+        ret
+
+d_unlock:
+        cmp     word [fs:edi + DDS.id], 0
+        je      d_ok
+        mov     eax, [fs:edi + DDS.phys]
+        sub     eax, [b_phys]
+        cmp     eax, DMABUF
+        jne     d_mine.no
+        cmp     word [fs:edi + DDS.id], 1
+        jne     d_mine.no
+        mov     al, 8                   ; it was not locked
+        cmp     byte [b_vds], 0
+        je      d_mine.err
+d_release:
+        call    d_mine
+        jc      .ret
+        test    dl, 2
+        jz      .free
+        xor     eax, eax
+        call    d_copyout
+        jc      .ret
+.free:  mov     byte [b_vds], 0
+.ret:   ret
+
+; Carry and AL if the descriptor has not our buffer
+d_mine: cmp     word [fs:edi + DDS.id], 1
+        jne     .no
+        cmp     byte [b_vds], 1
+        jne     .no
+        ret                             ; (no carry: equal)
+.no:    mov     al, 0x0A
+.err:   stc
+        ret
+
+d_in:   call    d_mine
+        jc      d_release.ret
+        call    d_place
+d_copyin:                               ; to the buffer's EAX
+        call    d_fits
+        jc      d_release.ret
+        xchg    esi, edi
+        jmp     short d_copy
+d_out:  call    d_mine
+        jc      d_release.ret
+        call    d_place
+d_copyout:
+        call    d_fits
+        jc      d_release.ret
+d_copy: push    ds
+        push    es
+        mov     ax, S_FLAT
+        mov     ds, ax
+        mov     es, ax
+        rep     movsb
+        pop     es
+        pop     ds
+        clc
+        ret
+
+d_place:                                ; EAX = BX:CX
+        mov     eax, [ebp + F_EBX]
+        shl     eax, 16
+        mov     ax, [ebp + F_ECX]
+        ret
+
+; ESI = the buffer's byte EAX, EDI, ECX = the region; carry and AL if that
+; is more than the buffer
+d_fits: mov     esi, eax
+        call    d_region
+        cmp     esi, DMABUF
+        ja      .no
+        cmp     ecx, DMABUF
+        ja      .no
+        lea     edi, [esi + ecx]
+        cmp     edi, DMABUF
+        ja      .no
+        mov     edi, eax
+        cmp     eax, 0x110000 - DMABUF  ; above: through a window
+        jb      .low
+        mov     edi, WIN_DST
+        call    window.phys
+        mov     edi, eax
+        mov     eax, cr3
+        mov     cr3, eax
+.low:   add     esi, WIN_VDS
+        clc
+        ret
+.no:    mov     al, 0x0B
+        stc
+        ret
+
+; Scatter/gather: the pieces, or the pages' table entries
+d_sg:   call    d_region
+        mov     ebx, edi                ; EBX = the next entry
+        test    dl, 0x40
+        jnz     .pages
+        push    dword 0                 ; bytes in the list
+        push    ecx
+        xor     ecx, ecx                ; CX = entries
+        xchg    ecx, [esp]
+.piece: call    d_span
+        inc     word [esp]
+        push    eax
+        mov     ax, [esp + 4]
+        cmp     ax, [fs:edi + DDS.avail]
+        pop     eax
+        ja      .on
+        mov     [fs:ebx + DDS.list], esi
+        mov     [fs:ebx + DDS.list + 4], edx
+        add     ebx, 8
+        add     [esp + 4], edx
+.on:    add     eax, edx
+        sub     ecx, edx
+        jnz     .piece
+        pop     ecx
+        pop     edx
+        jmp     short .used
+.pages: push    ecx                     ; the place in the first page
+        mov     edx, eax
+        and     edx, 0xFFF
+        and     eax, ~0xFFF
+        lea     ecx, [ecx + edx + 0xFFF]
+        shr     ecx, 12
+        push    ecx
+        push    edx
+        movzx   edx, word [fs:edi + DDS.avail]
+        cmp     ecx, edx
+        jbe     .each
+        mov     ecx, edx
+.each:  jecxz   .paged
+        call    d_where
+        or      esi, 1
+        mov     [fs:ebx + DDS.list], esi
+        add     ebx, 4
+        add     eax, 4096
+        dec     ecx
+        jmp     .each
+.paged: pop     eax                     ; EAX = the place
+        pop     ecx
+        pop     esi                     ; (the size)
+        shl     edx, 12
+        sub     edx, eax                ; EDX = bytes the list can hold
+        ja      .most
+        xor     edx, edx
+.most:  cmp     cx, [fs:edi + DDS.avail]
+        ja      .used
+        mov     [ebp + F_EBX], ax
+.used:  mov     [fs:edi + DDS.used], cx
+        cmp     cx, [fs:edi + DDS.avail]
+        ja      .few
+        clc
+        ret
+.few:   mov     [fs:edi + DDS.size], edx
+        mov     al, 9
+        stc
+        ret
+
+; Channel BX as its driver programs it, and back: counted
+d_disable:
+        call    d_chan
+        jc      d_release.ret
+        mov     al, 0x0D
+        cmp     byte [d_off + ebx], 0xFF
+        je      d_mine.err
+        inc     byte [d_off + ebx]
+        clc
+        ret
+d_enable:
+        call    d_chan
+        jc      d_release.ret
+        mov     al, 0x0E
+        cmp     byte [d_off + ebx], 0
+        je      d_mine.err
+        and     byte [ebp + F_EFL], ~0x40
+        dec     byte [d_off + ebx]
+        jnz     .ok
+        or      byte [ebp + F_EFL], 0x40
+.ok:    clc
+        ret
+d_chan: movzx   ebx, word [ebp + F_EBX]
+        mov     al, 0x0C
+        cmp     ebx, 8
+        cmc
+        ret
 
 ; ---- Windows --------------------------------------------------------------------
 ;

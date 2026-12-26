@@ -230,6 +230,7 @@ class BoxVM(Box86):
         args = list(zip(extra[::2], extra[1::2]))
         memory = next((int(v) * 1024 for k, v in args if k == "-m"), 4096)
         ide, cds, readonly, devices, lines, ports = {}, {}, "", {}, {}, {}
+        scsi = []                               # hard disks on an Adaptec AHA-1542CF
         for i, d in enumerate(disks):
             ide[i] = d
         mouse, buttons = "ps2", ("PS/2 Mouse", 4)
@@ -238,7 +239,10 @@ class BoxVM(Box86):
             if name == "-drive":
                 o = dict(x.split("=", 1) for x in value.replace(",,", "\0").split(","))
                 o["file"] = o["file"].replace("\0", ",")
-                if o["if"] == "floppy":
+                if o["if"] == "scsi":
+                    scsi.append(o["file"])
+                    self.keep = True
+                elif o["if"] == "floppy":
                     b, readonly = o["file"], "wp://"
                 else:
                     (cds if o.get("media") == "cdrom" else ide)[int(o["index"])] = o["file"]
@@ -290,11 +294,16 @@ class BoxVM(Box86):
             hard |= {f"hdd_0{i}_parameters": f"63, 16, {cylinders}, 0, ide", f"hdd_0{i}_fn": path,
                      f"hdd_0{i}_ide_channel": f"{channel // 2}:{channel % 2}",
                      f"hdd_0{i}_speed": "ramdisk"}
+        for i, path in enumerate(scsi, len(hard) // 4 + 1):
+            hard |= {f"hdd_0{i}_parameters": f"32, 64, {os.path.getsize(path) // (64 * 32 * 512)}, 0, scsi",
+                     f"hdd_0{i}_fn": path, f"hdd_0{i}_scsi_location": f"0:{i - 1}", f"hdd_0{i}_speed": "ramdisk"}
+            devices["Storage controllers"] = {"scsicard_1": "aha154xcf"}
+            devices["Adaptec AHA-154xCF"] = {"bios_addr": "D8000"}
         for i, (channel, path) in enumerate(sorted(cds.items()), 1):
             drives |= {f"cdrom_0{i}_parameters": "0, atapi", f"cdrom_0{i}_image_path": path,
                        f"cdrom_0{i}_ide_channel": f"{channel // 2}:{channel % 2}"}
-        board = "p55t2p4" if ide or cds else "486sp3g"
-        cpu = ("pentium_p54c", 100000000, 1.5) if ide or cds else ("i486dx", 33333333, 1)
+        board = "p55t2p4" if ide or cds or scsi else "486sp3g"
+        cpu = ("pentium_p54c", 100000000, 1.5) if ide or cds or scsi else ("i486dx", 33333333, 1)
         cmos = bytearray(bytes.fromhex(CMOS[board]))
         cmos[0x10] = bits
         if board == "p55t2p4":

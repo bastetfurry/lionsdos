@@ -391,9 +391,9 @@ line runs already) it uses `COMSPEC /C`. `.LUA` files run by name with
       privileged instructions emulated, INT 15h AH=87h and A20 (the BIOS,
       the keyboard controller, port 92h) done by the monitor, so that
       `XMS.KMD` works on unchanged. See [MODULES.md](MODULES.md).
-   2. Done but VDS: the DMA ports trapped and a buffer, once memory is
-      remapped (a diskette must not be written from the wrong place). To
-      come: VDS, INT 4Bh, for bus-mastering drivers.
+   2. Done: the DMA ports trapped and a buffer, once memory is remapped (a
+      diskette must not be written from the wrong place), and VDS, INT 4Bh,
+      for bus-mastering drivers.
    3. Done: UMBs, `NOEMS` and `RAM`: RAM mapped into the free parts of
       C000-EFFF, handed to DOS through XMS 10h and 11h, as EMM386.EXE does.
    4. Done: EMS 4.0: LTEMS's INT 67h, split into a core

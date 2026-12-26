@@ -195,13 +195,12 @@ them when the core maps a page.
 
 What it costs: about 1.3 KB below 1 MB with `NOEMS`, with EMS 4.5 KB (the EMS
 core and its tables, 64 handles); in extended memory the monitor's 36 KB,
-16 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
+32 KB for DMA (below), the upper memory, the EMS and up to 12 KB for
 aligning them, in two blocks of XMS, and VCPI's reserve, 32 KB and 4 KB for
 each 4 MB of memory.
 
 DOS and its programs run in V86 mode of the 386, as under `EMM386.EXE`.
-There is no VDS (INT 4Bh, for SCSI and other controllers
-that do their own DMA). The protected-mode part (descriptor tables, the
+The protected-mode part (descriptor tables, the
 task with its I/O bitmap, the page tables, the handlers) lives in
 extended memory. In the monitor:
 
@@ -239,6 +238,22 @@ extended memory. In the monitor:
   V86 mode does not allow, exception 0D at segment:offset"; Enter restarts
   it. In the BIOS (segment F000h) they restart it at once, for a BIOS
   that restarts that way on Ctrl+Alt+Del.
+
+VDS 1.0, the Virtual DMA Services (INT 4Bh AH=81h, bit 5 of 0040:007Bh), is
+for controllers that do their own DMA, bus masters such as SCSI cards: no
+trapped port shows where they put the data, so their BIOS or driver asks
+where a program's memory really is. All functions of Microsoft's
+specification (application note PW0519): the version, lock and unlock,
+scatter/gather lists as regions and as page table entries, a buffer of 16 KB
+with its copies, and a channel's translation switched off and on, counted.
+The buffer is not the one of the trapped controllers, so a diskette can be
+read while a driver keeps it. Tested with an Adaptec AHA-1542CF and its BIOS
+on 86Box, a hard disk read into upper memory and EMS and written from there
+(without VDS it comes out wrong), and side by side with `EMM386.EXE`
+(VDSTEST.COM): the same answers and errors. **Different:** a buffer that was
+released can't be copied to or from any more; `EMM386.EXE` lets you. A driver
+that does its own DMA and does not know VDS must still stay away from upper
+memory and EMS.
 
 VCPI 1.0 is for DOS extenders, programs that bring a protected mode of
 their own: DOS/4GW, so Doom, which plays under `EMM386.KMD` with sound and
