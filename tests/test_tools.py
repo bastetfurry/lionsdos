@@ -323,6 +323,21 @@ class Tools(unittest.TestCase):
             with VM(disk) as vm:
                 vm.wait_for("A:\\>")
 
+    def test_sys_source(self):
+        """SYS source d:, as MS-DOS 5's: the two files from that directory; a
+        third word, or a source without them, fails"""
+        disk = self.tmp / "b.img"
+        disk.write_bytes(bytes(737280))
+        mt("mformat", str(disk), "-f", "720", "::")
+        with VM(self.lionsdos("sys"), b=disk, keep=True) as vm:
+            vm.wait_for(">")
+            screen = self.dialog(vm, ["sys a:\\nothere b:|", ("Cannot",), "sys a: b: c:|", ("SYS [source]",),
+                                      "sys a:\\ b:|", ("transferred",)], 60)
+        self.assertIn("CANNOT READ A:\\NOTHERE\\LIONSDOS.SYS", screen.upper())
+        for name, built in ("LIONSDOS.SYS", "lionsdos.sys"), ("COMMAND.COM", "command.com"):
+            got = subprocess.run(["mcopy", "-i", str(disk), "::" + name, "-"], capture_output=True).stdout
+            self.assertEqual(got, (B / built).read_bytes(), name)
+
     def test_sys_readonly(self):
         """SYS over a read-only LIONSDOS.SYS and COMMAND.COM: replaced"""
         disk = self.tmp / "b.img"

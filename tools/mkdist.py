@@ -3,8 +3,10 @@
 """Distribution disks: LionsDOS on 360 KB, 720 KB, 1.2 MB and 1.44 MB diskettes.
 
 Each disk holds everything and starts by itself, but for 360 KB: there our
-own additional tools go on a second disk, which only holds files. Run "make"
-first; LUA.EXE ("make lua", Open Watcom) is left out when it is not built.
+own additional tools go on a second disk, which only holds files. The network
+(docs/NETWORK.md) is in a folder NET on 1.2 and 1.44 MB, on a disk of its own,
+LIONSNET, with 360 and 720 KB. Run "make" and "make net" first; LUA.EXE ("make
+lua"), CURLS.EXE and SSH.EXE (Open Watcom) are left out when not built.
 """
 import argparse, pathlib, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,8 +23,13 @@ FILES = ["lionsdos.sys", "command.com", "cmdlite.com", "ansi.sys", "mem.com",
          "diskcopy.com", "diskcomp.com", "subst.com", "join.com", "assign.com", "append.com", "mode.com", "loadfix.com", "doskey.com", "print.com", "debug.com", "exe2bin.com", "keyb.com", "keyboard.sys",
          "xms.kmd", "emm386.kmd", "umb30.386", "ltems.kmd", "dosmgrtb.kmd", "atapi.kmd", "ata8086.kmd", "cdex.kmd", "imgdisk.kmd", "imgcd.kmd", "lfn.kmd", "mouse.kmd", "msmseser.kmd", "lgmseser.kmd", "msmseps2.kmd", "lgmseps2.kmd", "whmseser.kmd", "whmseps2.kmd", "emsdisk.sys", "loadmod.com", "mount.com", "setup.com", "help.dat"]
 TOOLS = ["less.com", "man.com", "man.dat", "lsblk.com", "lua.exe"]         # additional tools: a disk of their own on 360 KB
-OPTIONAL = {"lua.exe"}
+NET = ["ne2000.kmd", "tcpip.kmd", "ping.com", "host.com", "ipconfig.com",
+       "nc.com", "ntpdate.com", "tz.dat",
+       "telnet.com", "curl.com", "ftp.com", "curls.exe", "certs.dat", "ssh.exe", "scp.com",
+       "netsetup.com"]                  # the network: NET, or a disk of its own
+OPTIONAL = {"lua.exe", "curls.exe", "ssh.exe"}
 SPLIT = {"360"}                         # formats too small for both
+NETSPLIT = {"360", "720"}               # too small for the network beside the rest
 SOURCE = "https://github.com/bastetfurry/lionsdos"
 
 README = """LionsDOS {version} (build {build})
@@ -117,6 +124,41 @@ by their name, as SCRIPT, put into AUTOEXEC.BAT:
 """
 
 
+NET_README = """LionsDOS {version} (build {build}): the network
+
+Ethernet and TCP/IP for LionsDOS, from an 8088 on: a packet driver for
+NE2000 and NE1000 cards, a resident TCP/IP stack and the tools one knows
+from Unix. Free software: see COPYING.TXT.{source}
+
+To set it up, start NETSETUP from here, with LionsDOS on the hard disk. It
+looks for the card, asks for the address (DHCP or a fixed one) and the time
+zone, copies these files into C:\\DOS and adds its lines to CONFIG.SYS and
+AUTOEXEC.BAT. NETSETUP D:\\NET puts them elsewhere.
+
+  NE2000.KMD    the packet driver: MODULE=NE2000.KMD [IO=300] [IRQ=3]
+  TCPIP.KMD     the TCP/IP stack: MODULE=TCPIP.KMD, DHCP unless IP= is given
+  IPCONFIG.COM  the address and the rest, /RENEW asks DHCP again
+  PING.COM      is a host there?        HOST.COM     a name's address
+  NC.COM        a TCP or UDP connection by hand, as netcat
+  NTPDATE.COM   the date and time from the Internet, in the zone of TZ
+  TZ.DAT        the time zones, for NTPDATE: SET TZ=Europe/Berlin
+  TELNET.COM    a terminal on another computer
+  FTP.COM       files to and from an FTP server
+  CURL.COM      a file from the web: CURL -O http://...
+{c}  NETSETUP.COM  this setup; again from C:\\DOS to change the address
+
+All of them are ours, not in MS-DOS. HELP and MAN say more: MAN SSH.
+"""
+
+NET_C = {
+    "curls.exe": "  CURLS.EXE     https for CURL, which starts it (a 286 or later)\n"
+                 "  CERTS.DAT     the certificates it trusts\n",
+    "ssh.exe": "  SSH.EXE       a terminal or a command on another computer, by SSH:\n"
+               "                SSH user@host; SSH -keygen makes a key\n"
+               "  SCP.COM       files to and from it: SCP FILE user@host:\n",
+}
+
+
 def version():
     """The kernel's, as its banner says, and the build: (0.4.1, 5aa8301)"""
     import re
@@ -144,7 +186,7 @@ def make(out_dir, source=SOURCE, formats=FORMATS):
     texts = out_dir / ".texts"
     texts.mkdir(exist_ok=True)
     src = f"\nIts source code: {source}" if source else ""
-    missing = [f for f in FILES + TOOLS if not (B / f).exists() and f not in OPTIONAL]
+    missing = [f for f in FILES + TOOLS + NET if not (B / f).exists() and f not in OPTIONAL]
     if missing:
         raise SystemExit(f"not built: {', '.join(missing)} (run make)")
     tools = [f for f in TOOLS if (B / f).exists()]
@@ -164,6 +206,13 @@ def make(out_dir, source=SOURCE, formats=FORMATS):
     second = readme("second", TOOLS_README.format(version=ver, build=build_id, source=src,
                                                   tools=tools_text,
                                                   lua=LUA_TEXT if "lua.exe" in tools else ""))
+    net = [f for f in NET if (B / f).exists()]
+    if "ssh.exe" not in net:
+        net.remove("scp.com")
+    if "curls.exe" not in net:
+        net.remove("certs.dat")
+    netme = readme("net", NET_README.format(version=ver, build=build_id, source=src,
+                                            c="".join(NET_C[f] for f in NET_C if f in net)))
     system = [(B / f, f.upper()) for f in FILES] + [(copying, "COPYING.TXT")]
     extra = [(B / f, f.upper()) for f in tools]
     disks = []
@@ -171,8 +220,10 @@ def make(out_dir, source=SOURCE, formats=FORMATS):
         split = fmt in SPLIT
         img = out_dir / f"lionsdos-{ver}-{fmt}k.img"
         img.unlink(missing_ok=True)
+        netsplit = fmt in NETSPLIT
+        nets = [(B / f, "NET/" + f.upper()) for f in net] + [(netme[0], "NET/README.TXT")]
         vol = build(img, fmt, B / "boot.bin", B / "mbr.bin",
-                    system + ([first] if split else extra + [whole]))
+                    system + ([first] if split else extra + [whole]) + ([] if netsplit else nets))
         mt("mlabel", vol, "::LIONSDOS")
         disks.append(img)
         if split:
@@ -180,6 +231,13 @@ def make(out_dir, source=SOURCE, formats=FORMATS):
             img.unlink(missing_ok=True)
             vol = build(img, fmt, B / "boot.bin", B / "mbr.bin", extra + [second, (copying, "COPYING.TXT")])
             mt("mlabel", vol, "::LIONSTOOLS")
+            disks.append(img)
+        if netsplit:
+            img = out_dir / f"lionsdos-{ver}-{fmt}k-net.img"
+            img.unlink(missing_ok=True)
+            vol = build(img, fmt, B / "boot.bin", B / "mbr.bin",
+                        [(B / f, f.upper()) for f in net] + [netme, (copying, "COPYING.TXT")])
+            mt("mlabel", vol, "::LIONSNET")
             disks.append(img)
     for path in texts.iterdir():
         path.unlink()
@@ -196,5 +254,5 @@ if __name__ == "__main__":
         listing = subprocess.run(["mdir", "-i", str(disk), "::"], check=True,
                                  capture_output=True, text=True).stdout
         free = listing.strip().splitlines()[-1].strip()
-        fmt = disk.stem.removesuffix("-tools").rsplit("-", 1)[1][:-1]
+        fmt = disk.stem.removesuffix("-tools").removesuffix("-net").rsplit("-", 1)[1][:-1]
         print(f"{disk}  ({FORMATS[fmt]}, {free})")

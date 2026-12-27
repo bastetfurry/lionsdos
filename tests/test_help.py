@@ -13,7 +13,7 @@ B = ROOT / "build"
 PAGES = {name: page for names, page in mkhelp.pages((ROOT / "help/help.txt").read_text()) for name in names}
 # the shell's, from its own table
 BUILTIN = re.findall(r"^\s+command '(\w+)'", (ROOT / "command/text.asm").read_text(), re.M)
-TOOLS = sorted(f[:-4] for f in mkdist.FILES + mkdist.TOOLS
+TOOLS = sorted(f[:-4] for f in mkdist.FILES + mkdist.TOOLS + mkdist.NET
                if f.endswith(".com") and f not in ("command.com", "cmdlite.com"))
 
 
@@ -63,7 +63,7 @@ def run(commands, tools, ms=False):
 class Help(unittest.TestCase):
     def test_complete(self):
         """A page for every command, and none for what is not there."""
-        self.assertEqual(sorted(PAGES), sorted(set(BUILTIN) | {t.upper() for t in TOOLS} | {"COMMAND", "LUA"}))
+        self.assertEqual(sorted(PAGES), sorted(set(BUILTIN) | {t.upper() for t in TOOLS} | {"COMMAND", "LUA", "SSH"}))
         for name, page in PAGES.items():
             self.assertTrue(any(line.split()[:1] and line.split()[0] in PAGES for line in page[1:]), name)
 
@@ -90,7 +90,7 @@ class Help(unittest.TestCase):
         for name, line in zip(names, got):
             with self.subTest(name=name):
                 self.assertRegex(line, rf"^{name}( .{{,72}})?\n$")
-                self.assertEqual(" " in line, name not in ("CLS", "EXIT", "PAUSE", "SHIFT", "VER", "LSBLK", "SETUP"))
+                self.assertEqual(" " in line, name not in ("CLS", "EXIT", "PAUSE", "SHIFT", "VER", "LSBLK"))
         self.assertEqual(got[-1], "")
         self.assertEqual(asked(["DIR"], shell="cmdlite.com", help_dat=False), ["DIR: no HELP.DAT along PATH\n", ""])
 

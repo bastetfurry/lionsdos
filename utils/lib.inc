@@ -277,6 +277,7 @@ yesno:  push    si
 .done:  pop     si
         ret
 
+%ifndef NO_SECTORS                      ; (a tool without disk sectors)
 ; ---- sectors -------------------------------------------------------------
 
 ; Choose which half of dmabufs DMA can reach without crossing 64 KB
@@ -360,3 +361,4 @@ writesec:
         pop     si
         mov     byte [s_cmd], 3
         jmp     sector
+%endif

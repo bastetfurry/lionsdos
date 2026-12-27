@@ -166,6 +166,47 @@ MODE COM1:9600,N,8,1
 CTTY COM1
 
 SEE ALSO: MODE DEVICES
+@CURL
+NOTES
+
+An extension of LionsDOS, after curl of Unix, with its options and
+errorlevels, so that a batch file can fetch a file and know whether it
+came. It asks as HTTP/1.0, so the server sends the body as it is and
+closes the connection after it. A file that did not come whole is
+deleted (curl keeps it). The meter of bytes goes to the screen only when
+the output does not.
+
+https:// is for CURLS.EXE, in C, which CURL.COM starts with the same
+command line: TLS 1.3 with ChaCha20-Poly1305 and X25519, what nearly
+every server speaks. It checks that the server's certificate names the
+host, is valid on today's date (set it, or run NTPDATE) and leads to one
+of the roots in CERTS.DAT, Mozilla's list; with RSA, P-256 or P-384 keys.
+Servers that speak TLS 1.2 only are not reached.
+
+https wants a 286 or better: a 486DX-33 fetches 64 KB in 40 s, the
+handshake included, and a 286 at 8 MHz finishes its handshake in about
+4 minutes. On an XT each signature with P-384 takes minutes and the
+server gives up after 5; there, fetch by http through a proxy that
+speaks https for you. CURLS keeps the CA certificates it has checked in
+CERTS.LRN, beside it, so that the next time the chain ends there. With
+-v CURLS tells how long each step took.
+
+EXAMPLES
+
+CURL -O http://example.org/files/UPDATE.ZIP
+  keeps UPDATE.ZIP
+
+CURL -sfL -o NEW.ZIP https://example.org/latest
+IF ERRORLEVEL 1 GOTO FAILED
+  follows the server to the file, and fails if it is not there
+
+CURL -I http://example.org/
+  only the server's header lines
+
+CURL -v -o NUL https://example.org/
+  how long the handshake takes
+
+SEE ALSO: FTP NC
 @DATE
 EXAMPLES
 
@@ -439,6 +480,46 @@ ECHO There is no %1.
 Only the first 8 characters of a label count.
 
 SEE ALSO: BATCH IF
+@FTP
+NOTES
+
+An extension of LionsDOS, after ftp of Unix. It always uses passive mode:
+the server names a port and FTP calls it, at the address it first called
+(the one the server names may be behind a NAT router). Binary is the
+default; as both sides end lines with CR LF, ASCII changes nothing here.
+FTP shows what the server answers. It needs both connections TCPIP.KMD
+has (TCP=2, the default).
+
+Read from a file, the commands are shown as if typed, and the password
+too is read from it (not shown). A get that does not finish deletes its
+file.
+
+EXAMPLES
+
+FTP ftp.example.org
+  asks for the name (anonymous if none) and the password
+
+FTP -n ftp.example.org < GETALL.TXT > LOG.TXT
+  with GETALL.TXT:
+    user anonymous me@example.org
+    cd pub
+    get README
+    bye
+
+SEE ALSO: CURL TELNET
+@HOST
+NOTES
+
+An extension of LionsDOS, after the host of Unix. It asks the DNS server that
+TCPIP.KMD knows, IPCONFIG shows which; names that are an address, a.b.c.d,
+are their own answer.
+
+EXAMPLES
+
+HOST lionscade.de
+  lionscade.de has address 88.198.21.148
+
+SEE ALSO: PING IPCONFIG
 @IF
 NOTES
 
@@ -456,6 +537,26 @@ IF NOT DIREXIST A:\ ECHO Please put a diskette into A:.
 IF EXIST A.TXT IF EXIST B.TXT ECHO Both.
 
 SEE ALSO: BATCH GOTO
+@IPCONFIG
+NOTES
+
+An extension of LionsDOS. TCPIP.KMD gets its settings from a DHCP server when
+it loads, or from its IP=, MASK=, GW= and DNS= arguments; IPCONFIG shows them
+and changes them while it is loaded. A lease is not renewed by itself: when
+it runs out, IPCONFIG /RENEW.
+
+EXAMPLES
+
+IPCONFIG 192.168.1.20 255.255.255.0 192.168.1.1 192.168.1.1
+  A fixed address, mask, gateway and DNS server.
+IPCONFIG /RENEW
+  An address from DHCP again.
+
+In CONFIG.SYS, the network card's packet driver first, then the stack:
+  MODULE=C:\NET\NE2000.KMD
+  MODULE=C:\NET\TCPIP.KMD
+
+SEE ALSO: PING HOST LOADMOD
 @JOIN
 NOTES
 
@@ -474,11 +575,20 @@ NOTES
 It keeps 1 KB in memory, and only the layout chosen. Dead keys, such as the
 accents, wait for the next key; with Space they give the accent alone.
 
+GRTANDY is ours: the German keyboard of a Tandy 1000, whose cursor keys Up
+and Left (and the keypad's .) sit where a PC keyboard has ^, # and <; they
+stay cursor keys. ^ # < > | come with AltGr, Ctrl+Alt there, and 6, 3, the
+comma, the dot and -. Tandy's own KEYBTGR.COM gives them with Ctrl+Shift.
+On any Tandy 1000 these three keys stay what they are in every layout, so
+US, UK and FR work there as well (without the keys they lose).
+
 EXAMPLES
 
 KEYB GR
   In AUTOEXEC.BAT, for a German keyboard.
 KEYB FR,850
+KEYB GRTANDY
+  On a Tandy 1000 with its German keyboard.
 
 SEE ALSO: MODE AUTOEXEC
 @LABEL
@@ -630,6 +740,74 @@ MORE < README.TXT
 Ctrl+C stops. LESS goes back as well.
 
 SEE ALSO: LESS PIPES
+@NC
+NOTES
+
+An extension of LionsDOS, after netcat of Unix, mostly to try what TCPIP.KMD
+does. Redirected, it sends a file and keeps what comes back; at the keyboard,
+each key goes out as it is typed, Enter as CR LF. TCPIP.KMD has two
+connections unless TCP= on its line says fewer.
+
+EXAMPLES
+
+NC example.com 80 < GET.TXT > PAGE.TXT
+  sends GET.TXT to the web server and keeps its answer in PAGE.TXT
+
+NC -L 7 > GOT.DAT
+  waits for a call at port 7 and keeps what it sends
+
+SEE ALSO: PING HOST IPCONFIG
+@NETSETUP
+NOTES
+
+An extension of LionsDOS. It finds the card at 300h, 280h, 320h, 340h or
+360h, as NE2000.KMD does, and its IRQ by letting it interrupt once; if no IRQ
+shows, it asks. With a packet driver loaded already it does not touch the
+card, and the card's line in CONFIG.SYS stays: another card's driver goes
+there by hand, before TCPIP.KMD.
+
+Its lines replace those it wrote before: MODULE= with NE2000.KMD or TCPIP.KMD
+in CONFIG.SYS, SET TZ=, SET SSHKEYDIR= and NTPDATE in AUTOEXEC.BAT. All
+other lines stay as they are. The files of the diskette are copied, but its
+.TXT files; started from dir itself, it copies nothing.
+
+EXAMPLES
+
+A:NETSETUP
+  NE2000 at 300h, address 52:54:00:12:34:56
+  It uses IRQ 3
+  ... and in CONFIG.SYS:
+  MODULE=C:\DOS\NE2000.KMD IO=300 IRQ=3
+  MODULE=C:\DOS\TCPIP.KMD
+
+NETSETUP D:\NET
+  the files into D:\NET, SSH's keys in D:\NET\SSHKEYS
+
+SEE ALSO: IPCONFIG NTPDATE SETUP
+@NTPDATE
+NOTES
+
+An extension of LionsDOS, after ntpdate of Unix. DOS keeps local time, so
+NTPDATE needs to know the zone: TZ names it as the tz database does,
+Region/City, and TZ.DAT holds the rules of all its zones, summer time
+included. Letters may be of either case. A POSIX string works without
+TZ.DAT; one with <> in it goes in quotes, or the <> redirect:
+SET TZ="<+0530>-5:30".
+
+It asks three times, two seconds each. The offset is how far DOS's clock
+was off, the way to the server and back taken into account.
+
+EXAMPLES
+
+SET TZ=Europe/Berlin
+NTPDATE
+  server 162.159.200.1, stratum 3, offset +2.41 s
+  Sat Dec 26 16:40:12 CET 2026
+
+NTPDATE -Q de.pool.ntp.org
+  only shows it
+
+SEE ALSO: DATE TIME IPCONFIG
 @PATH
 NOTES
 
@@ -671,6 +849,21 @@ PRINT LETTER.TXT /C
 PRINT /T
 
 SEE ALSO: COPY MODE DEVICES
+@PING
+NOTES
+
+An extension of LionsDOS, after the ping of Linux, and it reads the same.
+The time is the timer's, to a tenth of a millisecond; PING runs it in mode 2
+meanwhile and leaves it in mode 3, as most BIOSes have it.
+
+EXAMPLES
+
+PING -c 3 lionscade.de
+  Three echoes, then how many came back and how long they took.
+PING -s 1400 192.168.1.1
+  Larger frames, until Esc.
+
+SEE ALSO: HOST IPCONFIG
 @PROMPT
 EXAMPLES
 
@@ -725,6 +918,27 @@ Errorlevel 0: done; 2: no such file, 3: no such directory, 5: a file could not
 be written, 11: wrong parameters.
 
 SEE ALSO: XCOPY COPY
+@SCP
+NOTES
+
+An extension of LionsDOS, after scp of Unix, with its old protocol: the
+server runs scp -t or scp -f, as every OpenSSH server can. SCP is small:
+it starts SSH.EXE beside it, which does the work, so the cryptography is
+on the disk once. A file that did not come whole is deleted. Not yet: -r
+for directories, -p for the times, from one server to another.
+
+EXAMPLES
+
+SCP REPORT.TXT anna@example.org:
+  to Anna's home directory there, as report.txt
+
+SCP *.TXT anna@example.org:notes/
+  all the .TXT files, into notes
+
+SCP anna@example.org:backup/game.zip A:
+  from there to the diskette
+
+SEE ALSO: SSH FTP
 @SET
 NOTES
 
@@ -757,6 +971,19 @@ shell, the mouse, and on a 386 upper memory and EMS. Enter takes what is
 suggested. A disk with partitions of other systems but none of DOS is left
 alone.
 
+SETUP /U is ours: it updates the LionsDOS on C: from where SETUP.COM is, a
+diskette, a directory or a disk image MOUNT made a drive. The system (SYS
+from there), the files in C:\DOS; CMDLITE.COM stays the shell if it was.
+CONFIG.SYS, AUTOEXEC.BAT and all else stay; nothing is asked. Not from
+C:\DOS itself.
+
+EXAMPLES
+
+SETUP /U
+  from the new diskette
+MOUNT E: LIONSDOS.IMG
+E:SETUP /U
+
 SEE ALSO: FDISK FORMAT SYS CONFIG
 @SHIFT
 EXAMPLES
@@ -782,6 +1009,41 @@ SORT < NAMES.TXT > SORTED.TXT
 DIR | SORT /R
 
 SEE ALSO: FIND PIPES DIR
+@SSH
+NOTES
+
+An extension of LionsDOS, after ssh of OpenSSH, and with its files: the
+key in ID25519 is in OpenSSH's form, so a key made on Unix works here and
+one made here works there (not encrypted: ssh-keygen -p -N "" on Unix
+takes a passphrase off). Its line from ID25519.PUB goes into the server's
+~/.ssh/authorized_keys. Without a key, or if the server does not take it,
+SSH asks for the password.
+
+The first time, SSH shows the server's key and asks whether to keep it, in
+KNOWN; later it must be the same, or SSH stops: someone may be in between.
+
+It speaks curve25519-sha256 and chacha20-poly1305@openssh.com, and knows
+host keys of Ed25519, ECDSA and RSA: every OpenSSH of the last ten years.
+The terminal is the ANSI one of TELNET. Without a command SSH starts the
+shell there; with one, its output comes here, so it can go to a file, and
+a file can go to it: SSH host sort < LIST.TXT > SORTED.TXT.
+
+A key is made from the times between the keys typed, so type at random.
+On an XT logging in takes minutes; use a 286 or better.
+
+EXAMPLES
+
+SSH -keygen
+  makes the key; then its .PUB line to the server
+
+SSH anna@example.org
+SSH anna@example.org df -h
+SSH -p 2222 -l anna example.org
+
+SET SSHKEYDIR=A:\KEYS
+  the keys on the diskette
+
+SEE ALSO: SCP TELNET
 @SUBST
 NOTES
 
@@ -799,8 +1061,31 @@ SEE ALSO: ASSIGN JOIN TRUENAME CONFIG
 EXAMPLES
 
 SYS A:
+SYS D:\NEWDOS C:
+  C: starts the LionsDOS in D:\NEWDOS from now on
 
 SEE ALSO: FORMAT SETUP
+@TELNET
+NOTES
+
+An extension of LionsDOS, after telnet of Unix. It tells the host that it
+is an ANSI terminal of the screen's size and lets the host echo what is
+typed; where the host does not, TELNET shows it itself. The cursor keys,
+Home, End, Insert, Delete, Page Up and Down and F1 to F12 send what a VT
+terminal sends; Backspace sends DEL, as Unix wants it.
+
+Text from a host on Unix is UTF-8: TELNET shows what the PC has of it,
+lines and accents as near as it can, the rest as ?. A BBS sends the PC's
+characters as they are: -R.
+
+EXAMPLES
+
+TELNET bbs.example.org
+TELNET -R bbs.example.org 2323
+TELNET mail.example.org 25
+  talks to the mail server by hand
+
+SEE ALSO: NC PING
 @TIME
 EXAMPLES
 

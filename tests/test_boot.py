@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-import pathlib, re, subprocess, sys, tempfile, unittest
+import pathlib, re, subprocess, sys, tempfile, time, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from mkimage import build
@@ -25,17 +25,21 @@ class Boot(unittest.TestCase):
 
     def test_dist(self):
         """The distribution disks start, and their tools run: MEM, and CHKDSK on
-        the disk itself."""
+        the disk itself. The network: a disk of its own on 360 and 720 KB, the
+        folder NET on the others."""
         from mkdist import make
         with tempfile.TemporaryDirectory() as out:
             for disk in make(out):
-                if disk.stem.endswith("-tools"):  # files only, nothing starts
+                listing = subprocess.run(["mdir", "-/", "-b", "-i", disk, "::"], check=True,
+                                         capture_output=True, text=True).stdout
+                files = {"-tools": "LESS.COM", "-net": "NETSETUP.COM"}
+                end = next((e for e in files if disk.stem.endswith(e)), None)
+                if end:                         # files only, nothing starts
                     with self.subTest(disk=disk.name):
-                        listing = subprocess.run(["mdir", "-b", "-i", disk, "::"], check=True,
-                                                 capture_output=True, text=True).stdout
-                        self.assertIn("LESS.COM", listing)
+                        self.assertIn("::/" + files[end], listing)
                     continue
                 fmt = disk.stem.rsplit("-", 1)[1][:-1]
+                self.assertEqual("::/NET/NETSETUP.COM" in listing, fmt in ("1200", "1440"))
                 for xt in (False, True) if fmt in XT_DRIVES else (False,):
                     with self.subTest(fmt=fmt, xt=xt):
                         with XT(disk, XT_DRIVES[fmt]) if xt else VM(disk) as vm:
@@ -110,6 +114,23 @@ class Boot(unittest.TestCase):
             self.assertEqual(vm.wait_log("S"), "S")
             vm.key("ctrl", "alt", "delete")
             self.assertEqual(vm.wait_log("SS"), "SS")
+
+    def test_clock(self):
+        """DATE and TIME set the battery clock of an AT, too: after a reset
+        it still says so (-rtc clock=vm: the PC's clock, not the host's)"""
+        import reference
+        with VM(reference.lionsdos(self.img.parent, []), extra=["-rtc", "clock=vm"]) as vm:
+            vm.wait_for("A:\\>", 30)
+            vm.type(keynames("date 7-15-2027\ntime 14:30:00\n"))
+            time.sleep(1)
+            vm.cmd("system_reset")
+            vm.wait_for("A:\\>", 30)
+            vm.type(keynames("cls\ndate\n"))
+            vm.wait_for("Enter new date", 10)
+            vm.type(keynames("\ntime\n"))
+            screen = vm.wait_for("Enter new time", 10)
+            self.assertIn("Current date is Thu 07-15-2027", screen)
+            self.assertRegex(screen, r"Current time is 14:3[01]:")
 
     @unittest.skipUnless(XT_BIN.exists(), "no XT emulator, see 'make emu'")
     def test_xt(self):

@@ -4,7 +4,9 @@
 ;   KEYB [xx[,[yyy][,[drive:][path]filename]]] [/E] [/ID:nnn]
 ;
 ; As MS-DOS 5's: the layouts US, UK, GR and FR for code pages 437 and 850,
-; from KEYBOARD.SYS (ours: tools/keyboard.py; by default next to KEYB.COM,
+; and ours, GRTANDY for the German keyboard of the Tandy 1000 (on a Tandy
+; 1000 its Up, Left and keypad . stay those in every layout), from
+; KEYBOARD.SYS (ours: tools/keyboard.py; by default next to KEYB.COM,
 ; else in the current directory). AltGr is the right Alt key, on a keyboard
 ; without one Ctrl+Alt; dead keys; Ctrl+Alt+F1 switches to US, Ctrl+Alt+F2
 ; back. Run again, it changes the layout of the KEYB in memory; alone, it
@@ -112,25 +114,32 @@ install:
 
 .load:  call    readfile                ; the table for xx and yyy
         mov     bx, 0
-        cmp     byte [code + 2], 0      ; two letters
+        cmp     byte [code + 8], 0      ; eight letters at most
         jne     .none
+        push    cs
+        pop     es
         mov     si, fbuf + 9
         mov     cl, [fbuf + 8]
         mov     ch, 0
         mov     bx, 0                   ; a table for xx at all
 .find:  jcxz    .none
-        mov     ax, [si]
-        cmp     ax, [code]
+        push    si
+        push    cx
+        mov     di, code
+        mov     cx, 8
+        repe    cmpsb
+        pop     cx
+        pop     si
         jne     .next
         inc     bx
-        mov     ax, [si + 2]
+        mov     ax, [si + 8]
         cmp     word [page], 0
         jne     .page
         cmp     ax, 437                 ; (437 when none is asked for)
         je      .found
 .page:  cmp     ax, [page]
         je      .found
-.next:  add     si, 8
+.next:  add     si, 14
         loop    .find
 .none:  mov     dx, m_code
         or      bx, bx
@@ -142,20 +151,21 @@ install:
 
 .found: mov     [page], ax
         push    si                      ; room for the largest table
-        mov     si, fbuf + 9 + 6
+        mov     si, fbuf + 9 + 12
         mov     cl, [fbuf + 8]
         mov     ch, 0
         xor     dx, dx
 .max:   cmp     dx, [si]
         jae     .less
         mov     dx, [si]
-.less:  add     si, 8
+.less:  add     si, 14
         loop    .max
         mov     [most], dx
         pop     si
-        mov     cx, [si + 6]
-        mov     si, [si + 4]
+        mov     cx, [si + 12]
+        mov     si, [si + 10]
         add     si, fbuf
+        call    tandy
         mov     ax, 0xAD80              ; KEYB in memory already: ours?
         push    si
         push    cx
@@ -166,7 +176,7 @@ install:
         jne     .new
         cmp     word [es:di], 'LK'
         jne     .new
-        cmp     word [es:di + 2], 'B' + 256
+        cmp     word [es:di + 2], 'B' + 512
         jne     .new
         mov     dx, m_room
         cmp     cx, [es:room]
@@ -189,9 +199,19 @@ status: mov     ax, 0xAD80
         jne     .say
         mov     dx, m_current
         call    print
-        mov     ax, [es:kbcode]
-        mov     [code], ax
-        mov     byte [code + 2], 0
+        push    es
+        push    ds
+        push    es
+        pop     ds
+        mov     si, kbcode
+        push    cs
+        pop     es
+        mov     di, code
+        mov     cx, 4
+        rep     movsw
+        pop     ds
+        pop     es
+        mov     byte [code + 8], 0
         mov     dx, code
         call    print
         mov     dx, m_page2
@@ -272,7 +292,29 @@ readfile:
         mov     ax, [fbuf + 2]
         cmp     ax, 'ON'
         jne     .ret
+        cmp     word [fbuf + 6], '2' + 0x1A00   ; (8-letter codes)
+        jne     .ret
         pop     ax                      ; yes: done
+.ret:   ret
+
+; On a Tandy 1000 its keyboard's Up, Left and keypad . send 29h, 2Bh and
+; 56h, the scan codes of a PC's keys left of 1, right of ' and left of Z:
+; these stay the BIOS's in the table at SI, whatever the layout. A Tandy
+; 1000: 21h at F000:C000 (as Tandy's own programs ask) and an IBM PC's model
+; byte, FFh.
+tandy:  push    ds
+        mov     ax, 0xF000
+        mov     ds, ax
+        cmp     byte [0xC000], 0x21
+        jne     .no
+        mov     ax, 0xFFFF
+        mov     ds, ax
+        cmp     byte [0x000E], 0xFF
+.no:    pop     ds
+        jne     .ret
+        or      byte [si + 1 + (0x29 - 2) * 6 + 5], 0x80
+        or      byte [si + 1 + (0x2B - 2) * 6 + 5], 0x80
+        or      byte [si + 1 + (KEYS - 1) * 6 + 5], 0x80
 .ret:   ret
 
 blanks: lodsb
@@ -458,17 +500,19 @@ settle: mov     di, tbl
         mov     byte [es:active], 1
         mov     byte [es:pending], 0
         popf
-        mov     ax, [code]
-        mov     [es:kbcode], ax
+        mov     si, code
+        mov     di, kbcode
+        mov     cx, 4
+        rep     movsw
         mov     ax, [page]
         mov     [es:kbpage], ax
         ret
 
 ; ---- resident: moved down into the PSP, from 50h on ------------------------
         section res follows=.text vstart=0x50
-sig:    db      'LKB', 1                ; INT 2Fh AX=AD80h: ES:DI here
+sig:    db      'LKB', 2                ; INT 2Fh AX=AD80h: ES:DI here
 active: db      1                       ; 0: US (Ctrl+Alt+F1)
-kbcode: dw      0
+kbcode: times 8 db 0                    ; GR, GRTANDY
 kbpage: dw      0
 pending: db     0                       ; a dead key's accent
 prefix: db      0                       ; E0h or E1h before this key
@@ -588,8 +632,7 @@ int9:   push    ax
         sub     al, 2
         jb      .bios
         jmp     .row
-.less:  xor     bp, bp                  ; (some BIOSes know it, too)
-        mov     al, KEYS - 1
+.less:  mov     al, KEYS - 1
 .row:   mov     ah, 6
         mul     ah
         add     ax, tbl + 1
@@ -599,17 +642,20 @@ int9:   push    ax
         mov     al, [es:0x17]           ; Shift, Ctrl, Alt, Caps Lock
         test    byte [ralt], 0x80       ; right Alt: AltGr
         jnz     .altgr
-        test    byte [es:0x96], 0x10    ; an enhanced keyboard: Ctrl+Alt is
-        jnz     .alt                    ; not AltGr
-        mov     ah, al
-        and     ah, 0x0C
-        cmp     ah, 0x0C
-        je      .altgr
-.alt:   test    al, 8
-        jz      .ctrl
+        test    al, 8
+        jz      .ctrl                   ; no Alt
         test    al, 4
-        jnz     .leave                  ; Ctrl+Alt: the BIOS's
-        mov     bh, [si + 3]
+        jz      .alt                    ; Alt alone
+        test    byte [es:0x96], 0x10    ; Ctrl+Alt: AltGr, but on an
+        jnz     .leave                  ; enhanced keyboard the BIOS's
+.altgr: test    al, 3
+        jnz     .leave                  ; Shift+AltGr: the BIOS's
+        mov     bl, [si + 4]
+        or      bl, bl
+        jz      .leave
+        mov     ah, 8
+        jmp     .char
+.alt:   mov     bh, [si + 3]
         mov     bl, 0
         or      bh, bh
         jz      .none
@@ -620,13 +666,6 @@ int9:   push    ax
         cmp     bl, 0xFF
         je      .none
         jmp     .scan
-.altgr: test    al, 3
-        jnz     .leave                  ; Shift+AltGr: the BIOS's
-        mov     bl, [si + 4]
-        or      bl, bl
-        jz      .leave
-        mov     ah, 8
-        jmp     .char
 .plain: xor     bx, bx                  ; 0: without Shift, 1: with
         test    al, 3
         jz      .caps
@@ -656,6 +695,8 @@ int9:   push    ax
 
 .leave: or      bp, bp
         jz      .none
+        cmp     dl, 0x56                ; the 102nd key: some BIOSes know it,
+        je      .none                   ; but not here
         mov     bx, cx
 .word:  mov     al, 0                   ; after a dead key
         xchg    al, [pending]

@@ -1,0 +1,65 @@
+diff --git a/src/include/86box/network.h b/src/include/86box/network.h
+index 4030744..20351bc 100644
+--- a/src/include/86box/network.h
++++ b/src/include/86box/network.h
+@@ -217,6 +217,7 @@ extern void       network_close(void);
+ extern void       network_reset(void);
+ extern int        network_available(void);
+ extern void       network_tx(netcard_t *card, uint8_t *, int);
++extern int        network_lose(void);
+ 
+ extern int net_pcap_prepare(netdev_t *);
+ extern int net_vde_prepare(void);
+diff --git a/src/network/net_slirp.c b/src/network/net_slirp.c
+index 45ba72f..e9d8fcc 100644
+--- a/src/network/net_slirp.c
++++ b/src/network/net_slirp.c
+@@ -530,7 +530,7 @@ net_slirp_send_packet(const void *qp, size_t pkt_len, void *opaque)
+         frame_len = net_slirp_encapsulate_frame(slirp->pkt.data, frame_len);
+     slirp->pkt.len = frame_len;
+ 
+-    if (net_slirp_link_up(slirp->card)) {
++    if (net_slirp_link_up(slirp->card) && !network_lose()) {
+         if (slirp->during_tx || slirp->recv_on_tx) {
+             network_rx_on_tx_put_pkt(slirp->card, &slirp->pkt);
+             slirp->recv_on_tx = 1;
+@@ -1025,7 +1025,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
+     }
+ 
+     struct in_addr  mask       = { .s_addr = htonl(0xffffff00) };    /* 255.255.255.0 */
+-    struct in_addr  bind       = { .s_addr = htonl(0x00000000) };    /* 0.0.0.0 */
++    struct in_addr  bind       = { .s_addr = htonl(getenv("NET_LOSS") ? 0x7F000001 : 0) }; /* tests: 127.0.0.1 */
+ 
+ #ifdef ENABLE_VSERVER
+     slirp->vserver_ip = (ntohl(net.s_addr) & 0xFFFFFF00u) | VSERVER_SLIRP_HOST_ID;
+diff --git a/src/network/network.c b/src/network/network.c
+index 384462a..9e47482 100644
+--- a/src/network/network.c
++++ b/src/network/network.c
+@@ -713,10 +713,26 @@ network_reset(void)
+     }
+ }
+ 
++/* For tests of what runs on the PC: NET_LOSS=n in the environment loses n
++   percent of the frames, at random, each way. */
++int
++network_lose(void)
++{
++    static int loss = -1;
++
++    if (loss < 0) {
++        const char *env = getenv("NET_LOSS");
++        loss = env ? atoi(env) : 0;
++    }
++    return (loss > 0) && ((rand() % 100) < loss);
++}
++
+ /* Queue a packet for transmission to one of the network providers. */
+ void
+ network_tx(netcard_t *card, uint8_t *bufp, int len)
+ {
++    if (network_lose())
++        return;
+     network_queue_put(&card->queues[NET_QUEUE_TX_VM], bufp, len);
+ }
+ 

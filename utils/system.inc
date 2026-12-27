@@ -1,12 +1,36 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; Putting the system on a disk, for FORMAT /S and SYS: LIONSDOS.SYS from the
 ; root of the drive DOS started from, COMMAND.COM from COMSPEC, both to the
-; root of drive [drive] (0 = A:). The includer has a 128-byte "src" and "dst".
+; root of drive [drive] (0 = A:); with SRCDIR both from the directory
+; srcdir, if it is not empty. The includer has a 128-byte "src" and "dst"
+; (and with SRCDIR "srcdir", "truesrc" and "truedst").
 
 COPYBUF equ     0xF000                  ; bytes read at a time
 
 ; Carry if it failed; the message has been shown
 transfer:
+%ifdef SRCDIR
+        cmp     byte [srcdir], 0
+        je      .boot
+        mov     si, n_kernel + 2        ; "\LIONSDOS.SYS"
+        call    .fromdir
+        mov     si, n_kernel + 2
+        call    .dest
+        call    copyfile
+        jc      .ret
+        mov     si, n_command + 2
+        call    .fromdir
+        jmp     .command
+.fromdir:
+        push    si
+        mov     si, srcdir
+        mov     di, src
+        call    .copyname
+        dec     di
+        pop     si
+        jmp     .copyname
+.boot:
+%endif
         mov     ax, 0x3305              ; the drive DOS started from
         int     0x21
         mov     al, dl
@@ -77,6 +101,29 @@ transfer:
 
 ; Copy the file named at src to dst, with its date. Carry if it failed.
 copyfile:
+%ifdef SRCDIR
+        mov     si, src                 ; the same file: it stays
+        mov     di, truesrc
+        mov     ah, 0x60
+        int     0x21
+        jc      .other
+        mov     si, dst
+        mov     di, truedst
+        mov     ah, 0x60
+        int     0x21
+        jc      .other
+        mov     si, truesrc
+        mov     di, truedst
+.same:  lodsb
+        cmp     al, [di]
+        jne     .other
+        inc     di
+        or      al, al
+        jnz     .same
+        clc
+        ret
+.other:
+%endif
         mov     ax, [2]                 ; what memory there is above the
         mov     dx, cs                  ; 64 KB of this program: up to
         add     dx, 0x1000              ; COPYBUF at a time

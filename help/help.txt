@@ -114,6 +114,26 @@ CTTY device
   device  COM1 or AUX, for instance; CON is the PC's own screen and keyboard
 
 Set the port up first: MODE COM1:9600,N,8,1.
+@CURL
+What a URL holds, from a web server. Needs TCPIP.KMD.
+
+CURL [-s] [-f] [-i | -I] [-L] [-k] [-v] [-o file | -O] [-H header]... URL
+
+URL    http://host[:port]/path, or https://
+-o     to this file, not to the screen
+-O     to a file named as the URL's last part
+-s     no count of the bytes
+-f     nothing when the server says no; errorlevel 22
+-i     the server's header lines too; -I only those
+-L     follows where the server sends it
+-H     a header line of ours, as "Name: value"
+-k     https: does not check the server's certificate
+-v     https: the steps of the handshake and their times
+
+https needs CURLS.EXE and CERTS.DAT beside CURL.COM, and the date set.
+Errorlevels as curl's: 6 unknown host, 7 no connection, 18 not all came,
+22 (-f), 28 nothing came for 60 s, 35 no TLS, 60 certificate not good.
+A file not complete is deleted.
 @DATE
 Shows the date and sets it.
 
@@ -298,6 +318,24 @@ Goes on at another line of a batch file.
 GOTO label
 
   label  a line that begins with a colon and this word, :END for instance
+@FTP
+Files to and from another host. Needs TCPIP.KMD.
+
+FTP [-n] [host [port]]
+
+host   connects to it, and asks for the name and password (not with -n)
+
+Commands at ftp>: open host [port], user name [password], ls, dir, cd,
+cdup, pwd, get remote [local], put local [remote], delete, mkdir, rmdir,
+rename from to, binary, ascii, quote line, lcd [dir], close, bye, help.
+They can come from a file: FTP host < SCRIPT.TXT. Esc stops a transfer.
+Errorlevel 1 if a command failed.
+@HOST
+Asks the DNS server for the address of a name. Needs TCPIP.KMD.
+
+HOST name
+
+Errorlevel 1 if the name is not known.
 @IF
 Runs a command only if something is so.
 
@@ -310,6 +348,17 @@ IF [NOT] text1==text2 command
   ERRORLEVEL n  the last program ended with n or more
   DIREXIST A:\  is there a disk in A: that can be read? Never asks
   ==            capital and small letters differ
+@IPCONFIG
+Shows the network's settings of TCPIP.KMD, and changes them.
+
+IPCONFIG
+IPCONFIG /RENEW
+IPCONFIG address [mask [gateway [dns]]]
+
+  /RENEW   asks a DHCP server for an address again
+  address  a fixed address, a.b.c.d; no DHCP from then on
+  mask     255.255.255.0 if it is not given
+  gateway, dns  stay as they were if not given
 @JOIN
 Shows a drive as a directory on another one.
 
@@ -326,7 +375,8 @@ Sets the keyboard layout.
 
 KEYB [xx[,[yyy][,[drive:][path]filename]]] [/E] [/ID:nnn]
 
-  xx        the layout: US, UK, GR (German) or FR (French)
+  xx        the layout: US, UK, GR (German) or FR (French); GRTANDY for
+            the German keyboard of a Tandy 1000
   yyy       the code page: 437 or 850
   filename  the layouts, KEYBOARD.SYS (next to KEYB.COM)
   /E /ID    taken, not needed
@@ -442,6 +492,43 @@ Shows a text a screen at a time; any key goes on.
 
 MORE < file
 command | MORE
+@NC
+A TCP connection between the standard input and output and another host.
+Needs TCPIP.KMD.
+
+NC host port
+NC -L port
+
+host   connects to it: a name or an address
+-L     waits for one that calls at port, and takes it
+
+What comes in goes to the standard output, the standard input goes out. At
+the end of the input (Ctrl-Z at the keyboard) NC sends no more, and it ends
+when the other side has sent all. Esc or Ctrl-C ends it at once.
+Errorlevel 1 if the connection fails.
+@NETSETUP
+Puts the network on the hard disk: the card's driver, TCP/IP and the tools.
+
+NETSETUP [dir]
+
+dir  where the files go; C:\DOS if none
+
+Start it from the network diskette. It looks for an NE2000 or NE1000 card,
+asks for DHCP or a fixed address and the time zone, and writes its lines
+into CONFIG.SYS and AUTOEXEC.BAT. Again from C:\DOS it changes them.
+@NTPDATE
+Sets the date and time from an NTP server. Needs TCPIP.KMD.
+
+NTPDATE [-Q] [server[:port]]
+
+server  the NTP server, a name or an address; pool.ntp.org if none
+port    if it is not 123
+-Q      only shows the time and how far the clock is off
+
+The time zone is TZ: a name as on Linux (SET TZ=Europe/Berlin), from TZ.DAT
+next to NTPDATE.COM, or a POSIX string (SET TZ=CET-1CEST,M3.5.0,M10.5.0/3).
+Without TZ the time is UTC. On an AT the battery clock is set, too.
+Errorlevel 1 if the server does not answer.
 @PATH
 Shows or sets where programs are looked for.
 
@@ -469,6 +556,16 @@ PRINT [/D:device] [/B:size] [/U:ticks1] [/M:ticks2] [/S:ticks3]
   /P         puts them in
 
 PRINT alone shows the queue. The switches /D to /Q only the first time.
+@PING
+Asks a host for an echo, once a second, until Esc or Ctrl-C. Needs TCPIP.KMD.
+
+PING [-c count] [-s size] host
+
+  -c count  stops after count echoes
+  -s size   bytes of data in each, 56 if not given, at most 1472
+  host      a name or an address, a.b.c.d
+
+Errorlevel 0 if an answer came, 1 if none did, 2 on errors.
 @PROMPT
 Changes the prompt.
 
@@ -507,6 +604,18 @@ REPLACE source [target] [/P] [/R] [/S] [/W] [/U]
   /S  in the directories below the target, too
   /U  only files that are older than the source
   /W  waits for a key first, to change diskettes
+@SCP
+Copies files to and from an SSH server. Needs TCPIP.KMD and SSH.EXE.
+
+SCP [-q] [-y] [-P port] [-i key] from... to
+
+from, to  a file here, or [user@]host:path there; *.* and ? here
+-P     the server's port, if it is not 22
+-i     the key, if not ID25519 in %SSHKEYDIR%
+-q     no count of the bytes
+-y     keeps a server's key it does not know without asking
+
+Names go there in small letters. Errorlevel 1 if a file did not go.
 @SET
 Shows, sets or removes variables of the environment.
 
@@ -519,7 +628,10 @@ SET EXECUTEWITH=LUA,C:\DOS\LUA.EXE runs .LUA files by their name.
 @SETUP
 Puts LionsDOS on the first hard disk.
 
-SETUP
+SETUP [/U]
+
+/U  updates the LionsDOS on C:, from a diskette, a directory or a mounted
+    image, without questions
 
 Start it from the LionsDOS diskette. It asks before it changes anything.
 @SHIFT
@@ -536,6 +648,21 @@ command | SORT [/R] [/+n]
 
   /R   the other way round
   /+n  by what begins at column n
+@SSH
+A terminal on another host, or a command there, encrypted. Needs TCPIP.KMD.
+
+SSH [-t] [-q] [-y] [-p port] [-l user] [-i key] [user@]host [command]
+SSH -keygen [-f file] [-C comment]
+
+-t     a terminal for the command too
+-p     the server's port, if it is not 22
+-i     the key, if not ID25519 in %SSHKEYDIR%
+-y     keeps a server's key it does not know without asking
+-keygen  makes a key: ID25519 and ID25519.PUB
+
+The keys are in %SSHKEYDIR%, C:\DOS\SSHKEYS if it is not set; KNOWN
+there holds the servers' keys. ~. after Enter ends the connection.
+Errorlevel: the command's; 255 if no connection.
 @SUBST
 Shows a directory as a drive of its own.
 
@@ -550,9 +677,23 @@ SUBST alone lists them.
 @SYS
 Makes a formatted disk start LionsDOS.
 
-SYS d:
+SYS [source] d:
+
+source  where LIONSDOS.SYS and COMMAND.COM are; else the drive DOS started
+        from and COMSPEC
 
 The files on the disk stay.
+@TELNET
+A terminal on another host. Needs TCPIP.KMD.
+
+TELNET [-R] host [port]
+
+host   a name or an address
+port   if it is not 23
+-R     the host sends the PC's own characters (BBSes), not UTF-8
+
+The screen is a VT100 with ANSI's colours. Ctrl-] ends the connection.
+Errorlevel 1 if it cannot be made.
 @TIME
 Shows the time and sets it.
 

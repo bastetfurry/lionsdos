@@ -6,9 +6,9 @@
 A layout is written as the keys are printed, row by row, in Unicode. The
 file:
 
-    "LIONSKB", 1Ah, the number of tables, then for each: the code ("GR"),
-    the code page (a word), where its table starts and its length (words);
-    then the tables.
+    "LIONSK2", 1Ah, the number of tables, then for each: the code ("GR",
+    "GRTANDY": 8 bytes, 0 after a shorter one), the code page (a word),
+    where its table starts and its length (words); then the tables.
 
 A table is what KEYB keeps in memory: a byte of flags (1: Caps Lock is a
 Shift Lock, for every key), then 53 keys (scan codes 02h-35h and 56h) of 6
@@ -36,7 +36,7 @@ BIOS_ALT = {**{s: 0x76 + s for s in range(0x02, 0x0E)},
 NOT_OURS = (0x0E, 0x0F, 0x1C, 0x1D, 0x2A)       # Backspace, Tab, Enter, Ctrl, Shift
 
 # name: plain rows, shifted rows, AltGr, dead keys, Ctrl for keys other than
-# letters, Caps Lock a Shift Lock
+# letters, Caps Lock a Shift Lock; bios: keys left to the BIOS
 LAYOUTS = {
     "US": dict(
         plain=["`1234567890-=", "qwertyuiop[]", "asdfghjkl;'\\", "\\zxcvbnm,./"],
@@ -65,6 +65,15 @@ LAYOUTS = {
         dead="^¨", ctrl={0x03: 0, 0x07: 0x1E, 0x09: 0x1C, 0x0D: 0x1F, 0x1A: 0x1B, 0x1B: 0x1D},
         lock=True),
 }
+# The German keyboard of the Tandy 1000 (as its KEYTGR.COM has it): Up and
+# Left where a PC has ^ and #, the keypad's . where it has <. ^ # < > |
+# with AltGr (Ctrl+Alt there) on 6, 3 and , . -; Tandy's own had them with
+# Ctrl+Shift.
+LAYOUTS["GRTANDY"] = dict(LAYOUTS["GR"], bios=(0x29, 0x2B, 0x56),
+                          altgr={**LAYOUTS["GR"]["altgr"], 0x04: "#", 0x07: "^", 0x33: "<",
+                                 0x34: ">", 0x35: "|"})
+del LAYOUTS["GRTANDY"]["altgr"][0x56]
+
 # what code page 437 has instead (as MS-DOS's layouts do)
 CP437 = {"§": 0x15, "¶": 0x14, "³": 0xFC, "´": 0x27, "¨": 0xF9, "¦": 0xDD, "¤": ord("$")}
 ACCENTS = {"^": "\u0302", "´": "\u0301", "`": "\u0300", "¨": "\u0308"}
@@ -96,7 +105,7 @@ def table(name, cp):
     altgr = {**lay["altgr"], **other.get("altgr", {})}
     out = bytearray([1 if lay["lock"] else 0])
     for scan in list(range(0x02, 0x36)) + [0x56]:
-        if scan not in keys:
+        if scan not in keys or scan in lay.get("bios", ()):
             out += bytes([0, 0, 0xFF, 0, 0, 0x80])
             continue
         p, s = keys[scan]
@@ -134,11 +143,11 @@ TABLE_MAX = 400                         # KEYB's room for a table
 
 def main():
     tables = [(name, cp, table(name, cp)) for name in LAYOUTS for cp in (437, 850)]
-    head = b"LIONSKB\x1a" + bytes([len(tables)])
-    pos = len(head) + 8 * len(tables)
+    head = b"LIONSK2\x1a" + bytes([len(tables)])
+    pos = len(head) + 14 * len(tables)
     index, data = b"", b""
     for name, cp, t in tables:
-        index += name.encode() + struct.pack("<HHH", cp, pos + len(data), len(t))
+        index += name.encode().ljust(8, b"\0") + struct.pack("<HHH", cp, pos + len(data), len(t))
         data += t
     sys.stdout.buffer.write(head + index + data)
 

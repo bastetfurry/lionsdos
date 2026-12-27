@@ -385,9 +385,57 @@ drv_clock:
         mov     dx, ax
         mov     ah, 1
         int     0x1A
-        pop     bx
+        mov     ah, 4                   ; an AT's battery clock, too
+        stc                             ; (an XT's BIOS leaves the carry)
+        int     0x1A
+        jc      .done
+        sub     si, 6
+        lodsw
+        push    si
+        call    days2date               ; CX = year, DH = month, DL = day
+        mov     al, dl
+        call    tobcd
+        mov     dl, al
+        mov     al, dh
+        call    tobcd
+        mov     dh, al
+        xchg    ax, cx
+        mov     cl, 100
+        div     cl
+        call    tobcd
+        xchg    al, ah
+        call    tobcd
+        xchg    ax, cx                  ; CH = century, CL = year
+        mov     ah, 5
+        int     0x1A
+        pop     si
+        lodsw                           ; AL = minutes, AH = hours
+        call    tobcd
+        xchg    al, ah
+        call    tobcd
+        xchg    al, ah
+        xchg    ax, cx                  ; CH = hours, CL = minutes
+        lodsw
+        mov     al, ah                  ; the seconds
+        call    tobcd
+        mov     dh, al
+        mov     dl, 0                   ; (no daylight saving of its own)
+        mov     ah, 3
+        int     0x1A
+.done:  pop     bx
         pop     ds
         jmp     drv_ok
+
+; AL (0 to 99) to BCD; keeps AH, CX
+tobcd:  push    cx
+        mov     ch, ah
+        aam
+        mov     cl, 4
+        shl     ah, cl
+        or      al, ah
+        mov     ah, ch
+        pop     cx
+        ret
 
 ; ---- disks -------------------------------------------------------------
 ; Commands: 1 media check, 2 build BPB, 4 read, 8 and 9 write

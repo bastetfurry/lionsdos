@@ -87,6 +87,25 @@ $(B)/whmseser.kmd: modules/mousedrv.asm
 	$(MOUSEDRV) -DSERIAL -DWH
 $(B)/whmseps2.kmd: modules/mousedrv.asm
 	$(MOUSEDRV) -DPS2 -DWH
+$(B)/ne2000.kmd: modules/ne2000.asm utils/kmd.inc | $(B)
+	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/tcpip.kmd: modules/tcpip.asm modules/tcp.inc utils/kmd.inc utils/tcpip.inc utils/ipaddr.inc | $(B)
+	$(NASM) -f bin -I utils/ -I modules/ -Wall -w-reloc-abs-word -w-reloc-rel-word -o $@ $<
+# the network tools: on a disk of their own (docs/NETWORK.md)
+NET := $(B)/ne2000.kmd $(B)/tcpip.kmd $(B)/ping.com $(B)/host.com $(B)/ipconfig.com $(B)/nc.com \
+       $(B)/ntpdate.com $(B)/tz.dat $(B)/telnet.com $(B)/curl.com $(B)/ftp.com \
+       $(B)/curls.exe $(B)/certs.dat $(B)/ssh.exe $(B)/scp.com $(B)/netsetup.com
+$(B)/tz.dat: utils/tz.txt tools/mktz.py | $(B)
+	python3 tools/mktz.py $< $@
+$(B)/ping.com $(B)/host.com $(B)/ipconfig.com $(B)/nc.com $(B)/ntpdate.com $(B)/telnet.com $(B)/curl.com $(B)/ftp.com: $(B)/%.com: utils/%.asm utils/net.inc utils/tcpip.inc utils/ipaddr.inc utils/kmd.inc utils/help.inc | $(B)
+	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/telnet.com: utils/vt.inc utils/cp437.inc
+$(B)/netsetup.com: utils/netsetup.asm utils/lib.inc utils/ipaddr.inc utils/help.inc | $(B)
+	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/scp.com: utils/scp.asm utils/help.inc | $(B)
+	$(NASM) -i utils/ -o $@ $<
+$(B)/curl.com $(B)/ftp.com: utils/conn.inc
+net: $(NET)
 $(B)/lfn.kmd: modules/lfn.asm utils/kmd.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/emm386.kmd: modules/emm386.asm modules/xmscore.inc modules/emscore.inc utils/kmd.inc | $(B)
@@ -122,11 +141,56 @@ $(B)/testdrv.sys: tests/progs/testdrv.asm tests/progs/log.inc | $(B)
 $(B)/pam.sys: tests/progs/pam.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
-$(B)/t.com $(B)/mouse.com $(B)/mousetst.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/vdstest.com $(B)/winimp.com $(B)/lfntest.com $(B)/doserr.com: $(B)/%.com: tests/progs/%.asm | $(B)
+$(B)/t.com $(B)/pkttest.com $(B)/mouse.com $(B)/mousetst.com $(B)/badsec.com $(B)/keydump.com $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/vdstest.com $(B)/winimp.com $(B)/lfntest.com $(B)/doserr.com: $(B)/%.com: tests/progs/%.asm | $(B)
 	$(NASM) -f bin -Wall -w-reloc-abs-word -o $@ $<
 
 $(B)/lionsdos.img: $(BINS) $(B)/help.dat $(B)/man.dat $(B)/cmdlite.com $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/imgdisk.kmd $(B)/imgcd.kmd $(B)/lfn.kmd $(MOUSE) tools/mkimage.py
 	python3 tools/mkimage.py $@ $(B)/lionsdos.sys $(B)/command.com $(B)/cmdlite.com $(B)/ansi.sys $(B)/mem.com $(B)/fdisk.com $(B)/format.com $(B)/sys.com $(B)/chkdsk.com $(B)/edit.com $(B)/attrib.com $(B)/label.com $(B)/more.com $(B)/less.com $(B)/man.com $(B)/find.com $(B)/sort.com $(B)/tree.com $(B)/comp.com $(B)/fc.com $(B)/xcopy.com $(B)/replace.com $(B)/diskcopy.com $(B)/diskcomp.com $(B)/lsblk.com $(B)/subst.com $(B)/join.com $(B)/assign.com $(B)/append.com $(B)/mode.com $(B)/loadfix.com $(B)/doskey.com $(B)/print.com $(B)/debug.com $(B)/exe2bin.com $(B)/keyb.com $(B)/loadmod.com $(B)/mount.com $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/imgdisk.kmd $(B)/imgcd.kmd $(B)/lfn.kmd $(MOUSE) $(B)/setup.com $(B)/keyboard.sys $(B)/help.dat $(B)/man.dat
+
+# The network's C (netc/): the cryptography, for TLS and SSH. CRYPTEST.EXE
+# checks it against tools/mktestvec.py's vectors; cryptest-host does on Linux
+NETC_CRYPTO := sha2 chacha bn ec ed25519 rsa
+NETC_CFLAGS = -q -zq -bt=dos -ml -0 -ox -s -wx -DBN_ASM -i=netc -i=$(WATCOM)/h
+NETC_HDRS := netc/crypto.h netc/sha2tab.h netc/curves.h
+$(B)/netc:
+	mkdir -p $@
+$(B)/netc/%.obj: netc/%.c $(NETC_HDRS) | $(B)/netc
+	$(WATCOMENV) wcc $(NETC_CFLAGS) -fo=$@ $<
+$(B)/netc/test.obj: netc/testvec.h
+$(B)/netc/bnasm.obj: netc/bnasm.asm | $(B)/netc
+	$(NASM) -f obj -o $@ $<
+$(B)/cryptest.exe: $(B)/netc/test.obj $(patsubst %,$(B)/netc/%.obj,$(NETC_CRYPTO)) $(B)/netc/bnasm.obj
+	{ echo "system dos"; echo "option quiet, stack=16384"; echo "name $@"; \
+	  for f in $^; do echo "file $$f"; done; } > $(B)/netc/cryptest.lnk
+	$(WATCOMENV) wlink @$(B)/netc/cryptest.lnk
+NETC_TLS := tls x509 rand net curls $(NETC_CRYPTO)
+$(B)/curls.exe: $(patsubst %,$(B)/netc/%.obj,$(NETC_TLS)) $(B)/netc/bnasm.obj $(B)/netc/dosasm.obj
+	{ echo "system dos"; echo "option quiet, stack=16384"; echo "name $@"; \
+	  for f in $^; do echo "file $$f"; done; } > $(B)/netc/curls.lnk
+	$(WATCOMENV) wlink @$(B)/netc/curls.lnk
+$(B)/netc/tls.obj $(B)/netc/x509.obj $(B)/netc/curls.obj: netc/tls.h netc/x509.h netc/net.h netc/rand.h
+$(B)/netc/dosasm.obj: netc/dosasm.asm | $(B)/netc
+	$(NASM) -f obj -o $@ $<
+$(B)/certs.dat: utils/roots.txt tools/mkcerts.py | $(B)
+	python3 tools/mkcerts.py $< $@
+curls-host: | $(B)
+	gcc -O2 -Wall -o $(B)/curls-host $(patsubst %,netc/%.c,tls x509 rand nethost curls $(NETC_CRYPTO))
+.PHONY: curls-host
+NETC_SSH := ssh sshmain rand net $(NETC_CRYPTO)
+$(B)/ssh.exe: $(patsubst %,$(B)/netc/%.obj,$(NETC_SSH)) $(B)/netc/bnasm.obj $(B)/netc/dosasm.obj $(B)/netc/vtc.obj
+	{ echo "system dos"; echo "option quiet, stack=16384"; echo "name $@"; \
+	  for f in $^; do echo "file $$f"; done; } > $(B)/netc/ssh.lnk
+	$(WATCOMENV) wlink @$(B)/netc/ssh.lnk
+$(B)/netc/ssh.obj $(B)/netc/sshmain.obj: netc/ssh.h netc/net.h netc/rand.h
+$(B)/netc/vtc.obj: netc/vtc.asm utils/vt.inc utils/cp437.inc | $(B)/netc
+	$(NASM) -f obj -i utils/ -o $@ $<
+ssh-host: | $(B)
+	gcc -O2 -Wall -o $(B)/ssh-host $(patsubst %,netc/%.c,ssh sshmain rand nethost $(NETC_CRYPTO))
+.PHONY: ssh-host
+cryptest-host: | $(B)
+	gcc -O2 -Wall -Wextra -o $(B)/cryptest-host netc/test.c $(patsubst %,netc/%.c,$(NETC_CRYPTO))
+	$(B)/cryptest-host
+.PHONY: cryptest-host
 
 # LUA.EXE: Lua 5.5 (lua/src, as Lua.org ships it) built with Open Watcom
 # for the 8086, large model. Its memory is limited to LUA_MAXMEM bytes;
@@ -219,7 +283,7 @@ SUITES := tests/test_boot.py \
 	tests/test_ems.py \
 	tests/test_setup.py \
 	tests/test_help.py \
-	tests/test_man.py tests/test_mount.py \
+	tests/test_man.py tests/test_mount.py tests/test_net.py \
 	tests/test_lua.py
 
 test test-web: export TMPDIR = $(TESTTMP)
@@ -234,7 +298,7 @@ endif
 test: export PC := $(PC)
 test: export FLOPPY := $(FLOPPY)
 
-test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/vdstest.com $(B)/winimp.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/imgdisk.kmd $(B)/imgcd.kmd $(B)/lfn.kmd $(MOUSE) $(B)/lfntest.com $(B)/doserr.com $(B)/dcchs.com $(B)/mousetst.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com
+test: all $(PROGS) $(B)/t.com $(B)/keydump.com $(B)/config.com $(B)/ansi.com $(B)/change.com $(B)/part.com $(B)/squeeze.com $(B)/clobber.com $(B)/lastfit.com $(B)/int2e.com $(B)/umb.com $(B)/xmstest.com $(B)/emstest.com $(B)/emschk.com $(B)/dosmgr.com $(B)/sharetst.com $(B)/emsdisk.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/v86.com $(B)/dmatest.com $(B)/redir.com $(B)/cdapi.com $(B)/cdent.com $(B)/vcpitest.com $(B)/vdstest.com $(B)/winimp.com $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/imgdisk.kmd $(B)/imgcd.kmd $(B)/lfn.kmd $(MOUSE) $(B)/lfntest.com $(B)/doserr.com $(B)/dcchs.com $(B)/mousetst.com $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/kmdtest.kmd $(B)/testdrv.sys $(B)/pam.sys $(B)/badsec.com $(NET) $(B)/pkttest.com
 	mkdir -p $(TESTTMP)
 	python3 tests/run.py -j $(JOBS) $(SUITES)
 
@@ -252,18 +316,26 @@ $(CTMOUSE):
 	git clone https://github.com/davidebreso/ctmouse.git .emu/ctmouse
 	git -C .emu/ctmouse -c advice.detachedHead=false checkout 0dd8f324bd465376ec3778c785f33398bf909619
 
-emu: $(MARTYPC) $(CTMOUSE)
+# mTCP, the reference for the packet driver NE2000.KMD (GPLv3, binaries)
+MTCP := .emu/mtcp/dhcp.exe
+$(MTCP):
+	mkdir -p .emu/mtcp
+	curl -sfL -o .emu/mtcp/mtcp.zip https://www.brutman.com/mTCP/download/mTCP_2026-12-23.zip
+	cd .emu/mtcp && unzip -oq mtcp.zip
+
+emu: $(MARTYPC) $(CTMOUSE) $(MTCP)
 	cd tests/xt && cargo build --release --locked --target-dir $(CURDIR)/.emu/target
 
 # 86Box for the tests: many PCs with their own BIOS, no window. It has a socket
 # to drive it; ours is the wheel and the debug port E9h for it (tests/86box). ROMs are the user's.
 BOX86 := .emu/86box
 BOX86_COMMIT := 285ef18eef60d148fdad3caf981a5b0175bf76ad
-$(BOX86)/.patched: tests/86box/automation.patch
+$(BOX86)/.patched: tests/86box/automation.patch tests/86box/network.patch
 	mkdir -p $(BOX86)
 	cd $(BOX86) && { [ -d .git ] || git init -q; } && \
 	  git fetch -q --depth 1 https://github.com/86Box/86Box.git $(BOX86_COMMIT) && \
-	  git checkout -q -f FETCH_HEAD && git apply $(CURDIR)/tests/86box/automation.patch
+	  git checkout -q -f FETCH_HEAD && git apply $(CURDIR)/tests/86box/automation.patch \
+	    $(CURDIR)/tests/86box/network.patch
 	touch $@
 86box: $(BOX86)/.patched
 	cmake -S $(BOX86) -B $(BOX86)/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAUTOMATION=ON \
@@ -324,7 +396,7 @@ doom: all $(V86)/libv86.js $(DOOM) $(CTMOUSE) $(B)/keyboard.sys
 emstest-disk: $(BINS) $(B)/emstest.com $(B)/ltems.kmd
 	python3 tools/mkemstest.py -o $(B)/emstest.img $(if $(FORMAT),-f $(FORMAT)) $(if $(EMM),--emm "$(EMM)")
 
-dist: $(BINS) $(B)/help.dat $(B)/man.dat $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/imgdisk.kmd $(B)/imgcd.kmd $(B)/lfn.kmd $(MOUSE)
+dist: $(BINS) $(NET) $(B)/help.dat $(B)/man.dat $(B)/keyboard.sys $(B)/xms.kmd $(B)/emm386.kmd $(B)/umb30.386 $(B)/ltems.kmd $(B)/dosmgrtb.kmd $(B)/atapi.kmd $(B)/ata8086.kmd $(B)/cdex.kmd $(B)/imgdisk.kmd $(B)/imgcd.kmd $(B)/lfn.kmd $(MOUSE)
 	python3 tools/mkdist.py -o $(B)/dist $(if $(SOURCE),--source "$(SOURCE)")
 
 test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
@@ -334,4 +406,4 @@ test-web: all $(B)/t.com $(B)/mouse.com $(B)/web/xtweb.js $(CTMOUSE)
 clean:
 	rm -rf $(B)
 
-.PHONY: emstest-disk all test run emu 86box web demo doom dist test-web clean trace lua FORCE
+.PHONY: net emstest-disk all test run emu 86box web demo doom dist test-web clean trace lua FORCE

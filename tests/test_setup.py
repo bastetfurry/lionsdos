@@ -231,3 +231,73 @@ class FdiskAll(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Update(unittest.TestCase):
+    """SETUP /U, ours: updates the LionsDOS on C: from a directory or a
+    mounted disk image, without questions. The system from there (SYS
+    source C:), the files into C:\\DOS, CMDLITE.COM again as the shell as it
+    was; CONFIG.SYS, AUTOEXEC.BAT and the other files stay."""
+
+    def old(self, tmp, extra=()):
+        """C: with an "old" LionsDOS: CMDLITE.COM a little longer as the
+        shell, XCOPY.COM junk"""
+        hd = tmp / "hd.img"
+        lite = tmp / "lite"
+        lite.write_bytes((B / "cmdlite.com").read_bytes() + bytes(16))
+        junk = tmp / "junk"
+        junk.write_bytes(b"old")
+        (tmp / "config.sys").write_bytes(b"FILES=25\r\n")
+        (tmp / "autoexec.bat").write_bytes(b"@echo off\r\nPATH C:\\DOS\r\n")
+        build(hd, "hd", B / "boot.bin", B / "mbr.bin",
+              [(B / "lionsdos.sys", "LIONSDOS.SYS"), (lite, "COMMAND.COM"), (lite, "DOS/CMDLITE.COM"),
+               (junk, "DOS/XCOPY.COM"), (tmp / "config.sys", "CONFIG.SYS"),
+               (tmp / "autoexec.bat", "AUTOEXEC.BAT"), *extra], chs=CHS)
+        return hd
+
+    def check(self, hd, command):
+        with VM(str(hd), hd=True, keep=True) as vm:
+            vm.wait_for("C:\\>", 30)
+            vm.type(keynames(command + "\n"))
+            screen = vm.wait_for("Restart the PC.", 120)
+        self.assertIn("LionsDOS on C: is updated.", screen)
+        self.assertNotIn("Which", screen)
+        self.assertEqual(data(hd, "COMMAND.COM"), (B / "cmdlite.com").read_bytes())
+        self.assertEqual(data(hd, "DOS/XCOPY.COM"), (B / "xcopy.com").read_bytes())
+        self.assertEqual(data(hd, "DOS/COMMAND.COM"), (B / "command.com").read_bytes())
+        self.assertEqual(data(hd, "LIONSDOS.SYS"), (B / "lionsdos.sys").read_bytes())
+        self.assertEqual(text(hd, "CONFIG.SYS"), "FILES=25\n")
+        self.assertEqual(text(hd, "AUTOEXEC.BAT"), "@echo off\nPATH C:\\DOS\n")
+        fsck(self, hd, CHS[2])
+        with VM(str(hd), hd=True) as vm:
+            vm.wait_for("C:\\>", 30)
+            vm.type(keynames("ver\n"))
+            vm.wait_for("LionsDOS")
+        return screen
+
+    def test_directory(self):
+        """From C:\\NEW, where the files of the diskette are"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            hd = self.old(tmp, [(f, "NEW/" + f.name.upper()) for f in DISKETTE]
+                          + [(B / "lionsdos.sys", "NEW/LIONSDOS.SYS"), (B / "command.com", "NEW/COMMAND.COM")])
+            self.check(hd, "c:\\new\\setup /u")
+
+    def test_image(self):
+        """From a diskette image mounted as E:"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            img = reference.lionsdos(tmp, DISKETTE)
+            hd = self.old(tmp, [(img, "LIONS.IMG"), (B / "mount.com", "DOS/MOUNT.COM"),
+                                (B / "imgdisk.kmd", "DOS/IMGDISK.KMD"), (B / "loadmod.com", "DOS/LOADMOD.COM")])
+            self.check(hd, "mount e: c:\\lions.img\ne:setup /u")
+
+    def test_refused(self):
+        """Not from C:\\DOS itself: its files would be copied onto themselves"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            hd = self.old(tmp, [(B / "setup.com", "DOS/SETUP.COM")])
+            with VM(str(hd), hd=True) as vm:
+                vm.wait_for("C:\\>", 30)
+                vm.type(keynames("setup /u\n"))
+                vm.wait_for("not from C:\\DOS.", 30)

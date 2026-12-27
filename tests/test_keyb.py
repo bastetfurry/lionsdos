@@ -182,6 +182,70 @@ class Ours(unittest.TestCase):
         self.assertIn("KEYB has not been installed", boot_out[1])
         self.assertIn("Invalid keyboard code specified", boot_out[2])
 
+    def test_tandy(self):
+        """GRTANDY, ours: German as GR, but the Tandy 1000's Up, Left and
+        keypad . where a PC has ^, # and < are the BIOS's keys (what it gives
+        with KEYB switched off, Ctrl+Alt+F1); AltGr+3, 6, comma, dot and the
+        key of - give # ^ < > |."""
+        states = ["", "shift", "alt_r"]
+        tandy = [("grave_accent", "backslash", "less")]
+        bios = [f"ctrl+alt+f1 {s + '+' if s else ''}{k} ctrl+alt+f2" for s in states for k in tandy[0]]
+        m = matrix(states, caps=False)
+        gr, ours = keyb(self, "ours", [("gr", m), ("grtandy", m + bios)])
+        new = {"alt_r+3": "#", "alt_r+6": "^", "alt_r+comma": "<", "alt_r+dot": ">",
+               "alt_r+slash": "|"}
+        for k in m:
+            with self.subTest(key=k):
+                if k.split("+")[-1] in tandy[0]:
+                    self.assertEqual(ours[k], ours[f"ctrl+alt+f1 {k} ctrl+alt+f2"])
+                elif k in new:
+                    self.assertEqual(chr(int(ours[k][2:], 16)), new[k])
+                else:
+                    self.assertEqual(ours[k], gr[k])
+        self.assertEqual(ours["grave_accent"], "2960")    # QEMU's BIOS: `, not a dead ^
+
+    @unittest.skipUnless(__import__("vm").BOX.exists() and
+                         (__import__("vm").BOX_ROMS / "machines/tandy").exists(), "no 86Box with Tandy ROMs")
+    def test_tandy_machine(self):
+        """On 86Box's Tandy 1000 SX, with its own keyboard: Up and Left (29h,
+        2Bh) stay cursor keys in every layout; GRTANDY's AltGr (Ctrl+Alt)
+        gives # and ^"""
+        from reference import build
+        from vm import Box86, keynames
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            img = tmp / "a.img"
+            build(img, "360", B / "boot.bin", B / "mbr.bin",
+                  [(B / "lionsdos.sys", "LIONSDOS.SYS"), (B / "command.com", "COMMAND.COM"),
+                   (B / "keyb.com", "KEYB.COM"), (B / "keyboard.sys", "KEYBOARD.SYS"),
+                   (B / "keydump.com", "KD.COM")])
+            pc = Box86(None, {
+                "Machine": {"machine": "tandy1000sx", "cpu_family": "8088", "cpu_speed": 7159092,
+                            "cpu_multi": 1, "mem_size": 640},
+                "Video": {"gfxcard": "internal"},
+                "Floppy and CD-ROM drives": {"fdd_01_type": "525_2dd", "fdd_01_fn": img}})
+            try:
+                def until(text):
+                    for _ in range(300):
+                        pc.run(500)
+                        if pc.screen().rstrip().endswith(text):
+                            return pc.screen()
+                    self.fail(f"no {text!r}:\n{pc.screen()}")
+                until("A:\\>")
+                got = {}
+                for layout in "grtandy", "us", "uk", "fr", "gr":  # (typed before each is in)
+                    pc.type(keynames(f"cls\nkeyb {layout}\n"))
+                    until("A:\\>")
+                    pc.type("k d ret")
+                    pc.run(1500)
+                    pc.type("up left shift+up ctrl+alt+3 ctrl+alt+6 esc")
+                    got[layout] = until("A:\\>").split("kd")[-1].split()[:-1]
+            finally:
+                pc.close()
+        for layout, words in got.items():
+            self.assertEqual(words[:3], ["4800", "4B00", "4800"], layout)
+        self.assertEqual([w[2:] for w in got["grtandy"][3:5]], ["23", "5E"])
+
     def test_xt(self):
         """On MartyPC's IBM XT (GLaBIOS, 83 keys): German, AltGr as Ctrl+Alt,
         a dead key, and US again with Ctrl+Alt+F1"""

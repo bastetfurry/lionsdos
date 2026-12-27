@@ -1,41 +1,71 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; SYS: make a formatted disk start LionsDOS.
 ;
-;   SYS d:
+;   SYS [source] d:
 ;
 ; Copies LIONSDOS.SYS and COMMAND.COM to its root and gives it our boot
-; sector, keeping the disk's own parameters. The files may be anywhere on the
+; sector, keeping the disk's own parameters. As MS-DOS 5's, they come from
+; the directory source if one is given (SETUP /U updates C: so), else from
+; the root of the drive DOS started from and COMSPEC; a file already where
+; it is to go stays as it is. The files may be anywhere on the
 ; disk: the boot sector looks for LIONSDOS.SYS by name.
         cpu     8086
         org     0x100
 
         %include "help.inc"
 start:
-        helpopt 'SYS', ' d:'
+        helpopt 'SYS', ' [source] d:'
         cld
         mov     di, bss
         mov     cx, bss_end - bss
         xor     al, al
         rep     stosb
         mov     si, 0x81
-.blank: lodsb
-        cmp     al, ' '
-        je      .blank
-        cmp     al, 9
-        je      .blank
-        cmp     byte [si], ':'
+        call    nextword                ; one word or two
+        jc      usage
+        push    si
+        push    bx
+        mov     si, bx
+        call    nextword
+        pop     cx                      ; the first one: CX its end
+        pop     dx
+        jc      .one
+        push    si                      ; two: the first is the source
+        push    bx
+        mov     si, dx
+        sub     cx, dx
+        cmp     cx, 100
+        ja      usage
+        mov     di, srcdir
+        rep     movsb
+        cmp     byte [di - 1], '\'      ; (no \ at its end)
+        jne     .cut
+        dec     di
+.cut:   mov     byte [di], 0
+        pop     bx
+        pop     si
+        push    si
+        push    bx
+        mov     si, bx                  ; no third
+        call    nextword
+        pop     bx
+        pop     si
+        jnc     usage
+        jmp     short .drv
+.one:   mov     si, dx
+        mov     bx, cx
+.drv:   mov     ax, bx                  ; d:
+        sub     ax, si
+        cmp     ax, 2
         jne     usage
+        cmp     byte [si + 1], ':'
+        jne     usage
+        lodsb
         call    upper
         sub     al, 'A'
         cmp     al, 25
         ja      usage
         mov     [drive], al
-        inc     si
-.end:   lodsb
-        cmp     al, ' '
-        je      .end
-        cmp     al, 13
-        jne     usage
         mov     ah, 0x36                ; is it there, and which FAT?
         mov     dl, [drive]
         inc     dl
@@ -106,8 +136,32 @@ quit1:  mov     ax, 0x4C01
         int     0x21
 
 usage:  call    say
-        db      'SYS d:   make drive d: start LionsDOS', 13, 10, 0
+        db      'SYS [source] d:   make drive d: start LionsDOS', 13, 10, 0
         jmp     quit1
+
+; The next word at SI: SI its start, BX its end; carry if there is none
+nextword:
+        lodsb
+        cmp     al, ' '
+        je      nextword
+        cmp     al, 9
+        je      nextword
+        dec     si
+        cmp     al, 13
+        stc
+        je      .ret
+        mov     bx, si
+.char:  mov     al, [bx]
+        cmp     al, ' '
+        je      .end
+        cmp     al, 9
+        je      .end
+        cmp     al, 13
+        je      .end
+        inc     bx
+        jmp     .char
+.end:   clc
+.ret:   ret
 
 ; Read (AX = 0) or write (1) the boot sector of [drive] at boot. Carry on
 ; failure.
@@ -130,6 +184,7 @@ bootsec:
         pop     bp
         ret
 
+%define SRCDIR
         %include "lib.inc"
         %include "system.inc"
 
@@ -154,6 +209,9 @@ heads:          resw 1
                 alignb 2
 src:            resb 128
 dst:            resb 128
+srcdir:         resb 128                ; SYS source d:, 0: none
+truesrc:        resb 128
+truedst:        resb 128
 numbuf:         resb 11
 numend:         resb 1
 linebuf:        resb 82

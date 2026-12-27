@@ -12,6 +12,11 @@
 ; CONFIG.SYS loads XMS.KMD and DOS=HIGH, on a 386 also DOSMGRTB.KMD for
 ; Windows 3.0's 386 enhanced mode, and EMM386.KMD and MOUSE.KMD if wanted).
 ; Files already on C: stay, but for those of the same name in C:\DOS.
+;
+; SETUP /U, ours: updates the LionsDOS on C: from the directory SETUP.COM is
+; in, a diskette, a directory or a mounted disk image: SYS from there, the
+; files into C:\DOS, CMDLITE.COM again as C:\COMMAND.COM if it was;
+; CONFIG.SYS and AUTOEXEC.BAT stay, nothing is asked.
         cpu     8086
         org     0x100
 
@@ -19,7 +24,7 @@ BUFSIZE equ     0x4000                  ; for copying
 
         %include "help.inc"
 start:
-        helpopt 'SETUP', ''
+        helpopt 'SETUP', ' [/U]'
         cld
         mov     sp, stack_top
         mov     di, bss                 ; (DOS leaves it as it is)
@@ -34,7 +39,23 @@ start:
         call    dmainit
         call    say
         db      'LionsDOS Setup', 13, 10, 13, 10, 0
-        call    source
+        mov     si, 0x81                ; /U
+.arg:   lodsb
+        cmp     al, 13
+        je      .args
+        cmp     al, '/'
+        jne     .arg
+        lodsb
+        call    upper
+        cmp     al, 'U'
+        jne     .arg
+        mov     byte [update], 1
+        jmp     .arg
+.args:  call    source
+        cmp     byte [update], 0
+        je      .new
+        jmp     upgrade
+.new:
         mov     byte [disk], 0x80
         mov     ah, 8                   ; a hard disk?
         mov     dl, 0x80
@@ -157,30 +178,7 @@ install:
         call    say
         db      'SYS did not work.', 13, 10, 0
         jmp     fail
-.dir:   mov     dx, dosdir              ; C:\DOS (there already: fine)
-        mov     ah, 0x39
-        int     0x21
-        call    say
-        db      13, 10, 'Copying the files to C:\DOS', 13, 10, 0
-        mov     byte [column], 5
-        mov     di, [srcend]            ; all of the diskette's
-        mov     si, allfiles
-        call    copyz
-        mov     dx, fname
-        mov     ah, 0x1A
-        int     0x21
-        mov     dx, path
-        xor     cx, cx                  ; plain files
-        mov     ah, 0x4E
-.each:  int     0x21
-        jc      .copied
-        call    copy
-        mov     ah, 0x4F
-        jmp     .each
-.copied:
-        cmp     byte [column], 5        ; the last line's end
-        je      .config0
-        call    nl
+.dir:   call    copyall
 .config0:
         call    shell
         call    memory
@@ -234,6 +232,114 @@ quit:   call    say
 fail:   mov     ax, 0x4C01
         int     0x21
 
+; The diskette's files into C:\DOS
+copyall:
+        mov     dx, dosdir              ; C:\DOS (there already: fine)
+        mov     ah, 0x39
+        int     0x21
+        call    say
+        db      13, 10, 'Copying the files to C:\DOS', 13, 10, 0
+        mov     byte [column], 5
+        mov     di, [srcend]            ; all of the diskette's
+        mov     si, allfiles
+        call    copyz
+        mov     dx, fname
+        mov     ah, 0x1A
+        int     0x21
+        mov     dx, path
+        xor     cx, cx                  ; plain files
+        mov     ah, 0x4E
+.each:  int     0x21
+        jc      .copied
+        call    copy
+        mov     ah, 0x4F
+        jmp     .each
+.copied:
+        cmp     byte [column], 5        ; the last line's end
+        je      .ret
+        call    nl
+.ret:   ret
+
+; ---- SETUP /U -------------------------------------------------------------
+
+upgrade:
+        mov     dx, n_kernel            ; LionsDOS on C:?
+        mov     ax, 0x4300
+        int     0x21
+        jnc     .there
+        call    say
+        db      'There is no LionsDOS on C: to update.', 13, 10, 0
+        jmp     fail
+.there: mov     si, path                ; not from C:\DOS itself
+        mov     di, dosdir
+.cmp:   lodsb
+        call    upper
+        mov     ah, [di]
+        inc     di
+        or      ah, ah
+        jz      .end
+        cmp     al, ah
+        je      .cmp
+        jmp     short .lite
+.end:   cmp     al, '\'
+        jne     .lite
+        cmp     si, [srcend]
+        jne     .lite
+        call    say
+        db      'Start SETUP /U from the new LionsDOS, not from C:\DOS.', 13, 10, 0
+        jmp     fail
+.lite:  mov     dx, fname               ; CMDLITE.COM as COMMAND.COM: of
+        mov     ah, 0x1A                ; the same size
+        int     0x21
+        mov     dx, n_shell
+        call    size
+        mov     bx, ax
+        mov     cx, dx
+        mov     dx, n_lite
+        call    size
+        jc      .sys
+        cmp     ax, bx
+        jne     .sys
+        cmp     dx, cx
+        jne     .sys
+        mov     byte [lite], 1
+.sys:   mov     di, t_upd               ; SYS dir C:
+        mov     si, path
+        mov     cx, [srcend]
+        dec     cx                      ; (without its \)
+        sub     cx, si
+        rep     movsb
+        mov     si, t_sys2
+        call    copyz
+        call    say
+        db      'Updating LionsDOS on C:', 13, 10, 0
+        mov     si, p_sys
+        mov     di, t_upd
+        call    run
+        jnc     .files
+        call    say
+        db      'SYS did not work.', 13, 10, 0
+        jmp     fail
+.files: call    copyall
+        cmp     byte [lite], 0
+        je      .done
+        mov     dx, n_lite
+        mov     bx, n_shell
+        call    copyfile
+.done:  call    say
+        db      13, 10, 'LionsDOS on C: is updated. Restart the PC.', 13, 10, 0
+        mov     ax, 0x4C00
+        int     0x21
+
+; DX:AX = the size of file DX (fname is the DTA); carry if there is none
+size:   xor     cx, cx
+        mov     ah, 0x4E
+        int     0x21
+        jc      .ret
+        mov     ax, [fname + 26]
+        mov     dx, [fname + 28]
+.ret:   ret
+
 ; ---- the diskette ---------------------------------------------------------
 
 ; path = the directory SETUP.COM is in, [srcend] where the name goes;
@@ -262,6 +368,8 @@ source: mov     es, [0x2C]              ; the environment, then its name
         push    es
         pop     ds
         mov     [srcend], bx
+        cmp     byte [update], 0        ; SETUP /U: from anywhere
+        jne     .ret
         mov     al, [path]
         call    upper
         cmp     al, 'C'
@@ -663,6 +771,8 @@ p_sys:          db 'SYS.COM', 0
 t_all:          db '/ALL', 0
 t_format:       db 'C: /V:LIONSDOS', 0
 t_sys:          db 'C:', 0
+t_sys2:         db ' C:', 0
+n_kernel:       db 'C:\LIONSDOS.SYS', 0
 nul:            db 'NUL', 0
 allfiles:       db '*.*', 0
 skip:           db 13, 'LIONSDOS.SYS', 0
@@ -706,6 +816,9 @@ s_cmd:          resb 1
 pick:           resb 1                  ; what Enter answers
 last:           resb 1                  ; the last answer there is
 emm:            resb 1                  ; EMM386.KMD: '2' NOEMS, '3' RAM
+update:         resb 1                  ; /U
+lite:           resb 1                  ; C:\COMMAND.COM was CMDLITE.COM
+t_upd:          resb 128                ; SYS's: the source and C:
 spt:            resw 1
 heads:          resw 1
 dmabuf:         resw 1

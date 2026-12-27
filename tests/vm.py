@@ -108,9 +108,9 @@ class Box86:
     """86Box without a window, driven over its automation socket ("make 86box",
     ROMs from where 86Box has them or $ROMS86; see tests/86box). Time is emulated
     time, as with XT."""
-    def __init__(self, image, config, drive="35_2hd", cmos=None):
+    def __init__(self, image, config, drive="35_2hd", cmos=None, env=None):
         """config: sections of an 86box.cfg, {"Machine": {"machine": ...}, ...};
-        cmos: the machine's settings, bytes"""
+        cmos: the machine's settings, bytes; env: more of the environment"""
         self.tmp = tempfile.TemporaryDirectory()
         self.ms = 0
         dir = pathlib.Path(self.tmp.name)
@@ -118,7 +118,7 @@ class Box86:
         if image:
             shutil.copyfile(image, dir / "a.img")
             drives["fdd_01_fn"] = dir / "a.img"
-        config = {"General": {"time_sync": "local", "sound_muted": 1},
+        config = {"General": {"sound_muted": 1},     # (time_sync: in "Machine")
                   "Floppy and CD-ROM drives": drives, **config}
         if cmos:
             (dir / "nvr").mkdir()
@@ -131,7 +131,7 @@ class Box86:
             ["setpriv", "--pdeathsig", "KILL", BOX, "--vmpath", dir, "--rompath", BOX_ROMS,
              "--global", dir / "global.cfg", "--noconfirm", "--automation", f"unix:{dir}/sock", "--automation-hold", "--automation-seed", "1"],
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "SDL_AUDIODRIVER": "dummy",
-                 "ALSOFT_DRIVERS": "null", "HOME": self.tmp.name},
+                 "ALSOFT_DRIVERS": "null", "HOME": self.tmp.name, **(env or {})},
             stdout=self.output, stderr=subprocess.STDOUT)
         self.sock = socket.socket(socket.AF_UNIX)
         self.io = None
@@ -234,6 +234,7 @@ class BoxVM(Box86):
         for i, d in enumerate(disks):
             ide[i] = d
         mouse, buttons = "ps2", ("PS/2 Mouse", 4)
+        net, env, sync = {}, {}, "local"
         n = {"-serial": 0, "-parallel": 0}
         for name, value in args:
             if name == "-drive":
@@ -264,6 +265,27 @@ class BoxVM(Box86):
                     self.line = value[5:].split(",")[0]
             elif (name, value) == ("-device", "sb16"):
                 devices["Sound"] = {"sndcard": "sb16"}
+            elif name == "-netdev":             # user,id=n[,hostfwd=tcp:127.0.0.1:x-:y][,loss=%]
+                for o in value.split(",")[1:]:
+                    k, v = o.split("=", 1)
+                    if k == "hostfwd":
+                        proto, _, fwds = v.split(":", 2)
+                        outer, inner = fwds.split("-:")
+                        fwd = devices.setdefault("SLiRP Port Forwarding #1", {})
+                        n_fwd = len(fwd) // 3
+                        fwd |= {f"{n_fwd}_protocol": proto, f"{n_fwd}_external": outer,
+                                f"{n_fwd}_internal": inner}
+                    elif k == "loss":           # (ours: tests/86box/network.patch)
+                        env["NET_LOSS"] = v
+            elif name == "-device" and value.startswith("ne2k_isa"):
+                o = dict(x.split("=", 1) for x in value.split(",")[1:])
+                net = {"net_01_card": "novell_ne2k", "net_01_net_type": "slirp"}
+                devices["Novell NE2000 #1"] = {"base": f"{int(o['iobase'], 16):04X}",
+                                               "irq": o["irq"], "mac": "12:34:56"}
+            elif name == "-object" and value.startswith("filter-dump"):
+                pass
+            elif (name, value) == ("-rtc", "clock=vm"):    # its own clock, kept
+                sync = "disabled"
             elif name != "-m":
                 raise NotImplementedError(f"{name} on 86Box")
 
@@ -318,11 +340,12 @@ class BoxVM(Box86):
         # (Box86 copies the diskette it starts from; ours are set up already)
         super().__init__(None, {
             "Machine": {"machine": board, "cpu_family": cpu[0], "cpu_speed": cpu[1], "cpu_multi": cpu[2],
-                        "mem_size": memory},
+                        "mem_size": memory, "time_sync": sync},
             "Video": {"gfxcard": "vga"},
             "Input devices": {"mouse_type": mouse, "keyboard_type": "keyboard_at"},
             buttons[0]: {"buttons": buttons[1]}, "Floppy and CD-ROM drives": drives,
-            "Hard disks": hard, "Ports (COM & LPT)": ports, **devices}, cmos=bytes(cmos))
+            "Hard disks": hard, "Ports (COM & LPT)": ports, "Network": net, **devices},
+            cmos=bytes(cmos), env={"NET_LOSS": "0", **env})   # (forwards on 127.0.0.1)
         if self.line:
             self.server = socket.socket(socket.AF_UNIX)
             self.server.bind(self.line)
@@ -386,6 +409,8 @@ class BoxVM(Box86):
                     bit = {"left": 1, "right": 2, "middle": 4}[d["button"]]
                     self.buttons = getattr(self, "buttons", 0) & ~bit | (bit if d["down"] else 0)
             self.mouse(x, y, getattr(self, "buttons", 0), wheel)
+        elif name == "system_reset":
+            self.box("reset hard")
         elif name == "quit":
             on_box.box = None
             self.io.write("quit\n")
