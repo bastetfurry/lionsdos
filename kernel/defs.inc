@@ -141,7 +141,7 @@ PENT            equ 10
 ; LionsDOS's version, only here: the banner, INT 2Fh AX=4C44h BX=0 (BH.BL),
 ; the disks' names (tools/mkdist.py) and LDUPDATE's question for a newer one
 %assign VER_MAJOR 0
-%assign VER_MINOR 5
+%assign VER_MINOR 6
 VERSION         equ VER_MAJOR * 256 + VER_MINOR
 %defstr VERTEXT %[VER_MAJOR].%[VER_MINOR]
 

@@ -4,7 +4,7 @@ A DOS for the IBM PC, written from scratch in 8086 assembly. It aims to be
 compatible with MS-DOS 5, starts on an IBM XT with an 8088, and also runs
 Windows 3.x on a 386.
 
-Version 0.5. Free software under the GNU General Public License, version 3.
+Version 0.6, an alpha. Free software under the GNU General Public License, version 3.
 
 **Try it in your browser:** [LionsDOS on an IBM XT](https://bastetfurry.github.io/lionsdos/)
 with all its tools and Paku Paku, or [Doom on a 32-bit PC](https://bastetfurry.github.io/lionsdos/doom/),
@@ -96,6 +96,12 @@ Back to Claude.
     copies hard disks, partitions and CDs to image files and back, numbered
     by `LSBLK`, which lists the disks and their drive letters.
   - `EMSDISK.SYS`, a RAM disk in expanded memory.
+  - The network, from an 8088 on ([docs/NETWORK.md](docs/NETWORK.md)):
+    `NE2000.KMD`, a packet driver for NE2000 and NE1000 cards, and
+    `TCPIP.KMD`, a resident TCP/IP stack with DHCP; `PING`, `HOST`,
+    `IPCONFIG`, `NC`, `NTPDATE`, `TELNET`, `FTP`, `CURL`, and on a 286 or
+    later https, `SSH` and `SCP`. `NETSETUP` sets it up, `LDUPDATE` brings
+    the next LionsDOS. So far tested with emulated cards only.
 - **DOS games on a web page:** `make web` writes one HTML file holding
   LionsDOS, the game and an emulated XT. It needs no server.
 
@@ -119,7 +125,8 @@ Details, and every difference from MS-DOS 5 that we know of, are in
 
 Everything has been tried on emulators, [86Box](https://github.com/86Box/86Box),
 the cycle-accurate XT of [MartyPC](https://github.com/dbalsom/martypc) and
-QEMU, **never on a real PC**.
+QEMU. On real hardware it has started on one PC so far, a Tandy 1000; the
+network has only met emulated cards.
 Reports from real hardware are very welcome, working or not.
 
 ## Trying it

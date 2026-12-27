@@ -150,6 +150,9 @@ AUTOEXEC.BAT. NETSETUP D:\\NET puts them elsewhere.
   LDUPDATE.COM  a newer LionsDOS from the Internet, onto C:
 
 All of them are ours, not in MS-DOS. HELP and MAN say more: MAN SSH.
+
+This is an alpha, tested with emulated cards only (QEMU and 86Box), not yet
+with real ones. Reports of how it goes on a real card are very welcome.
 """
 
 NET_C = {

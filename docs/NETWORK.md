@@ -4,6 +4,11 @@ An **extension** of ours: MS-DOS 5 has no network of its own. LionsDOS gets
 an Ethernet driver, a resident TCP/IP stack and the tools one knows from
 Unix, on a disk of their own.
 
+**Not yet tested on real hardware.** Every test so far ran against
+emulated cards, QEMU's and 86Box's NE2000 and NE1000. The IRQ detection of
+NETSETUP and the timing of the 8-bit transfers on an XT have not met a real
+card. Reports are very welcome.
+
 ## Decisions
 
 - **The driver is a packet driver** (FTP Software's specification 1.11,

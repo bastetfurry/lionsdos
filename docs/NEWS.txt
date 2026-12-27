@@ -8,6 +8,8 @@ DOS networking, ours: NE2000.KMD, a packet driver for NE2000 and NE1000
 cards, and TCPIP.KMD, a resident TCP/IP stack, with PING, HOST, IPCONFIG,
 NC, NTPDATE, TELNET, FTP, CURL, SSH and SCP; https on a 286 and later.
 NETSETUP sets the network up, LDUPDATE brings the next LionsDOS.
+Tested with emulated cards only (QEMU, 86Box): reports of real ones are
+very welcome.
 
 KEYB GRTANDY for the German keyboard of the Tandy 1000. SETUP /U updates
 LionsDOS on C: from a diskette, a directory or a mounted image.
