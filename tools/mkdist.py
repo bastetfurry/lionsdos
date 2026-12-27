@@ -7,8 +7,9 @@ own additional tools go on a second disk, which only holds files. The network
 (docs/NETWORK.md) is in a folder NET on 1.2 and 1.44 MB, on a disk of its own,
 LIONSNET, with 360 and 720 KB. Run "make" and "make net" first; LUA.EXE ("make
 lua"), CURLS.EXE and SSH.EXE (Open Watcom) are left out when not built.
+Beside the 1.44 MB disk latest.txt, for LDUPDATE: publish both together.
 """
-import argparse, pathlib, subprocess, sys
+import argparse, pathlib, subprocess, sys, zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from mkimage import build, mt
@@ -26,7 +27,7 @@ TOOLS = ["less.com", "man.com", "man.dat", "lsblk.com", "lua.exe"]         # add
 NET = ["ne2000.kmd", "tcpip.kmd", "ping.com", "host.com", "ipconfig.com",
        "nc.com", "ntpdate.com", "tz.dat",
        "telnet.com", "curl.com", "ftp.com", "curls.exe", "certs.dat", "ssh.exe", "scp.com",
-       "netsetup.com"]                  # the network: NET, or a disk of its own
+       "netsetup.com", "ldupdate.com"]                  # the network: NET, or a disk of its own
 OPTIONAL = {"lua.exe", "curls.exe", "ssh.exe"}
 SPLIT = {"360"}                         # formats too small for both
 NETSPLIT = {"360", "720"}               # too small for the network beside the rest
@@ -146,6 +147,7 @@ AUTOEXEC.BAT. NETSETUP D:\\NET puts them elsewhere.
   FTP.COM       files to and from an FTP server
   CURL.COM      a file from the web: CURL -O http://...
 {c}  NETSETUP.COM  this setup; again from C:\\DOS to change the address
+  LDUPDATE.COM  a newer LionsDOS from the Internet, onto C:
 
 All of them are ours, not in MS-DOS. HELP and MAN say more: MAN SSH.
 """
@@ -160,9 +162,10 @@ NET_C = {
 
 
 def version():
-    """The kernel's, as its banner says, and the build: (0.4.1, 5aa8301)"""
+    """The kernel's (kernel/defs.inc) and the build: (0.5, 5aa8301)"""
     import re
-    number = re.search(r"'LionsDOS ([0-9.]+)'", (ROOT / "kernel/init.asm").read_text())[1]
+    defs = (ROOT / "kernel/defs.inc").read_text()
+    number = ".".join(re.search(rf"%assign VER_{part} (\d+)", defs)[1] for part in ("MAJOR", "MINOR"))
     try:
         build = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty"],
                                check=True, capture_output=True, text=True).stdout.strip()
@@ -242,7 +245,25 @@ def make(out_dir, source=SOURCE, formats=FORMATS):
     for path in texts.iterdir():
         path.unlink()
     texts.rmdir()
+    if "1440" in formats:
+        latest(out_dir, ver, out_dir / f"lionsdos-{ver}-1440k.img")
     return disks
+
+
+def news(ver):
+    """What docs/NEWS.txt says of this version ("" if nothing)"""
+    import re
+    parts = re.split(r"^(LionsDOS \S+)\n", (ROOT / "docs/NEWS.txt").read_text(), flags=re.M)
+    said = dict(zip(parts[1::2], parts[2::2]))
+    return said.get(f"LionsDOS {ver}", "").strip("\n")
+
+
+def latest(out_dir, ver, img):
+    """latest.txt, for LDUPDATE: the version, the 1.44 MB image (it has
+    everything) with its CRC-32, and what is new"""
+    note = news(ver)
+    (out_dir / "latest.txt").write_bytes(dos_text(
+        f"LionsDOS {ver}\n{img.name} {zlib.crc32(img.read_bytes()):08X}\n" + (note + "\n" if note else "")))
 
 
 if __name__ == "__main__":

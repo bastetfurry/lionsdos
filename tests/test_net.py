@@ -32,11 +32,11 @@ GATEWAY = "52:55:0A:00:02:02"
 
 
 def command(vm, line, wait=2.0, until=None):
-    """What a command prints; until "A:\\>": until it is done"""
+    """What a command prints; until a prompt ("A:\\>"): until it is done"""
     vm.type(keynames("cls\n"))
     time.sleep(0.3)
     vm.type(keynames(line + "\n"))
-    if until == "A:\\>":                     # (the line typed has one)
+    if until and until.endswith(":\\>"):     # (the line typed has one)
         end = time.monotonic() + wait
         while vm.screen().count(until) < 2:
             if time.monotonic() > end:
@@ -47,7 +47,7 @@ def command(vm, line, wait=2.0, until=None):
     else:
         time.sleep(wait)
     lines = [l.rstrip() for l in vm.screen().splitlines()[1:]]
-    return "\n".join(l for l in lines if l and not re.match(r"A:\\>$", l))
+    return "\n".join(l for l in lines if l and not re.match(r"[A-Z]:\\>$", l))
 
 
 class Driver(unittest.TestCase):
@@ -551,10 +551,10 @@ class Telnet(unittest.TestCase):
         self.assertIn("telnet: Unable to connect to remote host: connection refused", out)
 
 
-def level(vm, n):
+def level(vm, n, prompt="A:\\>"):
     """Is the errorlevel n?"""
     test = f"if errorlevel {n}" + (f" if not errorlevel {n + 1}" if n < 255 else "")
-    out = command(vm, f"{test} echo LEVEL", 2, "A:\\>")
+    out = command(vm, f"{test} echo LEVEL", 2, prompt)
     return "LEVEL" in out.replace("echo LEVEL", "")
 
 
@@ -1204,10 +1204,6 @@ class FtpLoss(Ftp):
     test_login = test_refused = None
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NetSetup(unittest.TestCase):
     """NETSETUP from the network diskette in B: onto a hard disk with
     LionsDOS: it finds the card and its IRQ, copies the files into C:\\DOS
@@ -1270,3 +1266,95 @@ class NetSetup(unittest.TestCase):
             self.assertIn("TCPIP: 10.0.2.16", screen)
             vm.type(keynames("cls\nc:\\dos\\ping -c 1 10.0.2.2\n"))
             self.assertIn("1 received", vm.wait_for("packet loss", 20))
+
+
+
+class Files(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class Update(unittest.TestCase):
+    """LDUPDATE: an "old" LionsDOS on C:, the network on it (CMDLITE.COM as
+    the shell, XCOPY.COM and PING.COM junk); a server with mkdist's 1.44 MB
+    disk and its latest.txt, which says 9.9. Not newer with /SERVER, a
+    damaged image refused; then updated, the network too, CONFIG.SYS and
+    AUTOEXEC.BAT as they were, LDUPDATE.CFG kept and nothing left in C:\\"""
+
+    def test_update(self):
+        from test_setup import CHS, files, text, data
+        from test_tools import fsck
+        from mkimage import build
+        import functools, mkdist, zlib
+        tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        web = tmp / "web"
+        disk, = mkdist.make(web / "now", formats=["1440"])
+        lines = (web / "now/latest.txt").read_bytes().split(b"\r\n")
+        self.assertEqual(lines[0], f"LionsDOS {mkdist.version()[0]}".encode())
+        self.assertEqual(lines[1], f"{disk.name} {zlib.crc32(disk.read_bytes()):08X}".encode())
+        (web / "new").mkdir()
+        disk.rename(web / "new" / disk.name)
+        (web / "new/latest.txt").write_bytes(b"\r\n".join([b"LionsDOS 9.9"] + lines[1:2] + [b"All new.", b"Really."]))
+        (web / "bad").mkdir()
+        (web / "bad" / disk.name).write_bytes(bytes(2048))
+        (web / "bad/latest.txt").write_bytes(b"LionsDOS 9.9\n" + lines[1] + b"\n")
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=str(web)))
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+
+        hd = tmp / "hd.img"
+        lite = tmp / "lite"
+        lite.write_bytes((B / "cmdlite.com").read_bytes() + bytes(16))
+        junk = tmp / "junk"
+        junk.write_bytes(b"old")
+        config = b"FILES=25\r\nMODULE=C:\\DOS\\NE2000.KMD\r\nMODULE=C:\\DOS\\TCPIP.KMD\r\n"
+        (tmp / "config.sys").write_bytes(config)
+        (tmp / "autoexec.bat").write_bytes(b"@echo off\r\nPATH C:\\DOS\r\n")
+        (tmp / "ldupdate.cfg").write_bytes(b"; where\r\nserver=10.0.2.2:%d/new\r\n" % port)
+        build(hd, "hd", B / "boot.bin", B / "mbr.bin",
+              [(B / "lionsdos.sys", "LIONSDOS.SYS"), (lite, "COMMAND.COM"), (lite, "DOS/CMDLITE.COM"),
+               (junk, "DOS/XCOPY.COM"), (junk, "DOS/PING.COM"), (tmp / "config.sys", "CONFIG.SYS"),
+               (tmp / "autoexec.bat", "AUTOEXEC.BAT"), (tmp / "ldupdate.cfg", "DOS/LDUPDATE.CFG")]
+              + [(B / f, "DOS/" + f.upper()) for f in ("mount.com", "loadmod.com", "imgdisk.kmd", "ne2000.kmd",
+                                                     "tcpip.kmd", "curl.com", "ldupdate.com")], chs=CHS)
+        with VM(str(hd), hd=True, keep=True, extra=NIC) as vm:
+            vm.wait_for("C:\\>", 90)
+            out = command(vm, f'ldupdate /server "http://10.0.2.2:{port}/now"', 60, "C:\\>")
+            self.assertIn(f"Asking http://10.0.2.2:{port}/now/", out)
+            self.assertIn(f"Nothing newer: the server has LionsDOS {mkdist.version()[0]}.", out)
+            self.assertTrue(level(vm, 0, "C:\\>"))
+            vm.type(keynames(f"cls\nldupdate /server:10.0.2.2:{port}/bad/\n"))
+            vm.wait_for("Y/N)?", 60)
+            vm.type(keynames("y\n"))
+            out = vm.wait_for("start LDUPDATE again.", 120)
+            self.assertIn("2048 of 2048 bytes", out)
+            time.sleep(1)
+            self.assertTrue(level(vm, 1, "C:\\>"))
+            vm.type(keynames("cls\nldupdate\n"))
+            out = vm.wait_for("Y/N)?", 60)
+            self.assertIn(f"Asking http://10.0.2.2:{port}/new/", out)
+            self.assertIn("LionsDOS 9.9 is there.\n\nAll new.\nReally.\n\nUpdate LionsDOS on C: to it", out)
+            vm.type(keynames("y\n"))
+            out = vm.wait_for("Restart the PC.", 900)
+            self.assertIn("LionsDOS on C: is updated.", out)
+            time.sleep(3)
+            self.assertTrue(level(vm, 0, "C:\\>"))
+        self.assertEqual(data(hd, "COMMAND.COM"), (B / "cmdlite.com").read_bytes())
+        self.assertEqual(data(hd, "DOS/XCOPY.COM"), (B / "xcopy.com").read_bytes())
+        self.assertEqual(data(hd, "DOS/PING.COM"), (B / "ping.com").read_bytes())
+        self.assertEqual(data(hd, "LIONSDOS.SYS"), (B / "lionsdos.sys").read_bytes())
+        self.assertEqual(data(hd, "CONFIG.SYS"), config)
+        self.assertEqual(text(hd, "AUTOEXEC.BAT"), "@echo off\nPATH C:\\DOS\n")
+        self.assertIn("LDUPDATE.CFG", files(hd, "::DOS"))
+        self.assertIn("NETSETUP.COM", files(hd, "::DOS"))
+        self.assertNotIn(b"the network", data(hd, "DOS/README.TXT").split(b"\r\n")[0])
+        self.assertFalse({"LDUPDATE.IMG", "LDUPDATE.TXT"} & set(files(hd)))
+        fsck(self, hd, CHS[2])
+        with VM(str(hd), hd=True, extra=NIC) as vm:
+            self.assertIn("TCPIP: 10.0.2.15", vm.wait_for("C:\\>", 90))
+
+
+if __name__ == "__main__":
+    unittest.main()

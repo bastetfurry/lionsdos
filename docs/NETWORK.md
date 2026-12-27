@@ -53,6 +53,8 @@ Unix, on a disk of their own.
    (done) **`SSH`** and **`SCP`** (`SSH.EXE`, Ed25519).
 9. (done) **`NETSETUP`** and the disk: finds the card, asks DHCP or fixed address,
    writes `CONFIG.SYS`/`AUTOEXEC.BAT`, copies the files.
+10. (done) **`LDUPDATE`**: the next LionsDOS from the web page, or from a
+   server or proxy of one's own.
 
 ## Done so far
 
@@ -240,6 +242,26 @@ what SETUP does for the system:
   any path; `SET TZ=`, `SET SSHKEYDIR=`, `NTPDATE`) and adds its own at
   the end, so running it again changes them instead of adding more.
 
+**LDUPDATE** ([utils/ldupdate.asm](../utils/ldupdate.asm), 2.5 KB) puts
+together what is there: CURL fetches, MOUNT mounts, SETUP /U installs.
+
+- The server holds `latest.txt` beside the 1.44 MB disk (it has all of
+  it, the network in `NET`); `tools/mkdist.py` writes it: `LionsDOS 0.6`,
+  then the image's name and CRC-32, then what is new, from
+  [NEWS.txt](NEWS.txt). Publish both together.
+- The server: https://bastetfurry.github.io/lionsdos/, `/SERVER url`, or
+  `SERVER=url` in `LDUPDATE.CFG` next to it. GitHub Pages only serves
+  https, which an XT has not: there the user names a proxy of their own;
+  we run none. The file names are put behind the url as they are, so a
+  proxy's `...?url=` works.
+- Newer is the version against the running kernel's (INT 2Fh AX=4C44h
+  BX=0; the number and the banner come from `kernel/defs.inc`).
+- The image goes to `C:\LDUPDATE.IMG` and is checked: CRC-32, as zlib's,
+  enough for a broken download; https or one's own proxy is the trust.
+  Then MOUNT to the first free letter from D:, `SETUP /U` from it, `MOUNT
+  /D`, and the image deleted. SETUP /U copies the folder `NET` too where
+  `C:\DOS\TCPIP.KMD` is, so LDUPDATE, CURL and the stack are new as well.
+
 ## Tests
 
 QEMU: `-netdev user` with `-device ne2k_isa,iobase=0x300,irq=3`; its user
@@ -274,5 +296,12 @@ should be; that disk starts with DHCP; NETSETUP again from C:\DOS with the
 driver loaded, a fixed address and a POSIX zone, and it starts with that and
 pings. In QEMU and on 86Box; by hand on 86Box's IBM XT, an NE1000 at 320h
 and IRQ 5 (86Box never raises IRQ 2 for its NE2000 cards).
+LDUPDATE updates an "old" C: with the network from a web server here with
+mkdist's 1.44 MB disk and a latest.txt saying 9.9 (LDUPDATE.CFG names it,
+without http:// and a /); before that one saying the version that runs
+(/SERVER), nothing newer, and a damaged image, refused and deleted. After
+it the system, C:\DOS and the network are new, CMDLITE.COM still the shell,
+CONFIG.SYS and AUTOEXEC.BAT as they were, nothing left in C:\; the disk
+checks clean and starts with the network.
 mTCP's tools on our driver
 as the reference for the packet driver interface.

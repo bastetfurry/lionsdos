@@ -94,13 +94,15 @@ $(B)/tcpip.kmd: modules/tcpip.asm modules/tcp.inc utils/kmd.inc utils/tcpip.inc 
 # the network tools: on a disk of their own (docs/NETWORK.md)
 NET := $(B)/ne2000.kmd $(B)/tcpip.kmd $(B)/ping.com $(B)/host.com $(B)/ipconfig.com $(B)/nc.com \
        $(B)/ntpdate.com $(B)/tz.dat $(B)/telnet.com $(B)/curl.com $(B)/ftp.com \
-       $(B)/curls.exe $(B)/certs.dat $(B)/ssh.exe $(B)/scp.com $(B)/netsetup.com
+       $(B)/curls.exe $(B)/certs.dat $(B)/ssh.exe $(B)/scp.com $(B)/netsetup.com $(B)/ldupdate.com
 $(B)/tz.dat: utils/tz.txt tools/mktz.py | $(B)
 	python3 tools/mktz.py $< $@
 $(B)/ping.com $(B)/host.com $(B)/ipconfig.com $(B)/nc.com $(B)/ntpdate.com $(B)/telnet.com $(B)/curl.com $(B)/ftp.com: $(B)/%.com: utils/%.asm utils/net.inc utils/tcpip.inc utils/ipaddr.inc utils/kmd.inc utils/help.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/telnet.com: utils/vt.inc utils/cp437.inc
 $(B)/netsetup.com: utils/netsetup.asm utils/lib.inc utils/ipaddr.inc utils/help.inc | $(B)
+	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
+$(B)/ldupdate.com: utils/ldupdate.asm utils/lib.inc utils/help.inc | $(B)
 	$(NASM) -f bin -I utils/ -Wall -w-reloc-abs-word -o $@ $<
 $(B)/scp.com: utils/scp.asm utils/help.inc | $(B)
 	$(NASM) -i utils/ -o $@ $<

@@ -15,7 +15,8 @@
 ;
 ; SETUP /U, ours: updates the LionsDOS on C: from the directory SETUP.COM is
 ; in, a diskette, a directory or a mounted disk image: SYS from there, the
-; files into C:\DOS, CMDLITE.COM again as C:\COMMAND.COM if it was;
+; files into C:\DOS (and NET's where NETSETUP put the network), CMDLITE.COM
+; again as C:\COMMAND.COM if it was;
 ; CONFIG.SYS and AUTOEXEC.BAT stay, nothing is asked.
         cpu     8086
         org     0x100
@@ -321,6 +322,7 @@ upgrade:
         db      'SYS did not work.', 13, 10, 0
         jmp     fail
 .files: call    copyall
+        call    network
         cmp     byte [lite], 0
         je      .done
         mov     dx, n_lite
@@ -330,6 +332,30 @@ upgrade:
         db      13, 10, 'LionsDOS on C: is updated. Restart the PC.', 13, 10, 0
         mov     ax, 0x4C00
         int     0x21
+
+; Where NETSETUP put the network (C:\DOS\TCPIP.KMD), its files too, from
+; the folder NET beside SETUP.COM (on the disks of 1.2 and 1.44 MB): all but
+; its README.TXT
+network:
+        mov     dx, n_tcpip
+        mov     ax, 0x4300
+        int     0x21
+        jc      .ret
+        mov     di, [srcend]
+        mov     si, netdir
+        call    copyz
+        mov     dx, path
+        mov     ax, 0x4300
+        int     0x21
+        jc      .ret
+        test    cl, 0x10
+        jz      .ret
+        mov     al, '\'
+        stosb
+        mov     [srcend], di
+        mov     byte [net], 1
+        jmp     copyall
+.ret:   ret
 
 ; DX:AX = the size of file DX (fname is the DTA); carry if there is none
 size:   xor     cx, cx
@@ -509,6 +535,15 @@ copy:   mov     si, fname + 30
         add     di, cx
         cmp     di, skip_end
         jb      .skip
+        cmp     byte [net], 0           ; NET's README.TXT
+        je      .list
+        mov     di, readme
+        mov     cx, 11
+        push    si
+        repe    cmpsb
+        pop     si
+        je      copyfile.ret
+.list:
         call    puts                    ; five a line, 16 places each
         mov     di, si
         mov     cx, 0xFFFF
@@ -773,6 +808,9 @@ t_format:       db 'C: /V:LIONSDOS', 0
 t_sys:          db 'C:', 0
 t_sys2:         db ' C:', 0
 n_kernel:       db 'C:\LIONSDOS.SYS', 0
+n_tcpip:        db 'C:\DOS\TCPIP.KMD', 0
+netdir:         db 'NET', 0
+readme:         db 'README.TXT', 0
 nul:            db 'NUL', 0
 allfiles:       db '*.*', 0
 skip:           db 13, 'LIONSDOS.SYS', 0
@@ -818,6 +856,7 @@ last:           resb 1                  ; the last answer there is
 emm:            resb 1                  ; EMM386.KMD: '2' NOEMS, '3' RAM
 update:         resb 1                  ; /U
 lite:           resb 1                  ; C:\COMMAND.COM was CMDLITE.COM
+net:            resb 1                  ; copying NET's files
 t_upd:          resb 128                ; SYS's: the source and C:
 spt:            resw 1
 heads:          resw 1

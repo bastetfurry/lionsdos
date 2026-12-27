@@ -597,6 +597,35 @@ EXAMPLES
 LABEL A:GAMES 1
 
 SEE ALSO: VOL FORMAT
+@LDUPDATE
+NOTES
+
+An extension of LionsDOS. It asks the server for latest.txt: the newest
+version, its 1.44 MB disk image and what is new. If that is newer than the
+LionsDOS running, and you say yes, the image comes to C:\LDUPDATE.IMG with
+CURL's meter, its CRC-32 is checked, MOUNT makes it a drive and SETUP /U from
+it updates C:: the system, C:\DOS, and the network where NETSETUP put it. The
+image is deleted after. CONFIG.SYS, AUTOEXEC.BAT and LDUPDATE.CFG stay.
+
+The web page is https://bastetfurry.github.io/lionsdos/; https needs a 286
+or later. An XT asks a proxy of its own, by /SERVER or in LDUPDATE.CFG:
+SERVER=url. The file names go right behind the url; http:// goes before it
+if it has no scheme, and a / behind it unless it ends in / or =.
+
+Errorlevel 0: updated, or nothing newer; 1: not updated.
+
+EXAMPLES
+
+LDUPDATE
+  Asking https://bastetfurry.github.io/lionsdos/
+  LionsDOS 0.7 is there.
+  ... what is new ...
+  Update LionsDOS on C: to it (Y/N)?
+
+LDUPDATE /SERVER "homeserver/retro.php?url=bastetfurry.github.io/lionsdos/"
+  through a proxy at home
+
+SEE ALSO: SETUP MOUNT CURL NETSETUP
 @LESS
 NOTES
 
@@ -783,7 +812,7 @@ A:NETSETUP
 NETSETUP D:\NET
   the files into D:\NET, SSH's keys in D:\NET\SSHKEYS
 
-SEE ALSO: IPCONFIG NTPDATE SETUP
+SEE ALSO: IPCONFIG NTPDATE SETUP LDUPDATE
 @NTPDATE
 NOTES
 
@@ -974,8 +1003,9 @@ alone.
 SETUP /U is ours: it updates the LionsDOS on C: from where SETUP.COM is, a
 diskette, a directory or a disk image MOUNT made a drive. The system (SYS
 from there), the files in C:\DOS; CMDLITE.COM stays the shell if it was.
-CONFIG.SYS, AUTOEXEC.BAT and all else stay; nothing is asked. Not from
-C:\DOS itself.
+With TCPIP.KMD in C:\DOS, the files of the folder NET there come along, but
+its README.TXT. CONFIG.SYS, AUTOEXEC.BAT and all else stay; nothing is
+asked. Not from C:\DOS itself. LDUPDATE does all of it from the Internet.
 
 EXAMPLES
 
@@ -984,7 +1014,7 @@ SETUP /U
 MOUNT E: LIONSDOS.IMG
 E:SETUP /U
 
-SEE ALSO: FDISK FORMAT SYS CONFIG
+SEE ALSO: FDISK FORMAT SYS CONFIG LDUPDATE
 @SHIFT
 EXAMPLES
 

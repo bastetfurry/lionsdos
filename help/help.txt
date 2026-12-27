@@ -391,6 +391,16 @@ LABEL [d:][name]
   name  up to 11 characters
 
 Without a name it shows the old one and asks; an empty answer deletes it.
+@LDUPDATE
+Brings a newer LionsDOS from the Internet onto C:. Needs TCPIP.KMD.
+
+LDUPDATE [/SERVER url]
+
+/SERVER url  where to ask, as a proxy of one's own; else SERVER= in
+             LDUPDATE.CFG next to LDUPDATE.COM, else LionsDOS's web page
+
+It shows what is new and asks; then the disk image, checked, MOUNT and
+SETUP /U from it. CONFIG.SYS and AUTOEXEC.BAT stay.
 @LESS
 Looks through a text, up and down.
 

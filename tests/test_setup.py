@@ -229,10 +229,6 @@ class FdiskAll(unittest.TestCase):
         self.assertIn("FDISK /ALL: the disk has partitions already", self.screen)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Update(unittest.TestCase):
     """SETUP /U, ours: updates the LionsDOS on C: from a directory or a
     mounted disk image, without questions. The system from there (SYS
@@ -301,3 +297,7 @@ class Update(unittest.TestCase):
                 vm.wait_for("C:\\>", 30)
                 vm.type(keynames("setup /u\n"))
                 vm.wait_for("not from C:\\DOS.", 30)
+
+
+if __name__ == "__main__":
+    unittest.main()
